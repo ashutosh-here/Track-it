@@ -90,6 +90,7 @@ jobs:
           script: |
             mkdir -p device-out
             adb logcat -G 16M || true
+            adb shell settings put global hide_error_dialogs 1 || true
             ./gradlew :app:connectedDebugAndroidTest --stacktrace || (touch device-out/failed)
             adb logcat -d -s TrackitE2E:V > device-out/e2e-log.txt || true
             adb logcat -d '*:E' > device-out/errors.txt || true

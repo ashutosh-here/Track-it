@@ -8,7 +8,7 @@ layers; the first three run in GitHub Actions on every push to `main`.
 | 1. Unit tests | `core/src/test` | Any JVM (`./gradlew :core:test`) | Money, formatting, Axio import, SMS parsing, plan maths, recurring engine, wealth maths, backup crypto |
 | 2. App JVM tests | `app/src/test` | JVM with Robolectric (`./gradlew :app:testDebugUnitTest`) | Room DAOs and repositories, ViewModels, Compose screenshot tests (Roborazzi) |
 | 3. Instrumented tests | `app/src/androidTest` | Android emulator in CI | Real database encryption, navigation, add / edit flows, Keystore |
-| 4. Manual checks | This document, §5 | Ashutosh's phone | Real SMS, real Drive, fingerprint, install over the previous APK |
+| 4. Manual checks | This document, §5 | Ashutosh's phone | Real Drive sign-in, fingerprint, install over the previous APK, real bank wording |
 
 All test data is synthetic. Real messages, exports or balances are never committed.
 
@@ -128,6 +128,15 @@ Run in CI on an Android 14 emulator (`reactivecircus/android-emulator-runner`, A
 - `AppStartTest`: the app opens its encrypted database and shows the first screen; turning on app lock sets `FLAG_SECURE`, turning it off clears it (ON-1, SC-3).
 - `PdfExportTest`: a 60-line statement writes three or more A4 pages with a valid PDF header (EX-2).
 - `ScreenshotTest`: renders 12 main screens with made-up sample data and saves a picture of each; CI uploads them in the `device-tests` artifact with a picture of the first screen after a clean install, to compare with `design/png` by eye.
+- `EndToEndTest` (`e2e/`): one run that drives the installed app like a person would, in order:
+  1. **Bank SMS through the emulator's modem.** `Modem.send` opens the emulator console (`10.0.2.2:5554`) and sends `sms send <sender> <text>`, so each message reaches the phone as a real incoming SMS with a letters-only sender (VM-HDFCBK, AD-SBIINB, JD-ICICIT, …). The console's `sms pdu` command is silently dropped on API 34 images, so plain `sms send` is used. Messages cover HDFC, Union, SBI, ICICI, AU, Axis and Yes: debit, credit, UPI, card spend, card bill payment, own-account transfer, salary, refund, OTP and offer. Each one is checked for type, account, amount and category; transfers and card bills are joined and counted as neither spend nor income; an unsure match shows as a question; OTPs and offers never appear.
+  2. Smart category for a repeat UPI payee; the notification's amount, category and tags; both buttons.
+  3. Custom category and tag, manual add with note and tags, edit, repeating items posted, filter totals on Spends.
+  4. Wealth with every asset type, growth and emergency fund; Axio CSV import (card bill rows removed); PDF and CSV export with their contents read back; encrypted backup and restore; app lock.
+  5. A screenshot of every screen.
+  Each check prints `TrackitE2E PASS name` or `FAIL name` to logcat; the run fails if any check fails.
+- Screenshots: `scripts/dump_shots.sh` prints every picture from the device into the job log as base64, because artifact downloads are not always reachable. They are decoded and looked at against `design/png` after each run.
+- Compose test clock: the test's `mainClock` drives every Compose screen in the process, including `MainActivity` opened from a notification. The test moves the clock forward (`pump`, `uiWait`) before reading or photographing a screen, or the screen stays frozen.
 
 ## 4. CI
 
@@ -192,7 +201,7 @@ Run after each stage that touches the area. Install the APK from the latest gree
 | CT-* categories and tags | | ✓ | ✓ | ✓ |
 | PL-* plan | ✓ | ✓ | | ✓ |
 | RC-* repeating | ✓ | ✓ | | ✓ |
-| SM-* SMS, links, notifications | ✓ | ✓ | | ✓ |
+| SM-* SMS, links, notifications | ✓ | ✓ | ✓ (e2e) | ✓ |
 | TX-9, WL-9 periods and breakdown | ✓ | ✓ | | ✓ |
 | EX-2 PDF | ✓ | ✓ | | ✓ |
 | IM-* import | ✓ | | ✓ | ✓ |

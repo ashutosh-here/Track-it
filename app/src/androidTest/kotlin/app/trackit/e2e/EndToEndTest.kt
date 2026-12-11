@@ -142,6 +142,21 @@ class EndToEndTest {
     private fun pump(ms: Long = 400) {
         runCatching { rule.mainClock.advanceTimeBy(ms) }
         runCatching { rule.waitForIdle() }
+        dismissSystemDialogs()
+    }
+
+    /**
+     * The slow emulator sometimes shows "Pixel Launcher isn't responding" over the app. It is not
+     * ours, and while it shows UiAutomator can't see the app behind it, so press Wait.
+     */
+    private fun dismissSystemDialogs() {
+        runCatching {
+            if (device.hasObject(By.textContains("isn't responding"))) {
+                Log.i(TAG, "dismissing a system 'isn't responding' dialog")
+                (device.findObject(By.text("Wait")) ?: device.findObject(By.textContains("Wait")))?.click()
+                Thread.sleep(500)
+            }
+        }
     }
 
     /** Waits for [sel] on screen, in any window, moving the Compose clock meanwhile. */
