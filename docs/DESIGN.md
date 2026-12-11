@@ -29,6 +29,7 @@ Track-it/
 │   ├── format/      Indian rupee formatting and amount parsing
 │   ├── axio/        Axio CSV reader and mapper (IM-*)
 │   ├── sms/         SMS classifier, bank sender table, parsers (SM-*)
+│   ├── categorise/  Payee keys and learned category rules (AC-*)
 │   ├── plan/        Free-to-spend, budgets, month summaries, report maths (PL-*, RP-*)
 │   ├── recurring/   Due-date engine, yearly rise, matching SMS to rules (RC-*)
 │   ├── wealth/      Net worth, allocation, emergency fund, growth split (WL-*)
@@ -66,7 +67,8 @@ txn(id, type[EXPENSE|INCOME|TRANSFER|REFUND], amount_paise, at_millis, payee,
 txn_tag(txn_id, tag_id)
 sms_record(id, sender, body_hash, received_at, status[PENDING|CONFIRMED|DISMISSED|IGNORED],
            parsed_json, txn_id?)
-payee_rule(payee_key, category_id, tag_ids, uses)                 -- SM-7 learning
+payee_rule(match_kind[VPA|NAME|TEXT], match_key, category_id, tag_ids, uses,
+           updated_at)                                         -- AC-* learning, unique(kind,key)
 plan_month(month[yyyy-MM], income_paise, cap_paise, invest_pct, spend_pct, keep_pct)
 recurring(id, name, type, amount_paise, category_id?, account_id?, to_holding_id?,
           every_months, day_of_month, start_date, end_date?, max_count?,
@@ -125,8 +127,8 @@ Pipeline: `sender filter → classifier → parser → normaliser → dedupe →
    *debit card*, *UPI*, *NACH / e-mandate / SI / auto debit*, wallet senders.
 4. **Normaliser.** Payee cleaned to a key (`SWIGGY*ORDER 123` → `swiggy`) for category learning.
 5. **Dedupe.** `body_hash` = SHA-256 of sender + body + received minute.
-6. **Matching.** Recurring match (RC-3), own-account transfer pairing (SM-8), payee rule for
-   category (SM-7).
+6. **Matching.** Recurring match (RC-3), own-account transfer pairing (SM-8), then smart
+   categorisation (AC-*) for category and tags.
 
 The bank table and the rules are data in `core/sms`, covered by a fixture file of sample
 messages per bank (see TESTING.md). Adding a bank is a table row plus fixtures.
@@ -135,6 +137,26 @@ Android side: `SmsReceiver` (`SMS_RECEIVED`, needs `RECEIVE_SMS`) handles live m
 inbox scan via `Telephony.Sms.Inbox` (needs `READ_SMS`) runs on setup and in a periodic
 `SmsCatchUpWorker` every 6 hours. Both feed the same pipeline. Sideloading means Play's SMS
 policy does not apply.
+
+### Smart categorisation (AC-*)
+
+`core/categorise` holds `PayeeKeys` and `Categoriser`.
+
+- **Keys.** From a transaction we derive up to three keys:
+  `VPA` = UPI ID lower-cased (`swiggy.food@icici`); `NAME` = payee lower-cased with
+  punctuation, order numbers, `*`, trailing city names and legal suffixes (`pvt ltd`,
+  `limited`) removed (`SWIGGY*ORDER 8842` → `swiggy`); `TEXT` = the SMS body with every
+  number, amount, date, time, reference and balance replaced by a placeholder and spaces
+  collapsed (only for SMS, as a last resort).
+- **Lookup order.** VPA → NAME → TEXT; the first key with a rule wins. Ties do not happen
+  because each `(kind, key)` is unique.
+- **Learning.** When a transaction is saved with a category, every key it has is upserted
+  with that category and tag set, `uses + 1`, `updated_at = now`, so the latest choice wins
+  (AC-3). Import learns only from rows whose Axio category was mapped, so a bulk import
+  teaches the app his history in one go.
+- **Applying.** Manual add looks up the NAME key as the payee is typed (debounced) and fills
+  category and tags only if the user has not picked them yet. SMS and import set the
+  category, tags and an `auto_categorised` flag the review screen shows as *auto*.
 
 ### Axio import (IM-*)
 
@@ -245,8 +267,8 @@ file picker to any folder (including Google Drive via the Files app) as a fallba
 
 | Stage | Delivers | Requirements |
 |-------|----------|--------------|
-| 1 | Project skeleton, theme, Room, onboarding plan step, Home, Spends, Add / Edit, categories and tags, Plan and budgets, Axio import, CI with APK | P-*, ON-1/3/4/5, TX-*, CT-*, PL-*, IM-* |
+| 1 | Project skeleton, theme, Room, onboarding plan step, Home, Spends, Add / Edit, categories and tags, Plan and budgets, Axio import, CI with APK | P-*, ON-1/3/4/5, TX-*, CT-*, PL-*, IM-*, AC-* (manual and import) |
 | 2 | Repeating items and the poster worker | RC-1 … RC-6 |
-| 3 | SMS detection, review queue, accounts from SMS | SM-*, ON-2, RC-3, RC-7 |
+| 3 | SMS detection, review queue, accounts from SMS | SM-*, ON-2, RC-3, RC-7, AC-* (SMS) |
 | 4 | Wealth, asset types, growth, monthly report | WL-*, RP-* |
 | 5 | SQLCipher, app lock, backup and restore, CSV export | SC-*, BK-*, EX-1 |

@@ -91,7 +91,7 @@ screen disagree, this document wins and the screen is updated.
 | SM-4 | Ignores OTPs, promotional messages, declined or failed transactions, payment reminders, statements and "amount due" messages. |
 | SM-5 | New SMS are handled as they arrive and also by a catch-up scan of the inbox (on first setup, and every few hours in case one was missed). The same message is never imported twice. |
 | SM-6 | Detected transactions go into a **review queue** (screen 09). Each can be confirmed, re-categorised, re-tagged, marked as a transfer between own accounts, turned into a repeating item, or dismissed. **Confirm all** confirms the rest. |
-| SM-7 | The app suggests the category from the payee, learning from the user's previous choices for the same payee. |
+| SM-7 | The app suggests the category from the payee, learning from the user's previous choices for the same payee (see AC-*). |
 | SM-8 | A credit to one of the user's accounts that matches a debit from another of their accounts (same amount, within a day) is suggested as a transfer. Credit card bill payments are suggested as transfers. |
 | SM-9 | Accounts and cards are created automatically from SMS (bank + last four digits) and can be renamed. The last balance seen in an SMS is kept as the account's balance. |
 | SM-10 | Optional: automatically confirm SMS transactions whose payee already has a learned category (off by default). |
@@ -108,6 +108,17 @@ screen disagree, this document wins and the screen is updated.
 | IM-6 | ACCOUNT like `HDFC credit 2593` becomes an account (bank, type, last four). |
 | IM-7 | Shows a preview (count, date range, expenses, income, transfers, tags, unmatched categories) before importing. Re-importing an overlapping export does not create duplicates (same date, time, amount, payee and account). |
 | IM-8 | Rows that cannot be read are skipped and counted, never crash the import. |
+
+## 8a. Smart categorisation
+
+| ID | Requirement |
+|----|-------------|
+| AC-1 | When the user sets or changes the category (and tags) of a transaction, the app remembers that choice for that payee. The next transaction to the same payee gets the same category and tags filled in automatically, whatever the amount. |
+| AC-2 | The payee is recognised by, in this order: the UPI ID (VPA, for example `name@okaxis` or `98xxxxxx10@ybl`), then the cleaned merchant or person name, then the fixed wording of the message once amounts, dates, reference numbers and balances are removed. The first one that has a remembered choice wins. |
+| AC-3 | The latest choice wins: correcting the category on a later transaction updates what is remembered. The user can see and delete remembered choices (Settings → Smart categories). |
+| AC-4 | It applies to SMS-detected transactions (the review queue shows the category already picked, with a small *auto* mark), to Axio imports (for rows whose Axio category is missing, UNKNOWN or OTHER) and to manual entries (typing a known payee fills the category and tags, which the user can still change). |
+| AC-5 | Auto-filled choices are never forced: every one can be changed before or after saving, and changing it teaches the app (AC-3). |
+| AC-6 | Learning stays on the phone and is included in the encrypted backup. |
 
 ## 9. Wealth (screens 15–18)
 
@@ -157,8 +168,8 @@ screen disagree, this document wins and the screen is updated.
 
 ## 13. Build stages
 
-1. Transactions, manual add and edit, categories and tags, Axio import, plan and budgets, Home and Spends.
+1. Transactions, manual add and edit, categories and tags, Axio import, plan and budgets, Home and Spends, smart categorisation for manual entries and imports.
 2. Repeating items.
-3. Bank SMS detection and the review queue.
+3. Bank SMS detection and the review queue, with smart categorisation of SMS transactions.
 4. Wealth, growth charts and the monthly report.
 5. App lock, encrypted database, nightly encrypted Google Drive backup and restore, CSV export.

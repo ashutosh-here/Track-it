@@ -38,6 +38,14 @@ Fixture `core/src/test/resources/sms/messages.tsv`: sender, body, expected field
 - Payee key normalisation; dedupe hash stable; transfer pairing (SM-8) within one day only.
 - Property test: random bytes and random words never throw.
 
+### Smart categorisation (AC-1 … AC-5)
+- Key extraction: VPA from `to VPA swiggy.food@icici`, `UPI/P2M/123/swiggy@axl`, `trf to 98xxxxxx10@ybl`; NAME cleaning (`SWIGGY*ORDER 8842` → `swiggy`, `ZEPTO MARKETPLACE PVT LTD` → `zepto marketplace`); TEXT template identical for two messages that differ only in amount, date and reference.
+- After learning Groceries + Home for `rajesh.kirana@okaxis`, a new ₹73 payment to the same VPA gets Groceries + Home; a different VPA gets nothing.
+- VPA rule beats NAME rule beats TEXT rule when several exist.
+- Correcting the category on a later transaction replaces the rule (latest wins); deleting the rule stops suggestions.
+- Manual add: a typed payee fills category only when none was picked; never overrides a picked one.
+- Import: rows with UNKNOWN / OTHER / empty category take the learned category; rows with a real Axio category keep it and teach the rule.
+
 ### Plan maths (PL-1 … PL-5)
 - Free to spend with: no spending; spending under cap; over cap (negative); refunds; transfers and investments ignored; a one-off with `counts_in_cap = false`.
 - Days left and per-day amount on the 1st, mid-month, last day, February in leap and normal years.
@@ -100,6 +108,7 @@ Run after each stage that touches the area. Install the APK from the latest gree
 - [ ] Create a category and a tag from the Add screen; pick a colour; it appears in Categories and tags.
 - [ ] Import an Axio export; the preview counts look right; importing it again adds nothing.
 - [ ] Change the spending cap in Plan; Home updates.
+- [ ] Type a payee you have used before; its last category and tags fill in by themselves.
 
 **Repeating (stage 2)**
 - [ ] Rent on the 1st with a yearly rise posts on the 1st and the January amount is higher.
@@ -109,6 +118,7 @@ Run after each stage that touches the area. Install the APK from the latest gree
 - [ ] Every bank, card and wallet you use is found in setup.
 - [ ] A UPI payment, a card spend, a salary credit and a self-transfer each appear in the review queue correctly within a minute.
 - [ ] OTPs and offers never appear.
+- [ ] Pay the same UPI ID twice with different amounts; set the category on the first, and the second arrives with it already picked.
 
 **Wealth (stage 4)**
 - [ ] Add one holding of each group; update a value; growth chart shows the change.
@@ -131,6 +141,7 @@ Run after each stage that touches the area. Install the APK from the latest gree
 | RC-* repeating | ✓ | ✓ | | ✓ |
 | SM-* SMS | ✓ | | | ✓ |
 | IM-* import | ✓ | | ✓ | ✓ |
+| AC-* smart categorisation | ✓ | ✓ | | ✓ |
 | WL-* wealth, RP-* report | ✓ | ✓ | | ✓ |
 | SC-*, BK-*, EX-1 | ✓ | | ✓ | ✓ |
 | NF-* | | ✓ (screenshots) | ✓ | ✓ |
