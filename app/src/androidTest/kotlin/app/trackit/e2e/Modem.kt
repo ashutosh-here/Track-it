@@ -34,7 +34,7 @@ object SmsPdu {
 
     private fun scts(atMillis: Long): ByteArray {
         val t = Instant.ofEpochMilli(atMillis).atOffset(ZoneOffset.UTC)
-        return byteArrayOf(bcd(t.year % 100), bcd(t.monthValue), bcd(t.dayOfMonth), bcd(t.hour), bcd(t.minute), bcd(t.second), 0).map { it.toByte() }.toByteArray()
+        return intArrayOf(bcd(t.year % 100), bcd(t.monthValue), bcd(t.dayOfMonth), bcd(t.hour), bcd(t.minute), bcd(t.second), 0).map { it.toByte() }.toByteArray()
     }
 
     private fun one(sender: String, sept: List<Int>, atMillis: Long, part: Triple<Int, Int, Int>?): ByteArray {
