@@ -29,6 +29,7 @@ class TrackitApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        app.trackit.work.PostDueWorker.schedule(this)
     }
 }
 

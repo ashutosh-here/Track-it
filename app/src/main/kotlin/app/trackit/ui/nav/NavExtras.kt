@@ -19,6 +19,13 @@ import app.trackit.ui.component.ScreenFrame
 import app.trackit.ui.component.Tab
 import app.trackit.ui.component.TopBar
 import app.trackit.ui.screen.Routes
+import app.trackit.ui.screen.RecurringEditRoute
+import app.trackit.ui.screen.RecurringEditVm
+import app.trackit.ui.screen.RecurringRoute
+import app.trackit.ui.screen.RecurringVm
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import app.trackit.ui.screen.SettingsScreen
 import app.trackit.ui.screen.StepHeader
 import app.trackit.ui.theme.Ink
@@ -49,7 +56,19 @@ fun NavGraphBuilder.laterRoutes(c: AppContainer, nav: NavHostController, go: (St
             EmptyNote("Your holdings will show here.")
         }
     }
-    for (r in listOf(Routes.RECURRING, Routes.REVIEW, Routes.BACKUP, Routes.RESTORE, Routes.SMS_SENDERS, Routes.ASSET_TYPES, Routes.GROWTH)) {
+    composable(Routes.RECURRING) { RecurringRoute(viewModel { RecurringVm(c.repo) }, back, go) }
+    composable(
+        Routes.RECURRING_EDIT,
+        arguments = listOf(
+            navArgument("id") { type = NavType.LongType; defaultValue = 0L },
+            navArgument("fromTxn") { type = NavType.LongType; defaultValue = 0L },
+            navArgument("fromSms") { type = NavType.LongType; defaultValue = 0L },
+        ),
+    ) { e ->
+        val a = e.arguments!!
+        RecurringEditRoute(viewModel { RecurringEditVm(c.repo, c.bus, a.getLong("id"), a.getLong("fromTxn")) }, back, go)
+    }
+    for (r in listOf(Routes.REVIEW, Routes.BACKUP, Routes.RESTORE, Routes.SMS_SENDERS, Routes.ASSET_TYPES, Routes.GROWTH)) {
         composable(r) { ScreenFrame(top = { TopBar("", back) }) { EmptyNote("Not ready yet.") } }
     }
 }

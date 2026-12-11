@@ -334,6 +334,9 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
     }
 
     suspend fun deleteRecurring(id: Long) = io { db.recurring().delete(id) }
+    suspend fun postedCount(id: Long, since: String = ""): Int = io { db.txns().postedDues(id).count { it >= since } }
+    suspend fun holdings(): List<HoldingEntity> = io { db.wealth().holdings() }
+    fun dateTime(ms: Long) = clock.dateTime(ms)
 
     /** Posts every due date up to today that has not been posted (RC-2). Returns the number posted. */
     suspend fun postDueRecurring(): Int = tx {
