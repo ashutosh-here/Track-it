@@ -117,24 +117,23 @@ Robolectric's Android jars come through Gradle and run offline, so tests make no
 - **Backup and restore** (`BackupRestoreTest`, real database, plain key sealer in place of the Keystore): every table round-trips through the snapshot; restore brings data back and keeps this phone's backup settings; the recovery key works typed in lower case with spaces; a wrong secret changes nothing; after a passphrase change, new files open with the new one and old files with the old one; the CSV export has a header and each holding (EX-1).
 - **SMS ingest** (Robolectric, in-memory Room): an SMS for a manual transaction links instead of duplicating; a card bill pair becomes one card payment; an unsure transfer creates one question; the salary rule fills the category.
 - **Notifications** (Robolectric `ShadowNotificationManager`): one notification per detected transaction with amount, payee, category and tags; transfer and card bill wording; *Looks right* confirms and cancels; *Change category* opens the right screen; three within 5 minutes are grouped; the switch off and the spends-only choice are obeyed; nothing is posted without the permission on Android 13.
-- **Screenshot tests** (Roborazzi): every implemented screen rendered at 390 × 844 dp with sample state, compared with the stored reference image in `app/src/test/screenshots`. A change in pixels fails the build; references are updated on purpose with `./gradlew :app:recordRoborazziDebug`. Reference images are also uploaded as a CI artifact so the look can be compared with `design/png` by eye.
+- **Repeating items in Review** (`RecurringReviewTest`): an item set to wait for a look shows on each due date in the last 45 days; posting one adds it once and skipping one removes it (RC-2).
+- **Cap line** (`SmsLinkingTest`): a spend notification says how much is left of the month's cap, counting the new spend; income gets no cap line (SM-14).
 
 ## 3. Instrumented tests (`app/src/androidTest`)
 
-Run in CI with `reactivecircus/android-emulator-runner` (API 34, x86_64).
-- App starts to onboarding on a clean install; finishing onboarding lands on Home (ON-5).
-- Add an expense with two tags, see it on Home and Spends, edit it, delete it and undo (TX-2, TX-4).
-- Create a category and a tag from inside the Add screen (CT-6).
-- Axio import of the sample file through the real file picker result (IM-7 counts).
-- Period chips on Spends change the totals; the breakdown opens; Export as PDF writes a file through the system picker (TX-9, EX-2).
-- A broadcast SMS (`adb emu sms send`) from a test bank sender appears in Review and posts a notification (SM-5, SM-14).
-- (Stage 5) The database file is unreadable as plain SQLite; Keystore wrap and unwrap of the database key.
+Run in CI on an Android 14 emulator (`reactivecircus/android-emulator-runner`, API 34, x86_64) in the `device` job.
+- `DeviceSecurityTest`: Keystore sealing round trip; the database key is the same from two vaults; the database file is not readable as plain SQLite and reopens with its data; a plain database from an older build is copied into an encrypted one with every row; a full backup and restore with the Keystore, where a wrong passphrase changes nothing (SC-1, BK-2 … BK-4).
+- `DeviceSmsTest`: a bank SMS handed to the receiver as a real GSM PDU with a letters-only sender lands in Review and shows a notification (SM-5, SM-14).
+- `AppStartTest`: the app opens its encrypted database and shows the first screen; turning on app lock sets `FLAG_SECURE`, turning it off clears it (ON-1, SC-3).
+- `PdfExportTest`: a 60-line statement writes three or more A4 pages with a valid PDF header (EX-2).
+- `ScreenshotTest`: renders 12 main screens with made-up sample data and saves a picture of each; CI uploads them in the `device-tests` artifact with a picture of the first screen after a clean install, to compare with `design/png` by eye.
 
 ## 4. CI
 
 `.github/workflows/android.yml` on every push to `main` and on manual run:
-1. `core-and-app` job: set up JDK 17 and the Android SDK, `./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug`, upload `app-debug.apk` and test reports.
-2. `instrumented` job: emulator, `./gradlew :app:connectedDebugAndroidTest`.
+1. `build` job: JDK 17, `./gradlew :core:test`, `:app:assembleDebug`, `:app:testDebugUnitTest`; uploads `app-debug.apk` and test reports.
+2. `device` job: Android 14 emulator, `./gradlew :app:connectedDebugAndroidTest`, then the screenshots.
 
 A run is green only when both pass. The APK is downloadable from the run's **Artifacts** section
 (`track-it-debug-apk`).
@@ -200,4 +199,4 @@ Run after each stage that touches the area. Install the APK from the latest gree
 | AC-* smart categorisation | ✓ | ✓ | | ✓ |
 | WL-* wealth, RP-* report | ✓ | ✓ | | ✓ |
 | SC-*, BK-*, EX-1 | ✓ | ✓ | ✓ | ✓ |
-| NF-* | | ✓ (screenshots) | ✓ | ✓ |
+| NF-* | | | ✓ (screenshots) | ✓ |

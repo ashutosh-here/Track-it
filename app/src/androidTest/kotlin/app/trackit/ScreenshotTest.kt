@@ -56,7 +56,7 @@ class ScreenshotTest {
         c.repo.savePlan(MonthPlan(YearMonth.from(today), Money(1_20_000_00), Money(35_000_00), 30, 50, 20))
         c.repo.saveRecurring(RecurringEntity(name = "Rent", kind = RecurringKind.BILL, amountPaise = 22_000_00, dayOfMonth = 1, startDate = today.minusMonths(3).withDayOfMonth(1).toString(), categoryId = cat("Rent", "Home")), emptyList())
         val types = c.db.wealth().types().associateBy { it.name }
-        fun holding(type: String, name: String, put: Long, worthNow: Long) {
+        suspend fun holding(type: String, name: String, put: Long, worthNow: Long) {
             val t = types[type] ?: types.values.first()
             val id = c.repo.saveHolding(HoldingEntity(assetTypeId = t.id, name = name, investedPaise = put * 100), Money(put * 100))
             c.repo.updateWorth(id, Money(worthNow * 100), today)
