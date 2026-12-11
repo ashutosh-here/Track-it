@@ -54,8 +54,8 @@ All amounts are `Long` paise (`Money` value class). Times are stored as epoch mi
 plus the zone they were entered in; months are computed in `Asia/Kolkata` by default (device zone).
 
 ```
-account(id, name, bank, kind[BANK|CREDIT_CARD|DEBIT_CARD|WALLET|CASH|UPI], last4,
-        balance_paise?, balance_at?, include_in_net_worth, archived)
+account(id, name, bank, kind[BANK|CREDIT_CARD|DEBIT_CARD|WALLET|CASH|UPI], last4, vpa?,
+        balance_paise?, balance_at?, include_in_net_worth, archived)   -- vpa: own UPI ID
 category(id, name, color, kind[SPEND|INCOME], budget_mode[AMOUNT|FIXED|NONE],
          budget_paise?, sort, archived)
 tag(id, name, color)
@@ -65,9 +65,12 @@ txn(id, type[EXPENSE|INCOME|TRANSFER|REFUND|CARD_PAYMENT], amount_paise, at_mill
     source[MANUAL|SMS|IMPORT|RECURRING], recurring_id?, recurring_due?,
     sms_id?, import_key?, created_at, updated_at)
 txn_tag(txn_id, tag_id)
-sms_record(id, sender, body_hash, received_at, status[PENDING|CONFIRMED|DISMISSED|IGNORED],
-           parsed_json, txn_id?)
-payee_rule(match_kind[VPA|NAME|TEXT], match_key, category_id, tag_ids, uses,
+sms_record(id, sender, body_hash, received_at,
+           status[PENDING|CONFIRMED|DISMISSED|IGNORED|PAIRED], parsed_json, txn_id?,
+           link_type[TRANSFER|CARD_PAYMENT]?, link_sure, pair_sms_id?, pair_txn_id?,
+           pair_prev?)   -- PAIRED: the other half of a joined move. pair_prev restores a
+                         -- converted transaction when the user says it was not a move.
+payee_rule(match_kind[VPA|NAME|TEXT|SOURCE], match_key, category_id, tag_ids, uses,
            updated_at)                                         -- AC-* learning, unique(kind,key)
 plan_month(month[yyyy-MM], income_paise, cap_paise, invest_pct, spend_pct, keep_pct)
 recurring(id, name, type, amount_paise, category_id?, account_id?, to_holding_id?,
@@ -78,11 +81,8 @@ asset_type(id, name, group[MARKET|DEPOSITS|RETIREMENT|OTHER], builtin)
 holding(id, asset_type_id, name, invested_paise, units?, maturity_date?, rate_bp?,
         reachable, notes, recurring_id?, archived)
 holding_value(holding_id, date, value_paise)                      -- WL-4 snapshots
-link_rule(kind[TRANSFER|CARD_BILL|INCOME], from_key, to_key, answer[YES|NO],
-          category_id?, updated_at)                           -- SM-12, SM-13 answers
-match_question(id, kind[TRANSFER|CARD_BILL], debit_txn_id, credit_txn_id,
-               status[OPEN|YES|NO], created_at)                -- unsure matches (screen 25)
-account_handle(account_id, kind[VPA|ACCOUNT_NO], value)        -- own VPAs and masked numbers
+link_rule(kind[TRANSFER|CARD_BILL], from_key, to_key, yes, updated_at)
+          -- SM-12 answers. TRANSFER: from/to account ids. CARD_BILL: debit account + payee key.
 setting(key, value)
 ```
 
@@ -199,9 +199,16 @@ returns matches with a confidence of `SURE` or `ASK`:
    transfer to that account.
 4. Nothing joins twice: each transaction is used by at most one match; the closest in time wins.
 
-`SURE` matches turn the debit into a `TRANSFER`/`CARD_PAYMENT` with `to_account_id` and drop
-the duplicate credit. `ASK` matches become a `match_question` shown on the review queue and on
-screen 25; the answer is applied and stored as a `link_rule`.
+`SmsInbox.linkStep` runs the `Linker` for each new SMS against pending SMS records and saved
+expense and income transactions from the last 3 days. A `SURE` match saves one
+`TRANSFER`/`CARD_PAYMENT` transaction (or converts the saved half, keeping its old type,
+category and accounts in `pair_prev`) and marks the other SMS `PAIRED`. Sure joins are
+confirmed straight away, so they do not wait in Review; their notification offers *Not a
+transfer* or *Not a card bill*, which splits them back and stores a `NO` rule. An `ASK` match
+is kept on the SMS record itself (`link_type`, `link_sure = false`, `pair_*`): Review shows it
+as a question with the other half hidden behind it, and screen 25 lists open questions. The
+answer is stored as a `link_rule` and applied. Own handles are the accounts' `vpa` and
+`last4` plus the `own_vpas` setting.
 
 **Income.** A credit that is not a refund, transfer or card payment is `INCOME`. Its key is
 `sender name + account` (from the SMS payee or NEFT/IMPS remitter). Saving it with an income
@@ -210,17 +217,20 @@ category writes an `INCOME` link rule; later credits with the same key get that 
 
 **Import (IM-9).** After `AxioMapper`, the same `Linker` runs over the imported rows. Axio
 debits in a bill-payment category or whose place names a card become `CARD_PAYMENT`; DR/CR
-pairs between his accounts become one transfer. The preview reports both counts.
+pairs between his accounts become one transfer. The preview reports both counts. Unsure
+pairs in old history are counted in the preview but not stored as questions, so importing a
+year does not flood Review; they stay as separate rows.
 
 ### Notifications (SM-14, SM-15)
 
 `Notifier.transaction(txn or pending sms)` builds a notification on the `transactions`
 channel: title `₹389 at Swiggy` (or `₹24,310 HDFC Card bill paid`, `+₹96,000 Salary`), text
-`category · account`, a tag line and, for spends, `Spent X of Y this month`. Actions are
+`category · #tags · account` (a move reads `From X · not counted as a spend`). Actions are
 `PendingIntent`s to `NotificationActionReceiver`: *Looks right* confirms (or marks seen) and
 cancels; *Change category* opens `MainActivity` with `route = add?id=` (confirmed) or
-`review`. Notifications posted within 5 minutes share a group key with an
-`InboxStyle` summary. Settings keys `notify_txn` (on/off) and `notify_scope` (ALL/SPENDS).
+`review`. A move offers *Not a transfer* or *Not a card bill*; a question offers *Yes, mine*
+or *No*. All transaction notifications share one group key, and an `InboxStyle` summary
+appears once two or more are showing. Settings keys `notify_txn` (on/off) and `notify_scope` (ALL/SPENDS).
 
 ### PDF export (EX-2)
 

@@ -48,6 +48,22 @@ Fixture `core/src/test/resources/sms/messages.tsv`: sender, body, expected field
 - Salary: a credit from ACME TECH into SBI ··3301 saved as Salary → the next credit from ACME TECH into SBI ··3301 for a different amount gets Salary; the same sender into another account does not.
 - Import: an Axio row "CC BILL PAYMENT" logged as an expense becomes a card payment; a DR/CR pair between two of his accounts becomes one transfer; monthly spend totals drop by those amounts; re-import stays idempotent.
 
+### App tests on the JVM (Robolectric, `SmsLinkingTest`)
+Each test feeds sample bank messages through `SmsInbox` on an in-memory database:
+- card bill debit, then card credit: one card payment, no spend, no income (SM-11);
+- card credit first, then the debit: still one card payment (SM-11);
+- a card purchase stays a spend (SM-11, negative case);
+- a debit from one own account and a credit into another within 30 minutes: one transfer (SM-12);
+- a stranger's credit of the same amount: only a question, and *No* is remembered (SM-12, false match);
+- *Yes* joins the pair into one transfer (SM-12);
+- *Not a card bill* splits a sure join back and is remembered (SM-11);
+- salary is recognised by sender and account whatever the amount, and saved without review (SM-13);
+- notification wording follows the kind (SM-14).
+Robolectric's Android jars come through Gradle and run offline, so tests make no downloads.
+
+### Device tests (`androidTest`)
+- `PdfExportTest`: a 60-line statement writes three or more A4 pages with a valid PDF header (EX-2). `PdfDocument` needs a real device or emulator.
+
 ### Periods and breakdown (TX-6, TX-9, WL-9)
 - This month, 3 months, 6 months and 1 year resolve to the right ranges on 1 Jan, 31 Mar, 29 Feb and mid-month; Custom accepts from = to and rejects from after to.
 - Breakdown totals equal the sum of rows; shares add to 100%; transfers and card payments are excluded; a refund reduces its category; per-month series has one point per month in the range.
