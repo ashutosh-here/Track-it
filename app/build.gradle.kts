@@ -108,14 +108,17 @@ dependencies {
 }
 
 // Robolectric's Android jar comes through Gradle (cached between CI runs) instead of a download at test time.
-val robolectricJars: Configuration by configurations.creating { isTransitive = false }
+// One configuration per jar, because Gradle would otherwise keep only the newest version of the module.
+val robolectric14: Configuration by configurations.creating { isTransitive = false }
+val robolectric15: Configuration by configurations.creating { isTransitive = false }
 dependencies {
-    robolectricJars("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
-    robolectricJars("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+    robolectric14("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectric15("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
 }
 val robolectricDir = layout.buildDirectory.dir("robolectric-jars")
 val copyRobolectric by tasks.registering(Copy::class) {
-    from(robolectricJars)
+    from(robolectric14)
+    from(robolectric15)
     into(robolectricDir)
 }
 
