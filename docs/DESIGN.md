@@ -60,7 +60,7 @@ category(id, name, color, kind[SPEND|INCOME], budget_mode[AMOUNT|FIXED|NONE],
          budget_paise?, sort, archived)
 tag(id, name, color)
 tag_suggestion(tag_id, category_id)
-txn(id, type[EXPENSE|INCOME|TRANSFER|REFUND], amount_paise, at_millis, payee,
+txn(id, type[EXPENSE|INCOME|TRANSFER|REFUND|CARD_PAYMENT], amount_paise, at_millis, payee,
     account_id?, to_account_id?, category_id?, note, counts_in_cap,
     source[MANUAL|SMS|IMPORT|RECURRING], recurring_id?, recurring_due?,
     sms_id?, import_key?, created_at, updated_at)
@@ -78,6 +78,11 @@ asset_type(id, name, group[MARKET|DEPOSITS|RETIREMENT|OTHER], builtin)
 holding(id, asset_type_id, name, invested_paise, units?, maturity_date?, rate_bp?,
         reachable, notes, recurring_id?, archived)
 holding_value(holding_id, date, value_paise)                      -- WL-4 snapshots
+link_rule(kind[TRANSFER|CARD_BILL|INCOME], from_key, to_key, answer[YES|NO],
+          category_id?, updated_at)                           -- SM-12, SM-13 answers
+match_question(id, kind[TRANSFER|CARD_BILL], debit_txn_id, credit_txn_id,
+               status[OPEN|YES|NO], created_at)                -- unsure matches (screen 25)
+account_handle(account_id, kind[VPA|ACCOUNT_NO], value)        -- own VPAs and masked numbers
 setting(key, value)
 ```
 
@@ -166,6 +171,66 @@ plus skipped-row count. `AxioMapper` applies IM-3 … IM-6 and produces an `Impo
 (preview counts, new categories, new tags, new accounts, transactions). `import_key` =
 hash of date, time, amount, place and account makes re-imports idempotent (IM-7).
 
+### Period filters (TX-6, TX-9, WL-9)
+
+`core/period/Period` is `ThisMonth | LastMonths(n) | Custom(from, to)` and resolves to an
+inclusive `LocalDate` range for a given today (3 months = the first day of the month two
+months back to today). Spends, the breakdown and Wealth hold the chosen period in their
+ViewModel and query `txn.at_millis` between the range's start of day and end of day.
+`core/period/Breakdown` folds transactions into totals, a per-month series and rows by
+category, tag and account (amount, share, count). Transfers and card payments are excluded;
+refunds subtract from their category. Wealth uses the newest `holding_value` at or before
+each end of the range for start, end and per-holding change.
+
+### Income, transfers and card bills (SM-8, SM-11 … SM-13, IM-9)
+
+`core/link/Linker` takes candidate debits and credits (amount, time, account, payee, VPA,
+instrument and the message flags `namesCard`, `namesOwnTransfer`, `paymentReceived`) and
+returns matches with a confidence of `SURE` or `ASK`:
+
+1. **Card bill.** A credit-card `paymentReceived` credit is a card payment. If a bank debit
+   of the same amount within 3 days names a card (`towards card`, `CC payment`, `credit card`,
+   the card's last four), the two join; both known and the card's four named → `SURE`.
+2. **Own transfer.** A debit from account A and a credit into account B ≠ A, same amount,
+   within 30 minutes. `SURE` when the debit's payee or VPA is one of the user's own handles or
+   names B, or the credit names A or says "own account"; otherwise `ASK`. A remembered `NO`
+   for the pair of accounts (and payee) suppresses the question; a `YES` makes it `SURE`.
+3. **Single-sided.** A debit to an own VPA or account number with no matching credit yet is a
+   transfer to that account.
+4. Nothing joins twice: each transaction is used by at most one match; the closest in time wins.
+
+`SURE` matches turn the debit into a `TRANSFER`/`CARD_PAYMENT` with `to_account_id` and drop
+the duplicate credit. `ASK` matches become a `match_question` shown on the review queue and on
+screen 25; the answer is applied and stored as a `link_rule`.
+
+**Income.** A credit that is not a refund, transfer or card payment is `INCOME`. Its key is
+`sender name + account` (from the SMS payee or NEFT/IMPS remitter). Saving it with an income
+category writes an `INCOME` link rule; later credits with the same key get that category
+(SM-13), whatever the amount. This reuses the `payee_rule` lookup with a `SOURCE` kind.
+
+**Import (IM-9).** After `AxioMapper`, the same `Linker` runs over the imported rows. Axio
+debits in a bill-payment category or whose place names a card become `CARD_PAYMENT`; DR/CR
+pairs between his accounts become one transfer. The preview reports both counts.
+
+### Notifications (SM-14, SM-15)
+
+`Notifier.transaction(txn or pending sms)` builds a notification on the `transactions`
+channel: title `₹389 at Swiggy` (or `₹24,310 HDFC Card bill paid`, `+₹96,000 Salary`), text
+`category · account`, a tag line and, for spends, `Spent X of Y this month`. Actions are
+`PendingIntent`s to `NotificationActionReceiver`: *Looks right* confirms (or marks seen) and
+cancels; *Change category* opens `MainActivity` with `route = add?id=` (confirmed) or
+`review`. Notifications posted within 5 minutes share a group key with an
+`InboxStyle` summary. Settings keys `notify_txn` (on/off) and `notify_scope` (ALL/SPENDS).
+
+### PDF export (EX-2)
+
+`core/export/Statement` builds the statement model (period, totals, category summary,
+rows). `app/export/PdfWriter` draws it with Android's `PdfDocument` on A4 pages (595 × 842
+pt): a header, the summary table, then rows of date and time, payee, account, category,
+tags, note and amount with wrapped text and page numbers. The file is written to a
+`CreateDocument` URI the user picks, or to the cache and shared through a `FileProvider`
+`ACTION_SEND`. No network.
+
 ### Wealth (WL-*)
 
 Net worth = Σ latest `holding_value` + included account balances. Growth split for a
@@ -178,7 +243,7 @@ food, health, subscriptions; user can override the monthly figure).
 - One `MainActivity`, `NavHost` with routes: `onboarding/*`, `home`, `spends`, `wealth`,
   `plan`, `add?type&id`, `review`, `categories`, `tag/new`, `category/new`, `recurring`,
   `recurring/{id}`, `asset/types`, `asset/{id}`, `growth`, `report/{month}`, `settings`,
-  `backup`.
+  `backup`, `spends/breakdown`, `export/pdf`, `links` (screen 25).
 - Bottom bar on Home, Spends, Wealth, Plan (as in the designs).
 - Each screen: an immutable `UiState`, a `ViewModel` exposing `StateFlow<UiState>` built
   from Room `Flow`s, and a stateless `Screen(state, onEvent)` composable. Stateless screens
@@ -248,6 +313,7 @@ file picker to any folder (including Google Drive via the Files app) as a fallba
 |--------|------|------|
 | `RecurringPosterWorker` | Daily at 6:00 AM and on app start | Posts due repeating items or queues them for review |
 | `SmsCatchUpWorker` | Every 6 hours | Scans the SMS inbox since the last scan |
+| `NotificationActionReceiver` | On a notification button | Confirms a transaction or opens it |
 | `BackupWorker` | Nightly at the chosen time | Encrypts and uploads a backup, prunes old ones |
 | `ValueReminderWorker` | Monthly on the chosen day | Reminds to update holding values |
 

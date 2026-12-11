@@ -43,9 +43,11 @@ screen disagree, this document wins and the screen is updated.
 | TX-3 | Amount must be greater than zero; at most two decimal places. Save is disabled until amount and category are set (category is optional for transfers). |
 | TX-4 | **Edit** (screen 08): every field of any transaction can be changed, including ones from SMS or import. Delete asks for confirmation and can be undone for a few seconds. |
 | TX-5 | *Count in my spending cap* defaults on for expenses and can be turned off for one-off costs. Transfers never count. Refunds reduce spending in their category. |
-| TX-6 | **Spends** (screen 06): month at a time, with spent and came-in totals, filter chips for type and for each tag, a search, and transactions grouped by day with a day total. Earlier months are reachable. |
+| TX-6 | **Spends** (screen 06): a period picker (This month, 3 months, 6 months, 1 year, Custom start and end date) with spent and came-in totals for the period, filter chips for type and for each tag, a search, and transactions grouped by day with a day total. |
+| TX-9 | **Spending breakdown** (screen 22): for the chosen period, totals (spent, came in, average a month), a bar for each month, and the split by category, by tag and by account, each with amount, share and count. Tapping a row opens Spends filtered to it. Transfers and card bill payments are never in these totals. |
 | TX-7 | Home shows the latest few transactions with a **See all** link to Spends. |
 | TX-8 | A transfer between two of the user's own accounts is recorded once and is neither spending nor income. |
+| TX-10 | Transaction types are expense, income, refund (cashback included), transfer and **card payment** (paying a credit card bill). Refunds lower spending in their category. Card payments, like transfers, are neither spending nor income, because the card purchases were already counted. |
 
 ## 4. Categories and tags (screens 10–11)
 
@@ -92,7 +94,12 @@ screen disagree, this document wins and the screen is updated.
 | SM-5 | New SMS are handled as they arrive and also by a catch-up scan of the inbox (on first setup, and every few hours in case one was missed). The same message is never imported twice. |
 | SM-6 | Detected transactions go into a **review queue** (screen 09). Each can be confirmed, re-categorised, re-tagged, marked as a transfer between own accounts, turned into a repeating item, or dismissed. **Confirm all** confirms the rest. |
 | SM-7 | The app suggests the category from the payee, learning from the user's previous choices for the same payee (see AC-*). |
-| SM-8 | A credit to one of the user's accounts that matches a debit from another of their accounts (same amount, within a day) is suggested as a transfer. Credit card bill payments are suggested as transfers. |
+| SM-8 | **Own-account transfers:** a debit from one of the user's accounts and a credit of the same amount into another of their accounts within 30 minutes are joined into one transfer. A UPI or NEFT payment to a VPA or account the app knows is the user's own is a transfer even when the other side's SMS is missing. |
+| SM-11 | **Card bills:** a bank debit that names a credit card ("towards your card", "CC payment", "credit card bill") and the card's "payment received" credit are joined into one card payment. A card's payment-received credit on its own is a card payment, never income. |
+| SM-12 | **Sure or not:** a match is made by itself only when it is sure (exact amount, both accounts known, and the message names a transfer, the other account or the card). Any other match is shown on the review queue and on Income and transfers (screen 25) as a question; the user's answer is remembered for the same pair of accounts and sender. Wrong joins can always be undone. |
+| SM-13 | **Salary and other income:** every credit that is not a refund, transfer or card payment is income. When the user marks a credit as Salary (or any income category), later credits from the same sender into the same account get that category by themselves, whatever the amount. Recognised income is listed on screen 25. |
+| SM-14 | **Notifications** (screen 24): each transaction found in an SMS shows a notification with the amount, payee, account, the category and tags it was given, and, for spends, the month's spending against the cap. A transfer or card payment says so and is not shown as a spend. Actions: *Change category* opens the transaction (or its review card), *Looks right* confirms it and closes the notification. Several within a few minutes are grouped into one notification. |
+| SM-15 | Notification permission (Android 13 and newer) is asked during SMS setup. Settings has a switch for these notifications and a choice of all transactions or spends only. |
 | SM-9 | Accounts and cards are created automatically from SMS (bank + last four digits) and can be renamed. The last balance seen in an SMS is kept as the account's balance. |
 | SM-10 | Optional: automatically confirm SMS transactions whose payee already has a learned category (off by default). |
 
@@ -108,6 +115,7 @@ screen disagree, this document wins and the screen is updated.
 | IM-6 | ACCOUNT like `HDFC credit 2593` becomes an account (bank, type, last four). |
 | IM-7 | Shows a preview (count, date range, expenses, income, transfers, tags, unmatched categories) before importing. Re-importing an overlapping export does not create duplicates (same date, time, amount, payee and account). |
 | IM-8 | Rows that cannot be read are skipped and counted, never crash the import. |
+| IM-9 | After import, the same card bill and own-account transfer checks (SM-8, SM-11) run over the imported history: a card bill payment that Axio logged as a spend becomes a card payment, and a debit and credit pair between the user's accounts becomes one transfer, so past months are not counted twice. The preview says how many were found. |
 
 ## 8a. Smart categorisation
 
@@ -132,6 +140,7 @@ screen disagree, this document wins and the screen is updated.
 | WL-6 | Wealth screen shows net worth, change this month and this year, an allocation bar by group, an emergency fund check (reachable money ÷ monthly essential spending, against a target in months, default 6), and every holding with value and share of total. |
 | WL-7 | Growth screen charts net worth over 6M / 1Y / 3Y / All, splits the change into money put in and market growth, and shows growth by type. |
 | WL-8 | Fixed and recurring deposits show maturity date and estimated maturity value. |
+| WL-9 | The Wealth screen has the same period picker as Spends. It shows net worth at the start and end of the period, the change, and each holding's change over the period. |
 
 ## 10. Monthly report (screen 19)
 
@@ -155,6 +164,7 @@ screen disagree, this document wins and the screen is updated.
 | BK-6 | Backup status (last success, size, next run, last error) is shown on the Backup screen and in Settings. A failed nightly backup is retried, and after 3 nights of failure a notification says so. |
 | BK-7 | Changing the passphrase re-protects the key; old backups stay readable with the old passphrase or the recovery key. |
 | EX-1 | **Export everything as CSV** writes transactions, holdings and repeating items to files the user picks. |
+| EX-2 | **Export as PDF** (screen 23): the user picks a date range (quick choices or From and To), optionally narrows to some categories or tags, and chooses whether income and moves between accounts are included. The PDF opens with the period, totals and a category summary, then lists every transaction with date and time, payee, account, category, tags, note and amount, with page numbers. It can be saved through the system file picker or shared. Nothing is uploaded. |
 
 ## 12. Non-functional
 
@@ -171,5 +181,6 @@ screen disagree, this document wins and the screen is updated.
 1. Transactions, manual add and edit, categories and tags, Axio import, plan and budgets, Home and Spends, smart categorisation for manual entries and imports.
 2. Repeating items.
 3. Bank SMS detection and the review queue, with smart categorisation of SMS transactions.
+3a. Period filters and breakdown, salary and income recognition, own-account transfers and card bills (SMS and import), transaction notifications, PDF export.
 4. Wealth, growth charts and the monthly report.
 5. App lock, encrypted database, nightly encrypted Google Drive backup and restore, CSV export.

@@ -38,6 +38,25 @@ Fixture `core/src/test/resources/sms/messages.tsv`: sender, body, expected field
 - Payee key normalisation; dedupe hash stable; transfer pairing (SM-8) within one day only.
 - Property test: random bytes and random words never throw.
 
+### Income, transfers and card bills (SM-8, SM-11 … SM-13, IM-9)
+- Own transfer: HDFC debit "to own a/c" and Kotak credit of the same amount 12 minutes later join as one transfer (SURE); 31 minutes apart → no join.
+- **False match:** a ₹5,000 UPI payment to a stranger and an unrelated ₹5,000 credit from another person 5 minutes later → ASK, never SURE; after answering NO the same pair is not asked again; YES makes the next one SURE.
+- Same account debit and credit never join; one credit never joins two debits; the closest debit in time wins.
+- UPI payment to one of his own VPAs with no credit SMS → transfer to that account.
+- Card bill: "Rs 24,310 debited from A/c XX3301 towards HDFC Bank Credit Card XX7788" plus "Payment of Rs 24,310 received on your card XX7788" → one card payment, neither spend nor income; card "payment received" alone → card payment, not income.
+- A refund credit on a card ("refund", "reversal", "cashback") stays a refund, not a card payment.
+- Salary: a credit from ACME TECH into SBI ··3301 saved as Salary → the next credit from ACME TECH into SBI ··3301 for a different amount gets Salary; the same sender into another account does not.
+- Import: an Axio row "CC BILL PAYMENT" logged as an expense becomes a card payment; a DR/CR pair between two of his accounts becomes one transfer; monthly spend totals drop by those amounts; re-import stays idempotent.
+
+### Periods and breakdown (TX-6, TX-9, WL-9)
+- This month, 3 months, 6 months and 1 year resolve to the right ranges on 1 Jan, 31 Mar, 29 Feb and mid-month; Custom accepts from = to and rejects from after to.
+- Breakdown totals equal the sum of rows; shares add to 100%; transfers and card payments are excluded; a refund reduces its category; per-month series has one point per month in the range.
+- Wealth change over a period uses the latest value at or before each end; a holding added mid-period starts from zero.
+
+### PDF statement (EX-2)
+- Statement model for a sample month: totals, category summary order, every transaction row with date, time, payee, account, category, tags and note; category and tag filters narrow both rows and totals; moves between accounts listed only when chosen and never in totals.
+- App test: the written PDF opens with `PdfRenderer`, has the expected page count for 300 rows, and its text (extracted in the test) contains the period, totals and a sample note.
+
 ### Smart categorisation (AC-1 … AC-5)
 - Key extraction: VPA from `to VPA swiggy.food@icici`, `UPI/P2M/123/swiggy@axl`, `trf to 98xxxxxx10@ybl`; NAME cleaning (`SWIGGY*ORDER 8842` → `swiggy`, `ZEPTO MARKETPLACE PVT LTD` → `zepto marketplace`); TEXT template identical for two messages that differ only in amount, date and reference.
 - After learning Groceries + Home for `rajesh.kirana@okaxis`, a new ₹73 payment to the same VPA gets Groceries + Home; a different VPA gets nothing.
@@ -73,7 +92,9 @@ Fixture `core/src/test/resources/sms/messages.tsv`: sender, body, expected field
 ## 2. App JVM tests (`app`)
 
 - **DAOs** (Robolectric, in-memory Room): insert and query transactions with tags; month totals; unique `(recurring_id, recurring_due)`; unique `import_key`; deleting a category moves transactions (CT-3); case-insensitive unique names (CT-7).
-- **ViewModels**: Add screen validation (TX-3), save creates the transaction with tags, edit updates every field (TX-4), filters on Spends (TX-6).
+- **ViewModels**: Add screen validation (TX-3), save creates the transaction with tags, edit updates every field (TX-4), filters and periods on Spends (TX-6, TX-9).
+- **SMS ingest** (Robolectric, in-memory Room): an SMS for a manual transaction links instead of duplicating; a card bill pair becomes one card payment; an unsure transfer creates one question; the salary rule fills the category.
+- **Notifications** (Robolectric `ShadowNotificationManager`): one notification per detected transaction with amount, payee, category and tags; transfer and card bill wording; *Looks right* confirms and cancels; *Change category* opens the right screen; three within 5 minutes are grouped; the switch off and the spends-only choice are obeyed; nothing is posted without the permission on Android 13.
 - **Screenshot tests** (Roborazzi): every implemented screen rendered at 390 × 844 dp with sample state, compared with the stored reference image in `app/src/test/screenshots`. A change in pixels fails the build; references are updated on purpose with `./gradlew :app:recordRoborazziDebug`. Reference images are also uploaded as a CI artifact so the look can be compared with `design/png` by eye.
 
 ## 3. Instrumented tests (`app/src/androidTest`)
@@ -83,6 +104,8 @@ Run in CI with `reactivecircus/android-emulator-runner` (API 34, x86_64).
 - Add an expense with two tags, see it on Home and Spends, edit it, delete it and undo (TX-2, TX-4).
 - Create a category and a tag from inside the Add screen (CT-6).
 - Axio import of the sample file through the real file picker result (IM-7 counts).
+- Period chips on Spends change the totals; the breakdown opens; Export as PDF writes a file through the system picker (TX-9, EX-2).
+- A broadcast SMS (`adb emu sms send`) from a test bank sender appears in Review and posts a notification (SM-5, SM-14).
 - (Stage 5) The database file is unreadable as plain SQLite; Keystore wrap and unwrap of the database key.
 
 ## 4. CI
@@ -109,6 +132,15 @@ Run after each stage that touches the area. Install the APK from the latest gree
 - [ ] Import an Axio export; the preview counts look right; importing it again adds nothing.
 - [ ] Change the spending cap in Plan; Home updates.
 - [ ] Type a payee you have used before; its last category and tags fill in by themselves.
+
+**Periods, income, transfers, card bills, notifications, PDF (stage 3a)**
+- [ ] Spends: switch between This month, 3 months, 6 months, 1 year and a custom range; totals and the breakdown change.
+- [ ] Wealth: switch the period; net worth at the start and the change per holding look right.
+- [ ] Mark one salary credit as Salary; next month's salary is tagged Salary by itself.
+- [ ] Move money between two of your own accounts; it shows once, as a transfer, in neither spend nor income.
+- [ ] Pay a credit card bill; it shows as a card payment, not as income or a spend.
+- [ ] A spend SMS shows a notification with the amount, category and tags; *Looks right* closes it; *Change category* opens it.
+- [ ] Export a PDF for 3 months with one tag; open it and check notes and tags are there.
 
 **Repeating (stage 2)**
 - [ ] Rent on the 1st with a yearly rise posts on the 1st and the January amount is higher.
@@ -139,7 +171,9 @@ Run after each stage that touches the area. Install the APK from the latest gree
 | CT-* categories and tags | | ✓ | ✓ | ✓ |
 | PL-* plan | ✓ | ✓ | | ✓ |
 | RC-* repeating | ✓ | ✓ | | ✓ |
-| SM-* SMS | ✓ | | | ✓ |
+| SM-* SMS, links, notifications | ✓ | ✓ | | ✓ |
+| TX-9, WL-9 periods and breakdown | ✓ | ✓ | | ✓ |
+| EX-2 PDF | ✓ | ✓ | | ✓ |
 | IM-* import | ✓ | | ✓ | ✓ |
 | AC-* smart categorisation | ✓ | ✓ | | ✓ |
 | WL-* wealth, RP-* report | ✓ | ✓ | | ✓ |
