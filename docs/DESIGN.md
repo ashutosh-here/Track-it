@@ -1,0 +1,252 @@
+# Track-it: implementation design
+
+How Track-it is built. Requirement IDs (`TX-3`, `SM-5`, …) refer to
+[`REQUIREMENTS.md`](REQUIREMENTS.md); test plans are in [`TESTING.md`](TESTING.md).
+
+## 1. Stack
+
+| Concern | Choice | Why |
+|---------|--------|-----|
+| Language | Kotlin 2.1 | Standard for Android |
+| UI | Jetpack Compose, Material 3, themed to Warm ink | Declarative, easy to match the designs, screenshot-testable |
+| Navigation | Navigation Compose | One activity, type-safe routes |
+| Database | Room 2.6 on SQLCipher (`net.zetetic:sqlcipher-android`) | Relational data with migrations; encrypted at rest (SC-1) |
+| Background work | WorkManager | Survives reboots and Doze; supports constraints (Wi-Fi, charging) |
+| DI | Manual (one `AppContainer`) | Small app; avoids Hilt build cost |
+| Crypto | JCA (AES-256-GCM, PBKDF2-HMAC-SHA256) + Android Keystore | No third-party crypto |
+| Auth to Drive | Google Identity `AuthorizationClient`, scope `drive.file` | Only sees files the app made |
+| Drive transfer | Drive REST v3 over `HttpURLConnection` | No heavy client library |
+| Charts | Hand-drawn on Compose `Canvas` | Matches the design exactly, no chart library |
+| Fonts | Fraunces and Instrument Sans (OFL), bundled | Design uses them; no network fonts |
+| Min / target SDK | 26 / 35 | NF-1 |
+
+## 2. Modules
+
+```
+Track-it/
+├── core/            Pure Kotlin (JVM) library. No Android imports. Unit-tested on any machine.
+│   ├── model/       Money, Txn, Category, Tag, Account, RecurringRule, Holding, AssetType…
+│   ├── format/      Indian rupee formatting and amount parsing
+│   ├── axio/        Axio CSV reader and mapper (IM-*)
+│   ├── sms/         SMS classifier, bank sender table, parsers (SM-*)
+│   ├── plan/        Free-to-spend, budgets, month summaries, report maths (PL-*, RP-*)
+│   ├── recurring/   Due-date engine, yearly rise, matching SMS to rules (RC-*)
+│   ├── wealth/      Net worth, allocation, emergency fund, growth split (WL-*)
+│   └── backup/      Backup file format, key wrapping, encryption (BK-*)
+└── app/             Android application
+    ├── data/        Room entities, DAOs, database, repositories (map entities ↔ core models)
+    ├── ui/theme/    Warm ink colours, type, shapes
+    ├── ui/component/ Cards, chips, amount text, gauge, bars, bottom bar, sheets
+    ├── ui/screen/   One package per screen: State + ViewModel + Composable
+    ├── sms/         SMS receiver, inbox scanner
+    ├── work/        Workers: recurring poster, SMS catch-up, backup
+    ├── backup/      Keystore wrapper, Drive client, backup/restore orchestration
+    └── security/    App lock (BiometricPrompt), FLAG_SECURE
+```
+
+Keeping all rules in `core` means the logic that matters most (money maths, parsing,
+crypto) runs in plain JVM tests in seconds, without an emulator or the Android SDK.
+
+## 3. Data model
+
+All amounts are `Long` paise (`Money` value class). Times are stored as epoch milliseconds
+plus the zone they were entered in; months are computed in `Asia/Kolkata` by default (device zone).
+
+```
+account(id, name, bank, kind[BANK|CREDIT_CARD|DEBIT_CARD|WALLET|CASH|UPI], last4,
+        balance_paise?, balance_at?, include_in_net_worth, archived)
+category(id, name, color, kind[SPEND|INCOME], budget_mode[AMOUNT|FIXED|NONE],
+         budget_paise?, sort, archived)
+tag(id, name, color)
+tag_suggestion(tag_id, category_id)
+txn(id, type[EXPENSE|INCOME|TRANSFER|REFUND], amount_paise, at_millis, payee,
+    account_id?, to_account_id?, category_id?, note, counts_in_cap,
+    source[MANUAL|SMS|IMPORT|RECURRING], recurring_id?, recurring_due?,
+    sms_id?, import_key?, created_at, updated_at)
+txn_tag(txn_id, tag_id)
+sms_record(id, sender, body_hash, received_at, status[PENDING|CONFIRMED|DISMISSED|IGNORED],
+           parsed_json, txn_id?)
+payee_rule(payee_key, category_id, tag_ids, uses)                 -- SM-7 learning
+plan_month(month[yyyy-MM], income_paise, cap_paise, invest_pct, spend_pct, keep_pct)
+recurring(id, name, type, amount_paise, category_id?, account_id?, to_holding_id?,
+          every_months, day_of_month, start_date, end_date?, max_count?,
+          rise_pct?, rise_month?, auto_post, paused, kind[BILL|SUBSCRIPTION|INVESTMENT|INCOME])
+recurring_tag(recurring_id, tag_id)
+asset_type(id, name, group[MARKET|DEPOSITS|RETIREMENT|OTHER], builtin)
+holding(id, asset_type_id, name, invested_paise, units?, maturity_date?, rate_bp?,
+        reachable, notes, recurring_id?, archived)
+holding_value(holding_id, date, value_paise)                      -- WL-4 snapshots
+setting(key, value)
+```
+
+Indexes on `txn(at_millis)`, `txn(category_id)`, `txn(import_key)` (unique where not null),
+`sms_record(body_hash)` (unique).
+
+`plan_month` rows are copied forward: the plan for a month is the newest row at or before
+that month (PL-1), so editing the plan changes this month onward and leaves history alone.
+
+## 4. Key rules (in `core`)
+
+### Free to spend (PL-2, PL-3, RC-4, PL-5)
+
+```
+fixed      = Σ amount of active BILL and SUBSCRIPTION rules due this month (with rise applied)
+flexible   = Σ expense amounts this month where counts_in_cap and recurring_id is null
+           − Σ refund amounts this month
+free       = cap − fixed − flexible
+perDay     = free / daysLeft   (daysLeft counts today; perDay is 0 when free ≤ 0)
+```
+
+Investments and transfers never enter the formula.
+
+### Recurring engine (RC-1, RC-2)
+
+`dueDates(rule, from, to)` lists due dates: start at `start_date`, step `every_months`,
+clamp `day_of_month` to the month's last day (31 → 28/29/30), stop at `end_date` or
+`max_count`. `amountOn(rule, date)` applies the yearly rise: the number of rise months
+passed since start, compounding, rounded to the rupee. The poster worker runs daily and
+on app start; it posts every due date up to today that has no txn with
+`(recurring_id, recurring_due)`; that pair is unique, so a date can never post twice.
+
+### SMS (SM-2 … SM-9)
+
+Pipeline: `sender filter → classifier → parser → normaliser → dedupe → review queue`.
+
+1. **Sender filter.** Indian commercial sender IDs look like `AX-HDFCBK`, `VM-SBIINB-S`.
+   Strip the 2-letter operator prefix and the `-S/-T/-P` suffix; look up the 6-letter header in
+   `BankDirectory` (bank, short name, kind). Unknown headers pass only if the user enabled them.
+2. **Classifier.** Rejects OTP / verification, promotions and offers, declined / failed /
+   reversed, "due" / "statement" / reminders, and balance-only messages.
+3. **Parser.** Ordered regex rules: amount (`Rs`, `INR`, `₹`, with or without `.`),
+   direction words (debited / spent / paid / sent / withdrawn vs credited / received / deposited
+   / refunded), last four (`A/c XX1234`, `Card ending 1234`, `xx1234`, `**1234`), payee
+   (`at …`, `to …`, `VPA …`, `Info: …`, `by …`), UPI ref, available balance (`Avl Bal`, `Bal`),
+   date (`dd-MM-yy`, `dd/MM/yyyy`, `dd-MMM-yy`). Instrument from keywords: *credit card*,
+   *debit card*, *UPI*, *NACH / e-mandate / SI / auto debit*, wallet senders.
+4. **Normaliser.** Payee cleaned to a key (`SWIGGY*ORDER 123` → `swiggy`) for category learning.
+5. **Dedupe.** `body_hash` = SHA-256 of sender + body + received minute.
+6. **Matching.** Recurring match (RC-3), own-account transfer pairing (SM-8), payee rule for
+   category (SM-7).
+
+The bank table and the rules are data in `core/sms`, covered by a fixture file of sample
+messages per bank (see TESTING.md). Adding a bank is a table row plus fixtures.
+
+Android side: `SmsReceiver` (`SMS_RECEIVED`, needs `RECEIVE_SMS`) handles live messages; an
+inbox scan via `Telephony.Sms.Inbox` (needs `READ_SMS`) runs on setup and in a periodic
+`SmsCatchUpWorker` every 6 hours. Both feed the same pipeline. Sideloading means Play's SMS
+policy does not apply.
+
+### Axio import (IM-*)
+
+`AxioReader` scans for the header row starting with `DATE,TIME`, reads RFC 4180 CSV
+(quoted fields, embedded commas), stops at the footer (empty DATE), and returns typed rows
+plus skipped-row count. `AxioMapper` applies IM-3 … IM-6 and produces an `ImportPlan`
+(preview counts, new categories, new tags, new accounts, transactions). `import_key` =
+hash of date, time, amount, place and account makes re-imports idempotent (IM-7).
+
+### Wealth (WL-*)
+
+Net worth = Σ latest `holding_value` + included account balances. Growth split for a
+period: `market = (end − start) − (invested_end − invested_start)`. Emergency fund months =
+reachable ÷ average essential monthly spend (last 3 full months of rent, bills, groceries,
+food, health, subscriptions; user can override the monthly figure).
+
+## 5. UI
+
+- One `MainActivity`, `NavHost` with routes: `onboarding/*`, `home`, `spends`, `wealth`,
+  `plan`, `add?type&id`, `review`, `categories`, `tag/new`, `category/new`, `recurring`,
+  `recurring/{id}`, `asset/types`, `asset/{id}`, `growth`, `report/{month}`, `settings`,
+  `backup`.
+- Bottom bar on Home, Spends, Wealth, Plan (as in the designs).
+- Each screen: an immutable `UiState`, a `ViewModel` exposing `StateFlow<UiState>` built
+  from Room `Flow`s, and a stateless `Screen(state, onEvent)` composable. Stateless screens
+  are what the screenshot tests render with sample state.
+- Theme: `TrackitColors` holds the tokens in `design/README.md`; Material 3 `darkColorScheme`
+  is mapped from them (primary = sage, secondary = saffron, error = coral). Typography uses
+  Fraunces for numbers and titles (`AmountText` composable applies tabular figures) and
+  Instrument Sans elsewhere.
+- Amount entry uses a custom keypad-friendly field that keeps a `String` and converts to
+  paise with `Money.parse` (TX-3).
+
+## 6. Security (SC-*)
+
+- **Database key.** On first run a random 32-byte key is generated, encrypted with an
+  AES-256-GCM key in the Android Keystore (`trackit_db_kek`, no user authentication required
+  so background work can open the database), and the wrapped key is stored in app-private
+  storage. SQLCipher opens the database with the unwrapped key.
+- **App lock.** `BiometricPrompt` with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL`, shown on
+  resume when the idle time is past. `FLAG_SECURE` on the window while the lock is on (SC-3).
+
+## 7. Backup (BK-*)
+
+### Keys
+
+```
+DK            random 256-bit data key; encrypts every backup
+KEK_pass      PBKDF2-HMAC-SHA256(passphrase, salt_p, 600,000 iterations) → 256 bits
+KEK_recovery  PBKDF2-HMAC-SHA256(recovery key, salt_r, 100,000 iterations) → 256 bits
+recovery key  24 random characters from a 32-letter alphabet (120 bits), shown in groups of 4
+On phone      DK wrapped by a Keystore AES-GCM key → nightly runs need no input (BK-3)
+In each file  DK wrapped by KEK_pass and by KEK_recovery (AES-GCM, each with its own IV)
+```
+
+Changing the passphrase re-wraps the same DK for future files (BK-7); old files still open
+with the old passphrase or the recovery key.
+
+### File format (`trackit-YYYYMMDD-HHmm.tib`)
+
+```
+magic "TRKB" | version u8 | header length u32 | header JSON | ciphertext
+header: { created, appVersion, schema, kdf: {alg, iter, salt_p, salt_r},
+          wrapped: {pass: {iv, ct}, recovery: {iv, ct}}, iv }
+ciphertext = AES-256-GCM(DK, iv, gzip(JSON snapshot of every table), aad = header bytes)
+```
+
+Using the header as associated data means any change to it is detected on restore.
+
+### Schedule and transport
+
+`BackupWorker` is a periodic WorkManager job (24 h) with an initial delay that lines it up
+with the chosen time, constraints from settings (unmetered network, charging), and
+exponential back-off. After each run it re-enqueues itself to keep the time from drifting.
+It uploads with Drive REST v3 multipart upload into a `Track-it backups` folder created by
+the app (`drive.file` scope), then prunes old files (BK-5).
+
+Google sign-in for Drive needs an OAuth client of type *Android* in a Google Cloud project,
+registered with the app's package name and signing certificate SHA-1. Because of that the
+APK is always signed with the same key (see §9). Setting up that OAuth client is a one-time
+step for the owner, described in `docs/DRIVE_SETUP.md` when stage 5 lands.
+
+If Drive sign-in is not set up, the same encrypted file can be saved through Android's
+file picker to any folder (including Google Drive via the Files app) as a fallback.
+
+## 8. Background jobs
+
+| Worker | When | Does |
+|--------|------|------|
+| `RecurringPosterWorker` | Daily at 6:00 AM and on app start | Posts due repeating items or queues them for review |
+| `SmsCatchUpWorker` | Every 6 hours | Scans the SMS inbox since the last scan |
+| `BackupWorker` | Nightly at the chosen time | Encrypts and uploads a backup, prunes old ones |
+| `ValueReminderWorker` | Monthly on the chosen day | Reminds to update holding values |
+
+## 9. Build and release
+
+- Gradle Kotlin DSL with a version catalog (`gradle/libs.versions.toml`), Gradle wrapper.
+- `:core` is a `kotlin("jvm")` module; `:app` depends on it.
+- **Signing.** The debug APK built in CI is signed with a fixed Track-it key kept in GitHub
+  Actions secrets, so each new APK installs over the last one and keeps the data. Without
+  the secrets (for example a fork) the build falls back to the normal debug key.
+- **CI** (`.github/workflows/android.yml`): on every push to `main`, runs `:core:test`,
+  `:app:testDebugUnitTest` (includes screenshot tests), `:app:assembleDebug`, uploads the
+  APK as a run artifact, and on a separate job runs instrumented tests on an emulator.
+- **Versioning.** `versionCode` = CI run number; `versionName` = `0.<stage>.<run>`.
+
+## 10. Build stages
+
+| Stage | Delivers | Requirements |
+|-------|----------|--------------|
+| 1 | Project skeleton, theme, Room, onboarding plan step, Home, Spends, Add / Edit, categories and tags, Plan and budgets, Axio import, CI with APK | P-*, ON-1/3/4/5, TX-*, CT-*, PL-*, IM-* |
+| 2 | Repeating items and the poster worker | RC-1 … RC-6 |
+| 3 | SMS detection, review queue, accounts from SMS | SM-*, ON-2, RC-3, RC-7 |
+| 4 | Wealth, asset types, growth, monthly report | WL-*, RP-* |
+| 5 | SQLCipher, app lock, backup and restore, CSV export | SC-*, BK-*, EX-1 |
