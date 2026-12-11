@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A rising line over a gauge: spending and wealth in one mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#00000000" android:strokeColor="#FF342E28" android:strokeWidth="6"
+        android:strokeLineCap="round" android:pathData="M34,70 L74,70" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFF2A93B" android:strokeWidth="6"
+        android:strokeLineCap="round" android:pathData="M34,70 L54,70" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF9ED6B0" android:strokeWidth="5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M34,56 L46,48 L56,52 L74,36" />
+</vector>

@@ -1,0 +1,55 @@
+package app.trackit.core.categorise
+
+/** How a remembered choice is matched to a new transaction, strongest first (AC-2). */
+enum class MatchKind { VPA, NAME, TEXT }
+
+data class PayeeKey(val kind: MatchKind, val key: String)
+
+/** Derives the keys that identify who a transaction was paid to or received from. */
+object PayeeKeys {
+    // A UPI ID: handle@bank, where the part after @ has no dot (that would be an email address).
+    private val vpa = Regex("""(?<![A-Za-z0-9.\-_@])([A-Za-z0-9][A-Za-z0-9.\-_]{1,255}@[A-Za-z][A-Za-z0-9]{1,63})(?![A-Za-z0-9@]|\.[A-Za-z])""")
+    private val legal = Regex("""\b(pvt|private|ltd|limited|llp|inc|india|co)\b\.?""")
+    private val orderish = Regex("""\*.*$""")
+    private val digitsWords = Regex("""\b[a-z]*\d[a-z\d]*\b""")
+    private val nonWord = Regex("""[^a-z ]""")
+    private val spaces = Regex("""\s+""")
+
+    fun findVpa(text: String?): String? = text?.let { vpa.find(it)?.groupValues?.get(1)?.lowercase() }
+
+    /** "SWIGGY*ORDER 8842" → "swiggy"; "ZEPTO MARKETPLACE PVT LTD" → "zepto marketplace". */
+    fun normaliseName(name: String?): String? {
+        if (name.isNullOrBlank()) return null
+        if (findVpa(name) != null && name.trim().contains('@')) return null
+        var s = name.lowercase().replace("&", " and ")
+        s = orderish.replace(s, " ")
+        s = nonWord.replace(s.replace('_', ' ').replace('.', ' ').replace('-', ' '), " ")
+        s = digitsWords.replace(s, " ")
+        s = legal.replace(s, " ")
+        s = spaces.replace(s, " ").trim()
+        return s.takeIf { it.length >= 2 }
+    }
+
+    private val amount = Regex("""(?i)(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d+)?""")
+    private val anyNumber = Regex("""\d[\d,./:-]*""")
+    private val month = Regex("""(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b""")
+
+    /** The fixed wording of an SMS: amounts, numbers and dates replaced, case and spacing folded. */
+    fun textTemplate(body: String?): String? {
+        if (body.isNullOrBlank()) return null
+        var s = amount.replace(body, " # ")
+        s = anyNumber.replace(s, " # ")
+        s = month.replace(s, " # ")
+        s = spaces.replace(s.lowercase(), " ").trim()
+        return s.takeIf { it.length >= 8 }
+    }
+
+    /** Every key for a transaction, strongest first. */
+    fun keysFor(payee: String?, extraText: String? = null, smsBody: String? = null): List<PayeeKey> {
+        val out = mutableListOf<PayeeKey>()
+        (findVpa(payee) ?: findVpa(extraText) ?: findVpa(smsBody))?.let { out += PayeeKey(MatchKind.VPA, it) }
+        normaliseName(payee)?.let { out += PayeeKey(MatchKind.NAME, it) }
+        textTemplate(smsBody)?.let { out += PayeeKey(MatchKind.TEXT, it) }
+        return out
+    }
+}

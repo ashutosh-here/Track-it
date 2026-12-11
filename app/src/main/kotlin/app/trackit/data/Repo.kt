@@ -1,0 +1,417 @@
+package app.trackit.data
+
+import androidx.room.withTransaction
+import app.trackit.core.axio.ImportPlan
+import app.trackit.core.categorise.Categoriser
+import app.trackit.core.categorise.MatchKind
+import app.trackit.core.categorise.PayeeKey
+import app.trackit.core.categorise.PayeeKeys
+import app.trackit.core.categorise.PayeeRule
+import app.trackit.core.categorise.Suggestion
+import app.trackit.core.model.AccountKind
+import app.trackit.core.model.BudgetMode
+import app.trackit.core.model.CategoryKind
+import app.trackit.core.model.Money
+import app.trackit.core.model.Palette
+import app.trackit.core.model.TxnSource
+import app.trackit.core.model.TxnType
+import app.trackit.core.plan.MonthPlan
+import app.trackit.core.recurring.Recurrence
+import app.trackit.core.recurring.Rise
+import app.trackit.core.recurring.Schedule
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Month
+import java.time.YearMonth
+import java.time.ZoneId
+
+/** Clock and time zone, replaceable in tests. */
+class Clock(val zone: ZoneId = ZoneId.systemDefault(), val nowMillis: () -> Long = { System.currentTimeMillis() }) {
+    fun today(): LocalDate = Instant.ofEpochMilli(nowMillis()).atZone(zone).toLocalDate()
+    fun now(): LocalDateTime = Instant.ofEpochMilli(nowMillis()).atZone(zone).toLocalDateTime()
+    fun millis(t: LocalDateTime): Long = t.atZone(zone).toInstant().toEpochMilli()
+    fun dateTime(ms: Long): LocalDateTime = Instant.ofEpochMilli(ms).atZone(zone).toLocalDateTime()
+    fun monthStart(m: YearMonth): Long = millis(m.atDay(1).atStartOfDay())
+    fun monthEnd(m: YearMonth): Long = millis(m.plusMonths(1).atDay(1).atStartOfDay())
+}
+
+class DuplicateName(what: String) : Exception("A $what with this name already exists.")
+
+/** What a screen sends to save a transaction (TX-1). */
+data class TxnDraft(
+    val id: Long = 0,
+    val type: TxnType,
+    val amount: Money,
+    val at: LocalDateTime,
+    val payee: String,
+    val accountId: Long?,
+    val toAccountId: Long? = null,
+    val categoryId: Long?,
+    val tagIds: Set<Long>,
+    val note: String,
+    val countsInCap: Boolean,
+    val source: TxnSource = TxnSource.MANUAL,
+    val recurringId: Long? = null,
+    val recurringDue: String? = null,
+    val smsId: Long? = null,
+    val smsBody: String? = null,
+    val importKey: String? = null,
+    val autoCategorised: Boolean = false,
+)
+
+object Settings {
+    const val ONBOARDED = "onboarded"
+    const val SMS_SENDERS = "sms_senders"
+    const val SMS_AUTO_CONFIRM = "sms_auto_confirm"
+    const val SMS_ENABLED = "sms_enabled"
+    const val EMERGENCY_MONTHS = "emergency_months"
+    const val ESSENTIAL_MONTHLY = "essential_monthly"
+    const val LOCK_ENABLED = "lock_enabled"
+    const val LOCK_AFTER_MIN = "lock_after_min"
+    const val VALUE_REMINDER = "value_reminder"
+}
+
+class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
+    private suspend fun <T> tx(block: suspend () -> T): T = io { db.withTransaction { block() } }
+
+    // ---------- settings ----------
+    fun observeSettings(): Flow<Map<String, String>> = db.settings().observeAll().map { l -> l.associate { it.key to it.value } }
+    suspend fun setting(key: String): String? = io { db.settings().get(key) }
+    suspend fun putSetting(key: String, value: String?) = io {
+        if (value == null) db.settings().remove(key) else db.settings().put(SettingEntity(key, value))
+    }
+
+    // ---------- seed (CT-2, WL-2) ----------
+    suspend fun seedIfEmpty() = tx {
+        if (db.categories().all().isEmpty()) {
+            val p = Palette.choices
+            val spend = listOf(
+                Triple("Food and dining", p[0], BudgetMode.AMOUNT),
+                Triple("Groceries", p[2], BudgetMode.AMOUNT),
+                Triple("Rent", p[6], BudgetMode.FIXED),
+                Triple("Travel", p[4], BudgetMode.AMOUNT),
+                Triple("Shopping", p[7], BudgetMode.AMOUNT),
+                Triple("Bills", p[1], BudgetMode.AMOUNT),
+                Triple("Subscriptions", p[5], BudgetMode.FIXED),
+                Triple("Health", p[3], BudgetMode.NONE),
+            )
+            spend.forEachIndexed { i, (n, c, m) -> db.categories().insert(CategoryEntity(name = n, color = c, kind = CategoryKind.SPEND, budgetMode = m, sort = i)) }
+            db.categories().insert(CategoryEntity(name = "Salary", color = p[2], kind = CategoryKind.INCOME, sort = 100))
+            db.categories().insert(CategoryEntity(name = "Other income", color = p[3], kind = CategoryKind.INCOME, sort = 101))
+        }
+        if (db.wealth().types().isEmpty()) {
+            listOf(
+                Triple("Mutual fund or SIP", AssetGroup.MARKET, "units"),
+                Triple("Stocks", AssetGroup.MARKET, "units"),
+                Triple("ETFs", AssetGroup.MARKET, "units"),
+                Triple("Government bonds", AssetGroup.MARKET, "units,maturity,rate"),
+                Triple("Corporate bonds", AssetGroup.MARKET, "units,maturity,rate"),
+                Triple("Sovereign gold bonds", AssetGroup.MARKET, "units,maturity,rate"),
+                Triple("Fixed deposit", AssetGroup.DEPOSITS, "maturity,rate"),
+                Triple("Recurring deposit", AssetGroup.DEPOSITS, "maturity,rate"),
+                Triple("Savings account", AssetGroup.DEPOSITS, ""),
+                Triple("Cash at home", AssetGroup.DEPOSITS, ""),
+                Triple("Post office schemes", AssetGroup.DEPOSITS, "maturity,rate"),
+                Triple("Money lent", AssetGroup.DEPOSITS, ""),
+                Triple("EPF and VPF", AssetGroup.RETIREMENT, ""),
+                Triple("PPF", AssetGroup.RETIREMENT, "maturity,rate"),
+                Triple("NPS", AssetGroup.RETIREMENT, "units"),
+                Triple("Gold or silver", AssetGroup.OTHER, "units"),
+                Triple("Property", AssetGroup.OTHER, ""),
+                Triple("Crypto", AssetGroup.OTHER, "units"),
+                Triple("Insurance with returns", AssetGroup.OTHER, "maturity"),
+                Triple("P2P lending", AssetGroup.OTHER, "rate"),
+            ).forEach { (n, grp, f) -> db.wealth().insertType(AssetTypeEntity(name = n, group = grp, builtin = true, fields = f)) }
+        }
+    }
+
+    // ---------- categories and tags (CT-*) ----------
+    fun observeCategories(): Flow<List<CategoryEntity>> = db.categories().observeAll()
+    fun observeTags(): Flow<List<TagEntity>> = db.tags().observeAll()
+    fun observeTagSuggestions(): Flow<List<TagSuggestionEntity>> = db.tags().observeSuggestions()
+    fun observeAccounts(): Flow<List<AccountEntity>> = db.accounts().observeAll()
+
+    suspend fun categories(): List<CategoryEntity> = io { db.categories().all() }
+    suspend fun tags(): List<TagEntity> = io { db.tags().all() }
+    suspend fun category(id: Long) = io { db.categories().get(id) }
+    suspend fun tag(id: Long) = io { db.tags().get(id) }
+    suspend fun tagSuggestions(): List<TagSuggestionEntity> = io { db.tags().suggestions() }
+
+    suspend fun saveCategory(c: CategoryEntity): Long = tx {
+        val clash = db.categories().all().any { it.id != c.id && it.name.trim().equals(c.name.trim(), ignoreCase = true) }
+        if (clash) throw DuplicateName("category")
+        if (c.id == 0L) db.categories().insert(c.copy(name = c.name.trim(), sort = db.categories().maxSort() + 1))
+        else { db.categories().update(c.copy(name = c.name.trim())); c.id }
+    }
+
+    suspend fun categoryInUse(id: Long): Int = io { db.txns().all().count { it.categoryId == id } }
+
+    /** Deletes a category, moving its transactions to [moveTo] (CT-3). */
+    suspend fun deleteCategory(id: Long, moveTo: Long?) = tx {
+        val txns = db.txns().all().filter { it.categoryId == id }
+        for (t in txns) db.txns().update(t.copy(categoryId = moveTo, updatedAt = clock.nowMillis()))
+        db.payeeRules().deleteForCategory(id)
+        db.categories().delete(id)
+    }
+
+    suspend fun saveTag(t: TagEntity, suggestFor: Collection<Long>): Long = tx {
+        val clash = db.tags().all().any { it.id != t.id && it.name.trim().equals(t.name.trim(), ignoreCase = true) }
+        if (clash) throw DuplicateName("tag")
+        val id = if (t.id == 0L) db.tags().insert(t.copy(name = t.name.trim())) else { db.tags().update(t.copy(name = t.name.trim())); t.id }
+        db.tags().setSuggestions(id, suggestFor)
+        id
+    }
+
+    suspend fun deleteTag(id: Long) = io { db.tags().delete(id) }
+
+    // ---------- accounts ----------
+    suspend fun accounts(): List<AccountEntity> = io { db.accounts().all() }
+    suspend fun saveAccount(a: AccountEntity): Long = io { if (a.id == 0L) db.accounts().insert(a) else { db.accounts().update(a); a.id } }
+
+    /** Finds or creates an account by bank and last four (SM-9, IM-6). */
+    suspend fun accountFor(bank: String, kind: AccountKind, last4: String?, name: String): Long = io {
+        val all = db.accounts().all()
+        val found = all.firstOrNull { it.last4 != null && it.last4 == last4 && it.bank.equals(bank, true) && it.kind == kind }
+            ?: all.firstOrNull { last4 != null && it.last4 == last4 && it.kind == kind }
+            ?: all.firstOrNull { last4 == null && it.last4 == null && it.name.equals(name, true) }
+        found?.id ?: db.accounts().insert(AccountEntity(name = name, bank = bank, kind = kind, last4 = last4))
+    }
+
+    // ---------- transactions (TX-*) ----------
+    fun observeMonth(m: YearMonth): Flow<List<TxnWithTags>> = db.txns().observeRange(clock.monthStart(m), clock.monthEnd(m))
+    fun observeRecent(limit: Int = 5): Flow<List<TxnWithTags>> = db.txns().observeRecent(limit)
+    fun observeTxnCount(): Flow<Int> = db.txns().observeCount()
+    suspend fun txn(id: Long): TxnWithTags? = io { db.txns().getWithTags(id) }
+    suspend fun monthTxns(m: YearMonth): List<TxnEntity> = io { db.txns().range(clock.monthStart(m), clock.monthEnd(m)) }
+
+    suspend fun saveTxn(d: TxnDraft): Long = tx {
+        require(d.amount.paise > 0) { "Amount must be more than zero" }
+        val now = clock.nowMillis()
+        val e = TxnEntity(
+            id = d.id, type = d.type, amountPaise = d.amount.paise, atMillis = clock.millis(d.at), payee = d.payee.trim(),
+            accountId = d.accountId, toAccountId = d.toAccountId,
+            categoryId = if (d.type == TxnType.TRANSFER) null else d.categoryId,
+            note = d.note.trim(),
+            countsInCap = d.type == TxnType.EXPENSE && d.countsInCap,
+            source = d.source, recurringId = d.recurringId, recurringDue = d.recurringDue, smsId = d.smsId,
+            importKey = d.importKey, autoCategorised = d.autoCategorised,
+            createdAt = if (d.id == 0L) now else (db.txns().get(d.id)?.createdAt ?: now), updatedAt = now,
+        )
+        val id = if (d.id == 0L) db.txns().insert(e) else { db.txns().update(e); d.id }
+        db.txns().setTags(id, d.tagIds)
+        if (e.categoryId != null && (d.type == TxnType.EXPENSE || d.type == TxnType.INCOME || d.type == TxnType.REFUND)) {
+            learnNow(PayeeKeys.keysFor(d.payee, d.note, d.smsBody), e.categoryId, d.tagIds, now)
+        }
+        id
+    }
+
+    /** Deletes and returns what was deleted, for undo (TX-4). */
+    suspend fun deleteTxn(id: Long): TxnWithTags? = tx {
+        val t = db.txns().getWithTags(id) ?: return@tx null
+        db.txns().delete(id)
+        t
+    }
+
+    suspend fun restoreTxn(t: TxnWithTags) = tx {
+        val id = db.txns().insert(t.txn)
+        db.txns().setTags(id, t.tags.map { it.id })
+    }
+
+    // ---------- smart categorisation (AC-*) ----------
+    private fun ruleOf(e: PayeeRuleEntity) = PayeeRule(
+        MatchKind.valueOf(e.matchKind), e.matchKey, e.categoryId,
+        e.tagIds.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet(), e.uses, e.updatedAt,
+    )
+
+    private fun lookup(k: PayeeKey): PayeeRule? = db.payeeRules().get(k.kind.name, k.key)?.let(::ruleOf)
+
+    private fun learnNow(keys: List<PayeeKey>, categoryId: Long, tagIds: Set<Long>, now: Long) {
+        if (keys.isEmpty()) return
+        val rules = Categoriser.learn(keys, categoryId, tagIds, now) { lookup(it) }
+        db.payeeRules().upsert(rules.map { PayeeRuleEntity(it.kind.name, it.key, it.categoryId, it.tagIds.joinToString(","), it.uses, it.updatedAt) })
+    }
+
+    /** The remembered category and tags for a payee, if any (AC-1, AC-2). Deleted categories and tags are dropped. */
+    suspend fun suggest(payee: String?, note: String? = null, smsBody: String? = null): Suggestion? = io {
+        val s = Categoriser.suggest(PayeeKeys.keysFor(payee, note, smsBody)) { lookup(it) } ?: return@io null
+        if (db.categories().get(s.categoryId) == null) return@io null
+        val tags = db.tags().all().map { it.id }.toSet()
+        s.copy(tagIds = s.tagIds.filter { it in tags }.toSet())
+    }
+
+    suspend fun learnedRules(): List<PayeeRuleEntity> = io { db.payeeRules().all() }
+    suspend fun forgetRule(kind: String, key: String) = io {
+        db.openHelper.writableDatabase.execSQL("DELETE FROM payee_rule WHERE matchKind = ? AND matchKey = ?", arrayOf(kind, key))
+    }
+
+    // ---------- Axio import (IM-*) ----------
+    suspend fun existingCategoryNames(): List<String> = io { db.categories().all().map { it.name } }
+
+    /** Learned category name for a payee, for Axio rows with no category (AC-4). */
+    suspend fun learnedCategoryName(payee: String): String? = io {
+        val s = Categoriser.suggest(PayeeKeys.keysFor(payee)) { lookup(it) } ?: return@io null
+        db.categories().get(s.categoryId)?.name
+    }
+
+    data class ImportResult(val added: Int, val duplicates: Int, val newCategories: Int, val newTags: Int, val newAccounts: Int)
+
+    suspend fun importAxio(plan: ImportPlan): ImportResult = tx {
+        val now = clock.nowMillis()
+        val cats = db.categories().all().toMutableList()
+        val tags = db.tags().all().toMutableList()
+        val accountsBefore = db.accounts().all().size
+        var newCats = 0; var newTags = 0
+        val known = db.txns().importKeys().toHashSet()
+        var colour = cats.size
+        fun catId(name: String, kind: CategoryKind): Long {
+            val key = app.trackit.core.axio.AxioMapper.matchKey(name)
+            cats.firstOrNull { app.trackit.core.axio.AxioMapper.matchKey(it.name) == key }?.let { return it.id }
+            val c = CategoryEntity(name = name, color = Palette.choices[colour++ % Palette.choices.size], kind = kind, sort = 50 + cats.size)
+            val id = db.categories().insert(c); cats += c.copy(id = id); newCats++
+            return id
+        }
+        fun tagId(name: String): Long {
+            tags.firstOrNull { it.name.equals(name, true) }?.let { return it.id }
+            val t = TagEntity(name = name, color = Palette.choices[(tags.size + 3) % Palette.choices.size])
+            val id = db.tags().insert(t); tags += t.copy(id = id); newTags++
+            return id
+        }
+        val accountIds = HashMap<String, Long>()
+        var added = 0; var dup = 0
+        for (t in plan.txns) {
+            if (t.importKey in known) { dup++; continue }
+            val acc = t.account?.let { a ->
+                accountIds.getOrPut(a.label.lowercase() + a.last4) {
+                    val all = db.accounts().all()
+                    all.firstOrNull { it.last4 == a.last4 && it.kind == a.kind && it.bank.equals(a.bank, true) }?.id
+                        ?: db.accounts().insert(AccountEntity(name = a.label, bank = a.bank, kind = a.kind, last4 = a.last4))
+                }
+            }
+            val catId = t.category?.let { catId(it, t.categoryKind) }
+            val tagIds = t.tags.map { tagId(it) }.toSet()
+            val e = TxnEntity(
+                type = t.type, amountPaise = t.amount.paise, atMillis = clock.millis(t.at), payee = t.payee,
+                accountId = acc, categoryId = catId, note = t.note, countsInCap = t.countsInCap,
+                source = TxnSource.IMPORT, importKey = t.importKey, autoCategorised = catId != null && !t.categoryFromSource,
+                createdAt = now, updatedAt = now,
+            )
+            val id = db.txns().insertIgnore(e)
+            if (id <= 0) { dup++; continue }
+            known += t.importKey
+            db.txns().insertTags(tagIds.map { TxnTagEntity(id, it) })
+            if (catId != null && t.categoryFromSource) learnNow(PayeeKeys.keysFor(t.payee), catId, tagIds, now)
+            added++
+        }
+        ImportResult(added, dup, newCats, newTags, db.accounts().all().size - accountsBefore)
+    }
+
+    // ---------- plan (PL-*) ----------
+    fun observePlans(): Flow<List<MonthPlan>> = db.plans().observeAll().map { l -> l.map(::planOf) }
+    suspend fun plans(): List<MonthPlan> = io { db.plans().all().map(::planOf) }
+
+    private fun planOf(p: PlanMonthEntity) = MonthPlan(YearMonth.parse(p.month), Money(p.incomePaise), Money(p.capPaise), p.investPct, p.spendPct, p.keepPct)
+
+    /** Saves the plan from [from] onward; earlier months keep theirs (PL-1). */
+    suspend fun savePlan(p: MonthPlan) = io {
+        db.plans().upsert(PlanMonthEntity(p.month.toString(), p.income.paise, p.cap.paise, p.investPct, p.spendPct, p.keepPct))
+    }
+
+    // ---------- repeating items (RC-*) ----------
+    fun observeRecurring(): Flow<List<RecurringWithTags>> = db.recurring().observeAll()
+    suspend fun recurring(): List<RecurringWithTags> = io { db.recurring().all() }
+    suspend fun recurring(id: Long): RecurringWithTags? = io { db.recurring().get(id) }
+
+    suspend fun saveRecurring(r: RecurringEntity, tagIds: Collection<Long>): Long = tx {
+        val id = if (r.id == 0L) db.recurring().insert(r) else { db.recurring().update(r); r.id }
+        db.recurring().setTags(id, tagIds)
+        id
+    }
+
+    suspend fun deleteRecurring(id: Long) = io { db.recurring().delete(id) }
+
+    /** Posts every due date up to today that has not been posted (RC-2). Returns the number posted. */
+    suspend fun postDueRecurring(): Int = tx {
+        val today = clock.today()
+        var posted = 0
+        for (rw in db.recurring().all()) {
+            val r = rw.rule
+            if (r.paused || !r.autoPost) continue
+            val sched = scheduleOf(r)
+            val done = db.txns().postedDues(r.id).toHashSet()
+            val from = LocalDate.parse(r.startDate)
+            for (due in Recurrence.dueDates(sched, from, today)) {
+                if (due.toString() in done) continue
+                val amount = Recurrence.amountOn(Money(r.amountPaise), sched.start, riseOf(r), due)
+                val type = when (r.kind) {
+                    RecurringKind.INCOME -> TxnType.INCOME
+                    RecurringKind.INVESTMENT -> TxnType.TRANSFER
+                    else -> TxnType.EXPENSE
+                }
+                val e = TxnEntity(
+                    type = type, amountPaise = amount.paise, atMillis = clock.millis(due.atTime(9, 0)), payee = r.name,
+                    accountId = r.accountId, categoryId = if (type == TxnType.TRANSFER) null else r.categoryId,
+                    note = r.note, countsInCap = type == TxnType.EXPENSE,
+                    source = TxnSource.RECURRING, recurringId = r.id, recurringDue = due.toString(),
+                    createdAt = clock.nowMillis(), updatedAt = clock.nowMillis(),
+                )
+                val id = db.txns().insertIgnore(e)
+                if (id > 0) {
+                    db.txns().insertTags(rw.tags.map { TxnTagEntity(id, it.id) })
+                    if (r.kind == RecurringKind.INVESTMENT && r.holdingId != null) addContribution(r.holdingId, due, amount)
+                    posted++
+                }
+            }
+        }
+        posted
+    }
+
+    private fun addContribution(holdingId: Long, date: LocalDate, amount: Money) {
+        val h = db.wealth().holding(holdingId) ?: return
+        db.wealth().updateHolding(h.copy(investedPaise = h.investedPaise + amount.paise))
+        val last = db.wealth().valuesFor(holdingId).lastOrNull()
+        val d = date.toString()
+        val base = last?.valuePaise ?: 0
+        val existing = db.wealth().valuesFor(holdingId).firstOrNull { it.date == d }
+        db.wealth().putValue(HoldingValueEntity(holdingId, d, base + amount.paise, (existing?.addedPaise ?: 0) + amount.paise))
+    }
+
+    // ---------- SMS, wealth and the rest live in their own files ----------
+    fun now() = clock.now()
+    fun today() = clock.today()
+
+    companion object {
+        fun scheduleOf(r: RecurringEntity) = Schedule(
+            start = LocalDate.parse(r.startDate), dayOfMonth = r.dayOfMonth, everyMonths = r.everyMonths,
+            end = r.endDate?.let(LocalDate::parse), maxCount = r.maxCount,
+        )
+
+        fun riseOf(r: RecurringEntity): Rise? = if (r.riseBp != null && r.riseBp > 0 && r.riseMonth != null) Rise(r.riseBp, Month.of(r.riseMonth)) else null
+
+        /** Fixed bills and subscriptions due in [m] (PL-2, RC-4). */
+        fun fixedBills(rules: List<RecurringEntity>, m: YearMonth): Money {
+            var total = Money.ZERO
+            for (r in rules) {
+                if (r.paused || (r.kind != RecurringKind.BILL && r.kind != RecurringKind.SUBSCRIPTION)) continue
+                val s = scheduleOf(r)
+                for (d in Recurrence.dueInMonth(s, m)) total += Recurrence.amountOn(Money(r.amountPaise), s.start, riseOf(r), d)
+            }
+            return total
+        }
+
+        fun investments(rules: List<RecurringEntity>, m: YearMonth): Money {
+            var total = Money.ZERO
+            for (r in rules) {
+                if (r.paused || r.kind != RecurringKind.INVESTMENT) continue
+                val s = scheduleOf(r)
+                for (d in Recurrence.dueInMonth(s, m)) total += Recurrence.amountOn(Money(r.amountPaise), s.start, riseOf(r), d)
+            }
+            return total
+        }
+    }
+}

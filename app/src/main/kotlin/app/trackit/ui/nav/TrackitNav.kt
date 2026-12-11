@@ -1,0 +1,141 @@
+package app.trackit.ui.nav
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.trackit.AppContainer
+import app.trackit.data.Settings
+import app.trackit.ui.component.Tab
+import app.trackit.ui.screen.AccountsRoute
+import app.trackit.ui.screen.AccountsVm
+import app.trackit.ui.screen.AddRoute
+import app.trackit.ui.screen.AddVm
+import app.trackit.ui.screen.CategoriesRoute
+import app.trackit.ui.screen.CategoriesVm
+import app.trackit.ui.screen.HomeRoute
+import app.trackit.ui.screen.HomeVm
+import app.trackit.ui.screen.ImportRoute
+import app.trackit.ui.screen.ImportVm
+import app.trackit.ui.screen.ItemRoute
+import app.trackit.ui.screen.ItemVm
+import app.trackit.ui.screen.LearnedRoute
+import app.trackit.ui.screen.LearnedVm
+import app.trackit.ui.screen.PlanEditRoute
+import app.trackit.ui.screen.PlanEditVm
+import app.trackit.ui.screen.PlanRoute
+import app.trackit.ui.screen.PlanVm
+import app.trackit.ui.screen.Routes
+import app.trackit.ui.screen.SettingsScreen
+import app.trackit.ui.screen.SpendsRoute
+import app.trackit.ui.screen.SpendsVm
+import app.trackit.ui.screen.WelcomeScreen
+import app.trackit.ui.theme.Ink
+import app.trackit.ui.theme.T
+import kotlinx.coroutines.launch
+
+fun NavHostController.tab(t: Tab) {
+    val route = when (t) { Tab.HOME -> Routes.HOME; Tab.SPENDS -> Routes.SPENDS; Tab.WEALTH -> Routes.WEALTH; Tab.PLAN -> Routes.PLAN }
+    navigate(route) {
+        popUpTo(Routes.HOME) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+@Composable
+fun TrackitNav(c: AppContainer) {
+    var start by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        c.repo.seedIfEmpty()
+        c.repo.postDueRecurring()
+        start = if (c.repo.setting(Settings.ONBOARDED) == "1") Routes.HOME else Routes.WELCOME
+    }
+    val s = start ?: return
+    val nav = rememberNavController()
+    val repo = c.repo
+    val back: () -> Unit = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) }
+    val go: (String) -> Unit = { nav.navigate(it) }
+    val tab: (Tab) -> Unit = { nav.tab(it) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val note by c.bus.note.collectAsStateWithLifecycle()
+    LaunchedEffect(note) {
+        val n = note ?: return@LaunchedEffect
+        c.bus.note.value = null
+        val r = snackbar.showSnackbar(n.text, actionLabel = if (n.undo != null) "Undo" else null, duration = SnackbarDuration.Short)
+        if (r == SnackbarResult.ActionPerformed) scope.launch { n.undo?.invoke() }
+    }
+
+    Box(Modifier.fillMaxSize().background(Ink.bg)) {
+        NavHost(nav, startDestination = s) {
+            composable(Routes.WELCOME) { WelcomeScreen(start = { go(Routes.SETUP_SMS) }, restore = { go(Routes.RESTORE) }) }
+            setupRoutes(c, nav, go, back)
+            composable(Routes.HOME) { HomeRoute(viewModel { HomeVm(repo) }, go, tab) }
+            composable(Routes.SPENDS) { SpendsRoute(viewModel { SpendsVm(repo) }, go, tab) }
+            composable(Routes.PLAN) { PlanRoute(viewModel { PlanVm(repo) }, go, tab) }
+            composable(
+                Routes.ADD,
+                arguments = listOf(
+                    navArgument("type") { type = NavType.StringType; defaultValue = "EXPENSE" },
+                    navArgument("id") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("repeat") { type = NavType.BoolType; defaultValue = false },
+                ),
+            ) { e ->
+                val a = e.arguments!!
+                AddRoute(viewModel { AddVm(repo, c.bus, a.getString("type") ?: "EXPENSE", a.getLong("id"), a.getBoolean("repeat")) }, back, go)
+            }
+            composable(Routes.CATEGORIES) { CategoriesRoute(viewModel { CategoriesVm(repo) }, back, go) }
+            composable(
+                Routes.NEW_ITEM,
+                arguments = listOf(navArgument("kind") { type = NavType.StringType; defaultValue = "tag" }, navArgument("id") { type = NavType.LongType; defaultValue = 0L }),
+            ) { e -> ItemRoute(viewModel { ItemVm(repo, c.bus, e.arguments!!.getString("kind") ?: "tag", e.arguments!!.getLong("id")) }, back) }
+            composable(Routes.SETTINGS) { SettingsRoute(c, go, back) }
+            composable(Routes.LEARNED) { LearnedRoute(viewModel { LearnedVm(repo) }, back) }
+            composable(Routes.ACCOUNTS) { AccountsRoute(viewModel { AccountsVm(repo) }, back) }
+            composable(Routes.IMPORT) { ImportRoute(viewModel { ImportVm(repo) }, onboarding = false, back = back, next = back) }
+            laterRoutes(c, nav, go, back, tab)
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp)) { d ->
+            Snackbar(d, containerColor = Ink.surfaceSelected, contentColor = Ink.text, actionColor = Ink.wealth)
+        }
+    }
+}
+
+private fun androidx.navigation.NavGraphBuilder.setupRoutes(c: AppContainer, nav: NavHostController, go: (String) -> Unit, back: () -> Unit) {
+    val finish: () -> Unit = { nav.navigate(Routes.HOME) { popUpTo(0) { inclusive = true } } }
+    composable(Routes.SETUP_SMS) { SetupSmsRoute(c, back) { go(Routes.SETUP_IMPORT) } }
+    composable(Routes.SETUP_IMPORT) { ImportRoute(viewModel { ImportVm(c.repo) }, onboarding = true, back = back, next = { go(Routes.SETUP_PLAN) }) }
+    composable(
+        Routes.SETUP_PLAN + "?edit={edit}",
+        arguments = listOf(navArgument("edit") { type = NavType.BoolType; defaultValue = false }),
+    ) { e ->
+        val edit = e.arguments!!.getBoolean("edit")
+        PlanEditRoute(viewModel { PlanEditVm(c.repo, onboarding = !edit) }, onboarding = !edit, back = back, finished = if (edit) back else finish)
+    }
+}

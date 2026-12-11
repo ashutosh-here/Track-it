@@ -1,0 +1,61 @@
+package app.trackit.ui.screen
+
+import androidx.compose.ui.graphics.Color
+import app.trackit.core.model.Money
+import app.trackit.core.model.TxnType
+import app.trackit.data.AccountEntity
+import app.trackit.data.CategoryEntity
+import app.trackit.data.Clock
+import app.trackit.data.TagEntity
+import app.trackit.data.TxnWithTags
+import app.trackit.core.model.AccountKind
+import app.trackit.ui.component.Fmt
+import app.trackit.ui.component.TxnRowData
+import app.trackit.ui.theme.Ink
+import app.trackit.ui.theme.colorOf
+
+/** Names and colours of categories, tags and accounts, for building list rows. */
+data class Lookups(
+    val categories: Map<Long, CategoryEntity> = emptyMap(),
+    val tags: Map<Long, TagEntity> = emptyMap(),
+    val accounts: Map<Long, AccountEntity> = emptyMap(),
+) {
+    fun accountLabel(id: Long?): String? = id?.let { accounts[it] }?.let(::accountName)
+
+    fun row(t: TxnWithTags, clock: Clock, showTime: Boolean): TxnRowData {
+        val e = t.txn
+        val cat = e.categoryId?.let { categories[it] }
+        val at = clock.dateTime(e.atMillis)
+        val parts = buildList {
+            when (e.type) {
+                TxnType.TRANSFER -> add("Transfer")
+                TxnType.REFUND -> add(cat?.name?.let { "Refund · $it" } ?: "Refund")
+                else -> add(cat?.name ?: "No category")
+            }
+            accountLabel(e.accountId)?.let { add(it) }
+            if (e.recurringId != null) add("repeats monthly")
+            if (showTime) add(Fmt.time(at))
+        }
+        return TxnRowData(
+            id = e.id,
+            title = e.payee.ifBlank { cat?.name ?: "Transaction" },
+            subtitle = parts.joinToString(" · "),
+            amount = Money(e.amountPaise),
+            type = e.type,
+            color = cat?.let { colorOf(it.color) } ?: Ink.textSecondary,
+            tags = t.tags.map { it.name to colorOf(it.color) },
+        )
+    }
+
+    companion object {
+        fun of(c: List<CategoryEntity>, t: List<TagEntity>, a: List<AccountEntity>) =
+            Lookups(c.associateBy { it.id }, t.associateBy { it.id }, a.associateBy { it.id })
+
+        fun accountName(a: AccountEntity): String = when (a.kind) {
+            AccountKind.CASH -> a.name
+            else -> if (a.last4 != null && !a.name.contains(a.last4)) "${a.name} ·${a.last4}" else a.name
+        }
+    }
+}
+
+fun Color.Companion.of(argb: Long) = colorOf(argb)

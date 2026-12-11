@@ -1,0 +1,229 @@
+package app.trackit.data
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import app.trackit.core.model.AccountKind
+import app.trackit.core.model.BudgetMode
+import app.trackit.core.model.CategoryKind
+import app.trackit.core.model.TxnSource
+import app.trackit.core.model.TxnType
+
+@Entity(tableName = "account")
+data class AccountEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val bank: String,
+    val kind: AccountKind,
+    val last4: String?,
+    val balancePaise: Long? = null,
+    val balanceAt: Long? = null,
+    val includeInNetWorth: Boolean = true,
+    val archived: Boolean = false,
+)
+
+@Entity(tableName = "category", indices = [Index("name")])
+data class CategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val color: Long,
+    val kind: CategoryKind = CategoryKind.SPEND,
+    val budgetMode: BudgetMode = BudgetMode.NONE,
+    val budgetPaise: Long? = null,
+    val sort: Int = 0,
+    val archived: Boolean = false,
+)
+
+@Entity(tableName = "tag")
+data class TagEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val color: Long,
+)
+
+@Entity(
+    tableName = "tag_suggestion",
+    primaryKeys = ["tagId", "categoryId"],
+    foreignKeys = [
+        ForeignKey(TagEntity::class, ["id"], ["tagId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(CategoryEntity::class, ["id"], ["categoryId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("categoryId")],
+)
+data class TagSuggestionEntity(val tagId: Long, val categoryId: Long)
+
+@Entity(
+    tableName = "txn",
+    indices = [
+        Index("atMillis"), Index("categoryId"), Index("accountId"),
+        Index(value = ["importKey"], unique = true),
+        Index(value = ["recurringId", "recurringDue"], unique = true),
+        Index(value = ["smsId"], unique = true),
+    ],
+)
+data class TxnEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: TxnType,
+    val amountPaise: Long,
+    val atMillis: Long,
+    val payee: String,
+    val accountId: Long? = null,
+    val toAccountId: Long? = null,
+    val categoryId: Long? = null,
+    val note: String = "",
+    val countsInCap: Boolean = true,
+    val source: TxnSource = TxnSource.MANUAL,
+    val recurringId: Long? = null,
+    /** yyyy-MM-dd of the due date this posting is for. */
+    val recurringDue: String? = null,
+    val smsId: Long? = null,
+    val importKey: String? = null,
+    val autoCategorised: Boolean = false,
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
+)
+
+@Entity(
+    tableName = "txn_tag",
+    primaryKeys = ["txnId", "tagId"],
+    foreignKeys = [
+        ForeignKey(TxnEntity::class, ["id"], ["txnId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(TagEntity::class, ["id"], ["tagId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("tagId")],
+)
+data class TxnTagEntity(val txnId: Long, val tagId: Long)
+
+enum class SmsStatus { PENDING, CONFIRMED, DISMISSED, IGNORED }
+
+@Entity(tableName = "sms_record", indices = [Index(value = ["bodyHash"], unique = true), Index("status")])
+data class SmsRecordEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sender: String,
+    val body: String,
+    val bodyHash: String,
+    val receivedAt: Long,
+    val status: SmsStatus,
+    val bank: String?,
+    val type: TxnType?,
+    val amountPaise: Long?,
+    val last4: String?,
+    val instrument: String?,
+    val payee: String?,
+    val ref: String?,
+    val balancePaise: Long?,
+    val suggestedCategoryId: Long? = null,
+    val suggestedTagIds: String = "",
+    val suggestedRecurringId: Long? = null,
+    val suggestedTransferAccountId: Long? = null,
+    val txnId: Long? = null,
+)
+
+@Entity(tableName = "payee_rule", primaryKeys = ["matchKind", "matchKey"], indices = [Index("categoryId")])
+data class PayeeRuleEntity(
+    val matchKind: String,
+    val matchKey: String,
+    val categoryId: Long,
+    /** Comma-separated tag ids. */
+    val tagIds: String,
+    val uses: Int,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "plan_month")
+data class PlanMonthEntity(
+    /** yyyy-MM */
+    @PrimaryKey val month: String,
+    val incomePaise: Long,
+    val capPaise: Long,
+    val investPct: Int,
+    val spendPct: Int,
+    val keepPct: Int,
+)
+
+enum class RecurringKind { BILL, SUBSCRIPTION, INVESTMENT, INCOME }
+
+@Entity(tableName = "recurring")
+data class RecurringEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val kind: RecurringKind,
+    val amountPaise: Long,
+    val categoryId: Long? = null,
+    val accountId: Long? = null,
+    val holdingId: Long? = null,
+    val everyMonths: Int = 1,
+    val dayOfMonth: Int,
+    /** yyyy-MM-dd */
+    val startDate: String,
+    val endDate: String? = null,
+    val maxCount: Int? = null,
+    val riseBp: Int? = null,
+    /** 1..12 */
+    val riseMonth: Int? = null,
+    val autoPost: Boolean = true,
+    val paused: Boolean = false,
+    val note: String = "",
+    /** Lower-case words that identify this item in an SMS (RC-3), e.g. "netflix". */
+    val matchText: String = "",
+)
+
+@Entity(
+    tableName = "recurring_tag",
+    primaryKeys = ["recurringId", "tagId"],
+    foreignKeys = [
+        ForeignKey(RecurringEntity::class, ["id"], ["recurringId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(TagEntity::class, ["id"], ["tagId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("tagId")],
+)
+data class RecurringTagEntity(val recurringId: Long, val tagId: Long)
+
+enum class AssetGroup { MARKET, DEPOSITS, RETIREMENT, OTHER }
+
+@Entity(tableName = "asset_type")
+data class AssetTypeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val group: AssetGroup,
+    val builtin: Boolean = false,
+    /** Which fields the add-asset form shows: "units", "maturity", "rate" (comma-separated). */
+    val fields: String = "",
+)
+
+@Entity(
+    tableName = "holding",
+    foreignKeys = [ForeignKey(AssetTypeEntity::class, ["id"], ["assetTypeId"], onDelete = ForeignKey.RESTRICT)],
+    indices = [Index("assetTypeId")],
+)
+data class HoldingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val assetTypeId: Long,
+    val name: String,
+    val investedPaise: Long,
+    val units: String? = null,
+    val maturityDate: String? = null,
+    val rateBp: Int? = null,
+    val reachable: Boolean = false,
+    val notes: String = "",
+    val archived: Boolean = false,
+    val createdAt: Long = 0,
+)
+
+@Entity(
+    tableName = "holding_value",
+    primaryKeys = ["holdingId", "date"],
+    foreignKeys = [ForeignKey(HoldingEntity::class, ["id"], ["holdingId"], onDelete = ForeignKey.CASCADE)],
+)
+data class HoldingValueEntity(
+    val holdingId: Long,
+    /** yyyy-MM-dd */
+    val date: String,
+    val valuePaise: Long,
+    /** Money put in on this date (a contribution), so growth can be split from market change (WL-6). */
+    val addedPaise: Long = 0,
+)
+
+@Entity(tableName = "setting")
+data class SettingEntity(@PrimaryKey val key: String, val value: String)

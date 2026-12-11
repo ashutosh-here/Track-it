@@ -1,0 +1,76 @@
+package app.trackit.core.wealth
+
+import app.trackit.core.model.Money
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+/** One dated value of a holding. [added] is money put in on that date (WL-4, WL-6). */
+data class ValuePoint(val holdingId: Long, val date: LocalDate, val value: Money, val added: Money = Money.ZERO)
+
+data class GrowthSplit(val start: Money, val end: Money, val putIn: Money, val market: Money) {
+    val change: Money get() = end - start
+}
+
+object WealthMath {
+    /** The value of each holding on [date]: its latest point at or before that date. */
+    fun valuesOn(points: List<ValuePoint>, date: LocalDate): Map<Long, Money> =
+        points.filter { !it.date.isAfter(date) }.groupBy { it.holdingId }
+            .mapValues { (_, l) -> l.maxBy { it.date }.value }
+
+    /** Net worth on [date] = Σ holding values + included balances − loans (WL-1). */
+    fun netWorthOn(points: List<ValuePoint>, date: LocalDate, balances: Money = Money.ZERO, loans: Money = Money.ZERO): Money =
+        valuesOn(points, date).values.fold(Money.ZERO) { a, b -> a + b } + balances - loans
+
+    /** Money put in between two dates, start exclusive, end inclusive. */
+    fun putIn(points: List<ValuePoint>, from: LocalDate, to: LocalDate): Money =
+        points.filter { it.date.isAfter(from) && !it.date.isAfter(to) }.fold(Money.ZERO) { a, p -> a + p.added }
+
+    /** Splits the change between two dates into money put in and market growth (WL-7). */
+    fun split(points: List<ValuePoint>, from: LocalDate, to: LocalDate): GrowthSplit {
+        val s = netWorthOn(points, from)
+        val e = netWorthOn(points, to)
+        val p = putIn(points, from, to)
+        return GrowthSplit(s, e, p, e - s - p)
+    }
+
+    /** A month-end series for charts, oldest first. */
+    fun series(points: List<ValuePoint>, from: LocalDate, to: LocalDate): List<Pair<LocalDate, Money>> {
+        val out = mutableListOf<Pair<LocalDate, Money>>()
+        var d = from.withDayOfMonth(from.lengthOfMonth())
+        while (d.isBefore(to)) { out += d to netWorthOn(points, d); d = d.plusMonths(1).let { it.withDayOfMonth(it.lengthOfMonth()) } }
+        out += to to netWorthOn(points, to)
+        return out
+    }
+
+    /** Months of essential spending that reachable money covers (WL-6). Null when spend is zero. */
+    fun emergencyMonths(reachable: Money, monthlyEssential: Money): BigDecimal? {
+        if (monthlyEssential.paise <= 0) return null
+        return BigDecimal(reachable.paise).divide(BigDecimal(monthlyEssential.paise), 1, RoundingMode.DOWN)
+    }
+
+    /**
+     * Estimated maturity value of a deposit (WL-8): quarterly compounding, as Indian banks use for FDs.
+     * For a recurring deposit pass [monthly] and the value is the sum of each instalment compounded.
+     */
+    fun maturity(principal: Money, rateBp: Int, start: LocalDate, maturity: LocalDate, monthly: Money? = null): Money {
+        val r = BigDecimal(rateBp).divide(BigDecimal(10_000), MathContext.DECIMAL64)
+        val q = r.divide(BigDecimal(4), MathContext.DECIMAL64)
+        fun grow(p: Long, from: LocalDate): BigDecimal {
+            val days = ChronoUnit.DAYS.between(from, maturity).coerceAtLeast(0)
+            val quarters = days.toDouble() / 91.25
+            val factor = Math.pow(BigDecimal.ONE.add(q).toDouble(), quarters)
+            return BigDecimal(p).multiply(BigDecimal(factor), MathContext.DECIMAL64)
+        }
+        if (monthly == null) return Money(grow(principal.paise, start).setScale(-2, RoundingMode.HALF_UP).toLong())
+        var total = BigDecimal.ZERO
+        var d = start
+        while (d.isBefore(maturity)) { total = total.add(grow(monthly.paise, d)); d = d.plusMonths(1) }
+        return Money(total.setScale(-2, RoundingMode.HALF_UP).toLong())
+    }
+
+    /** Share of [part] in [total], as a whole percent. */
+    fun percent(part: Money, total: Money): Int = if (total.paise <= 0) 0 else Math.round(part.paise * 100.0 / total.paise).toInt()
+}

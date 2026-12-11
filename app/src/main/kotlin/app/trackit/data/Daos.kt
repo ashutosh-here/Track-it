@@ -1,0 +1,214 @@
+package app.trackit.data
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Embedded
+import androidx.room.Insert
+import androidx.room.Junction
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+data class TxnWithTags(
+    @Embedded val txn: TxnEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "id",
+        associateBy = Junction(TxnTagEntity::class, parentColumn = "txnId", entityColumn = "tagId"),
+    )
+    val tags: List<TagEntity>,
+)
+
+@Dao
+interface TxnDao {
+    @Insert fun insert(t: TxnEntity): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun insertIgnore(t: TxnEntity): Long
+    @Update fun update(t: TxnEntity)
+    @Query("DELETE FROM txn WHERE id = :id") fun delete(id: Long)
+    @Query("SELECT * FROM txn WHERE id = :id") fun get(id: Long): TxnEntity?
+
+    @Transaction
+    @Query("SELECT * FROM txn WHERE id = :id")
+    fun getWithTags(id: Long): TxnWithTags?
+
+    @Transaction
+    @Query("SELECT * FROM txn WHERE atMillis >= :from AND atMillis < :to ORDER BY atMillis DESC, id DESC")
+    fun observeRange(from: Long, to: Long): Flow<List<TxnWithTags>>
+
+    @Query("SELECT * FROM txn WHERE atMillis >= :from AND atMillis < :to")
+    fun range(from: Long, to: Long): List<TxnEntity>
+
+    @Transaction
+    @Query("SELECT * FROM txn ORDER BY atMillis DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<TxnWithTags>>
+
+    @Transaction
+    @Query("SELECT * FROM txn ORDER BY atMillis DESC, id DESC")
+    fun allWithTags(): List<TxnWithTags>
+
+    @Query("SELECT importKey FROM txn WHERE importKey IS NOT NULL")
+    fun importKeys(): List<String>
+
+    @Query("SELECT COUNT(*) FROM txn") fun count(): Int
+    @Query("SELECT COUNT(*) FROM txn") fun observeCount(): Flow<Int>
+
+    @Query("SELECT MIN(atMillis) FROM txn") fun firstAt(): Long?
+
+    @Query("SELECT * FROM txn WHERE recurringId = :rid ORDER BY atMillis DESC")
+    fun forRecurring(rid: Long): List<TxnEntity>
+
+    @Query("SELECT recurringDue FROM txn WHERE recurringId = :rid AND recurringDue IS NOT NULL")
+    fun postedDues(rid: Long): List<String>
+
+    @Query("UPDATE txn SET categoryId = NULL WHERE categoryId = :categoryId")
+    fun clearCategory(categoryId: Long)
+
+    @Query("DELETE FROM txn_tag WHERE txnId = :txnId") fun clearTags(txnId: Long)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun insertTags(tags: List<TxnTagEntity>)
+
+    @Transaction
+    fun setTags(txnId: Long, tagIds: Collection<Long>) {
+        clearTags(txnId)
+        insertTags(tagIds.map { TxnTagEntity(txnId, it) })
+    }
+
+    @Query("SELECT * FROM txn_tag") fun allTxnTags(): List<TxnTagEntity>
+    @Query("SELECT * FROM txn") fun all(): List<TxnEntity>
+}
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM category WHERE archived = 0 ORDER BY sort, name") fun observeAll(): Flow<List<CategoryEntity>>
+    @Query("SELECT * FROM category ORDER BY sort, name") fun all(): List<CategoryEntity>
+    @Query("SELECT * FROM category WHERE id = :id") fun get(id: Long): CategoryEntity?
+    @Insert fun insert(c: CategoryEntity): Long
+    @Update fun update(c: CategoryEntity)
+    @Query("DELETE FROM category WHERE id = :id") fun delete(id: Long)
+    @Query("SELECT COALESCE(MAX(sort), 0) FROM category") fun maxSort(): Int
+}
+
+@Dao
+interface TagDao {
+    @Query("SELECT * FROM tag ORDER BY name COLLATE NOCASE") fun observeAll(): Flow<List<TagEntity>>
+    @Query("SELECT * FROM tag ORDER BY name COLLATE NOCASE") fun all(): List<TagEntity>
+    @Query("SELECT * FROM tag WHERE id = :id") fun get(id: Long): TagEntity?
+    @Insert fun insert(t: TagEntity): Long
+    @Update fun update(t: TagEntity)
+    @Query("DELETE FROM tag WHERE id = :id") fun delete(id: Long)
+
+    @Query("SELECT * FROM tag_suggestion") fun observeSuggestions(): Flow<List<TagSuggestionEntity>>
+    @Query("SELECT * FROM tag_suggestion") fun suggestions(): List<TagSuggestionEntity>
+    @Query("DELETE FROM tag_suggestion WHERE tagId = :tagId") fun clearSuggestions(tagId: Long)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun insertSuggestions(s: List<TagSuggestionEntity>)
+    @Query("SELECT * FROM txn_tag") fun observeTxnTags(): Flow<List<TxnTagEntity>>
+
+    @Transaction
+    fun setSuggestions(tagId: Long, categoryIds: Collection<Long>) {
+        clearSuggestions(tagId)
+        insertSuggestions(categoryIds.map { TagSuggestionEntity(tagId, it) })
+    }
+}
+
+@Dao
+interface PayeeRuleDao {
+    @Query("SELECT * FROM payee_rule WHERE matchKind = :kind AND matchKey = :key") fun get(kind: String, key: String): PayeeRuleEntity?
+    @Upsert fun upsert(rules: List<PayeeRuleEntity>)
+    @Query("SELECT * FROM payee_rule") fun all(): List<PayeeRuleEntity>
+    @Query("SELECT COUNT(*) FROM payee_rule") fun count(): Int
+    @Query("DELETE FROM payee_rule WHERE categoryId = :categoryId") fun deleteForCategory(categoryId: Long)
+}
+
+@Dao
+interface PlanDao {
+    @Query("SELECT * FROM plan_month ORDER BY month") fun observeAll(): Flow<List<PlanMonthEntity>>
+    @Query("SELECT * FROM plan_month ORDER BY month") fun all(): List<PlanMonthEntity>
+    @Upsert fun upsert(p: PlanMonthEntity)
+}
+
+@Dao
+interface SettingDao {
+    @Query("SELECT value FROM setting WHERE `key` = :key") fun get(key: String): String?
+    @Query("SELECT * FROM setting") fun observeAll(): Flow<List<SettingEntity>>
+    @Query("SELECT * FROM setting") fun all(): List<SettingEntity>
+    @Upsert fun put(s: SettingEntity)
+    @Query("DELETE FROM setting WHERE `key` = :key") fun remove(key: String)
+}
+
+@Dao
+interface AccountDao {
+    @Query("SELECT * FROM account WHERE archived = 0 ORDER BY name") fun observeAll(): Flow<List<AccountEntity>>
+    @Query("SELECT * FROM account ORDER BY name") fun all(): List<AccountEntity>
+    @Query("SELECT * FROM account WHERE id = :id") fun get(id: Long): AccountEntity?
+    @Insert fun insert(a: AccountEntity): Long
+    @Update fun update(a: AccountEntity)
+    @Query("DELETE FROM account WHERE id = :id") fun delete(id: Long)
+}
+
+data class RecurringWithTags(
+    @Embedded val rule: RecurringEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "id",
+        associateBy = Junction(RecurringTagEntity::class, parentColumn = "recurringId", entityColumn = "tagId"),
+    )
+    val tags: List<TagEntity>,
+)
+
+@Dao
+interface RecurringDao {
+    @Transaction @Query("SELECT * FROM recurring ORDER BY dayOfMonth, name") fun observeAll(): Flow<List<RecurringWithTags>>
+    @Transaction @Query("SELECT * FROM recurring ORDER BY dayOfMonth, name") fun all(): List<RecurringWithTags>
+    @Transaction @Query("SELECT * FROM recurring WHERE id = :id") fun get(id: Long): RecurringWithTags?
+    @Insert fun insert(r: RecurringEntity): Long
+    @Update fun update(r: RecurringEntity)
+    @Query("DELETE FROM recurring WHERE id = :id") fun delete(id: Long)
+    @Query("DELETE FROM recurring_tag WHERE recurringId = :id") fun clearTags(id: Long)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun insertTags(t: List<RecurringTagEntity>)
+
+    @Transaction
+    fun setTags(id: Long, tagIds: Collection<Long>) {
+        clearTags(id)
+        insertTags(tagIds.map { RecurringTagEntity(id, it) })
+    }
+
+    @Query("SELECT * FROM recurring_tag") fun allTags(): List<RecurringTagEntity>
+}
+
+@Dao
+interface SmsDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun insert(r: SmsRecordEntity): Long
+    @Update fun update(r: SmsRecordEntity)
+    @Query("SELECT * FROM sms_record WHERE id = :id") fun get(id: Long): SmsRecordEntity?
+    @Query("SELECT * FROM sms_record WHERE status = 'PENDING' ORDER BY receivedAt DESC") fun observePending(): Flow<List<SmsRecordEntity>>
+    @Query("SELECT * FROM sms_record WHERE status = 'PENDING' ORDER BY receivedAt DESC") fun pending(): List<SmsRecordEntity>
+    @Query("SELECT COUNT(*) FROM sms_record WHERE bodyHash = :hash") fun exists(hash: String): Int
+    @Query("SELECT MAX(receivedAt) FROM sms_record") fun lastReceived(): Long?
+    @Query("SELECT * FROM sms_record") fun all(): List<SmsRecordEntity>
+}
+
+@Dao
+interface WealthDao {
+    @Query("SELECT * FROM asset_type ORDER BY `group`, name") fun observeTypes(): Flow<List<AssetTypeEntity>>
+    @Query("SELECT * FROM asset_type ORDER BY `group`, name") fun types(): List<AssetTypeEntity>
+    @Query("SELECT * FROM asset_type WHERE id = :id") fun type(id: Long): AssetTypeEntity?
+    @Insert fun insertType(t: AssetTypeEntity): Long
+    @Update fun updateType(t: AssetTypeEntity)
+    @Query("DELETE FROM asset_type WHERE id = :id AND builtin = 0") fun deleteType(id: Long)
+
+    @Query("SELECT * FROM holding WHERE archived = 0 ORDER BY name") fun observeHoldings(): Flow<List<HoldingEntity>>
+    @Query("SELECT * FROM holding ORDER BY name") fun holdings(): List<HoldingEntity>
+    @Query("SELECT * FROM holding WHERE id = :id") fun holding(id: Long): HoldingEntity?
+    @Insert fun insertHolding(h: HoldingEntity): Long
+    @Update fun updateHolding(h: HoldingEntity)
+    @Query("DELETE FROM holding WHERE id = :id") fun deleteHolding(id: Long)
+    @Query("SELECT COUNT(*) FROM holding WHERE assetTypeId = :typeId") fun holdingsOfType(typeId: Long): Int
+
+    @Query("SELECT * FROM holding_value ORDER BY date") fun observeValues(): Flow<List<HoldingValueEntity>>
+    @Query("SELECT * FROM holding_value ORDER BY date") fun values(): List<HoldingValueEntity>
+    @Query("SELECT * FROM holding_value WHERE holdingId = :id ORDER BY date") fun valuesFor(id: Long): List<HoldingValueEntity>
+    @Upsert fun putValue(v: HoldingValueEntity)
+}
