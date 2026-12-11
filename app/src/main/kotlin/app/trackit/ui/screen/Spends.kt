@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
@@ -177,7 +178,7 @@ fun SpendsScreen(
 
 @Composable
 private fun Total(label: String, m: Money, color: Color, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Ink.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.testTag("total-$label").clip(RoundedCornerShape(16.dp)).background(Ink.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = T.label, color = Ink.textSecondary)
         Amount(m, T.amountM, color)
     }

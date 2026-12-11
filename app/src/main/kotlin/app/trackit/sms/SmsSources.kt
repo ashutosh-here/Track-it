@@ -36,17 +36,20 @@ object SmsAccess {
         val out = mutableListOf<InboxSms>()
         ctx.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI,
-            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.DATE_SENT),
             "${Telephony.Sms.DATE} >= ?", arrayOf(sinceMillis.toString()),
             "${Telephony.Sms.DATE} ASC",
         )?.use { c ->
             val a = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
             val b = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
             val d = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+            val sent = c.getColumnIndex(Telephony.Sms.DATE_SENT)
             while (c.moveToNext()) {
                 val sender = c.getString(a) ?: continue
                 val body = c.getString(b) ?: continue
-                out += InboxSms(sender, body, c.getLong(d))
+                // The network's time stamp, the same one the live receiver sees, so a message read again is known as seen.
+                val at = (if (sent >= 0) c.getLong(sent) else 0L).takeIf { it > 0 } ?: c.getLong(d)
+                out += InboxSms(sender, body, at)
             }
         }
         return out
@@ -68,7 +71,7 @@ class SmsReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 inbox.ingest(sender, body, at)?.let { id ->
-                    Notifier.transactions(context, inbox, context.container.repo.observeSettings().first(), listOf(id))
+                    Notifier.transactions(context, inbox, context.container.repo.observeSettings().first(), inbox.toNotify(id))
                 }
             } finally {
                 pending?.finish()
@@ -88,11 +91,11 @@ class SmsCatchUpWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
         for (m in SmsAccess.readInbox(applicationContext, from)) {
             val id = inbox.ingest(m.sender, m.body, m.receivedMillis, enabled) ?: continue
-            if (m.receivedMillis >= dayAgo) recent += id
+            if (m.receivedMillis >= dayAgo) recent += inbox.toNotify(id)
         }
         // Only the last day's messages get their own notification; older ones wait in Review.
         if (recent.isNotEmpty() && !inputData.getBoolean("quiet", false)) {
-            Notifier.transactions(applicationContext, inbox, applicationContext.container.repo.observeSettings().first(), recent.takeLast(10))
+            Notifier.transactions(applicationContext, inbox, applicationContext.container.repo.observeSettings().first(), recent.distinct().takeLast(10))
         }
         return Result.success()
     }

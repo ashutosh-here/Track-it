@@ -368,6 +368,23 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         join(r, r.linkType, other, from, to, atOf(r))
     }
 
+    /**
+     * The messages whose notification should show for [smsId]. A message that only completed a move shown earlier has
+     * none of its own, so the earlier one is shown again with both sides filled in.
+     */
+    suspend fun toNotify(smsId: Long): List<Long> = io {
+        val r = db.sms().get(smsId) ?: return@io emptyList()
+        val tid = r.txnId
+        if (r.status != SmsStatus.PAIRED || tid == null) return@io listOf(smsId)
+        db.sms().forTxn(tid).filter { it.id != smsId && it.status == SmsStatus.CONFIRMED }.map { it.id }.ifEmpty { listOf(smsId) }
+    }
+
+    /** The messages joined with [smsId] in one move, itself included. */
+    suspend fun joinedWith(smsId: Long): List<Long> = io {
+        val tid = db.sms().get(smsId)?.txnId ?: return@io listOf(smsId)
+        (db.sms().forTxn(tid).map { it.id } + smsId).distinct()
+    }
+
     /** "Not a transfer" or "Not a card bill": splits the join back into what the messages said, and remembers it. */
     suspend fun unlink(smsId: Long): Boolean = tx {
         val r = db.sms().get(smsId) ?: return@tx false

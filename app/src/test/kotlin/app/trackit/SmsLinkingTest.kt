@@ -90,6 +90,17 @@ class SmsLinkingTest {
         assertTrue(sms().none { it.status == SmsStatus.PENDING })
     }
 
+    @Test fun secondSideOfAMoveUpdatesTheFirstNotification() = runBlocking {
+        val first = ingest(hdfcSelf, "2026-12-05T10:00")!!
+        val second = ingest(kotakOwn, "2026-12-05T10:06")!!
+        val shown = c.sms.toNotify(second).single()
+        val n = c.sms.describe(shown)!!
+        assertEquals(NoteKind.TRANSFER, n.kind)
+        assertEquals("Kotak Bank ·6620", n.toAccount)
+        assertTrue(shown == first || shown == second)
+        assertEquals(setOf(first, second), c.sms.joinedWith(second).toSet())
+    }
+
     @Test fun strangerPairIsOnlyAQuestionAndNoIsRemembered() = runBlocking {
         ingest(toRamesh("06/12/26"), "2026-12-06T10:00")
         val credit = ingest(fromSita("06-12-26"), "2026-12-06T10:15")!!

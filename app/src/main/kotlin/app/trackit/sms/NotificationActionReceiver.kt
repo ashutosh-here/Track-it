@@ -22,7 +22,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 val settings = c.repo.observeSettings().first()
                 when (what) {
                     OK -> { c.sms.confirmSuggested(smsId); Notifier.cancel(context, smsId) }
-                    UNLINK -> { if (c.sms.unlink(smsId)) Notifier.refresh(context, c.sms, settings, smsId) else Notifier.cancel(context, smsId) }
+                    UNLINK -> {
+                        val both = c.sms.joinedWith(smsId)
+                        if (c.sms.unlink(smsId)) both.forEach { Notifier.refresh(context, c.sms, settings, it) } else Notifier.cancel(context, smsId)
+                    }
                     YES -> { c.sms.answer(smsId, true); Notifier.cancel(context, smsId) }
                     NO -> { c.sms.answer(smsId, false); Notifier.refresh(context, c.sms, settings, smsId) }
                 }
