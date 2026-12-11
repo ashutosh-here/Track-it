@@ -29,6 +29,7 @@ import app.trackit.ui.component.ScreenFrame
 import app.trackit.ui.component.Tab
 import app.trackit.ui.component.TopBar
 import app.trackit.ui.screen.Routes
+import app.trackit.ui.screen.*
 import app.trackit.ui.screen.RecurringEditRoute
 import app.trackit.ui.screen.RecurringEditVm
 import app.trackit.ui.screen.RecurringRoute
@@ -58,10 +59,26 @@ fun SetupSmsRoute(c: AppContainer, back: () -> Unit, next: () -> Unit) {
 
 /** Screens filled in by later stages. */
 fun NavGraphBuilder.laterRoutes(c: AppContainer, nav: NavHostController, go: (String) -> Unit, back: () -> Unit, tab: (Tab) -> Unit) {
-    composable(Routes.WEALTH) {
-        ScreenFrame(top = { TopBar("Wealth", null) }, bottom = { BottomBar(Tab.WEALTH, tab) }) {
-            EmptyNote("Your holdings will show here.")
+    composable(Routes.WEALTH) { WealthRoute(viewModel { WealthVm(c.repo) }, go, tab) }
+    composable(Routes.ASSET_TYPES) { AssetTypesRoute(viewModel { AssetTypesVm(c.repo) }, back, go) }
+    composable(
+        Routes.ASSET_EDIT,
+        arguments = listOf(
+            navArgument("id") { type = NavType.LongType; defaultValue = 0L },
+            navArgument("type") { type = NavType.LongType; defaultValue = 0L },
+        ),
+    ) { e ->
+        val a = e.arguments!!
+        AssetEditRoute(viewModel { AssetEditVm(c.repo, c.bus, a.getLong("id"), a.getLong("type")) }) {
+            // After adding, go back to Wealth rather than to the type grid.
+            if (a.getLong("id") != 0L || !nav.popBackStack(Routes.WEALTH, inclusive = false)) back()
         }
+    }
+    composable(Routes.GROWTH) { GrowthRoute(viewModel { GrowthVm(c.repo) }, back) }
+    composable(Routes.REPORT, arguments = listOf(navArgument("month") { type = NavType.StringType; defaultValue = "" })) { e ->
+        val m = e.arguments?.getString("month")?.let { runCatching { java.time.YearMonth.parse(it) }.getOrNull() }
+            ?: java.time.YearMonth.from(c.repo.today()).minusMonths(1)
+        ReportRoute(viewModel { ReportVm(c.repo, m) }, back, go)
     }
     composable(Routes.RECURRING) { RecurringRoute(viewModel { RecurringVm(c.repo) }, back, go) }
     composable(
@@ -84,7 +101,7 @@ fun NavGraphBuilder.laterRoutes(c: AppContainer, nav: NavHostController, go: (St
     composable(Routes.LINKS) { LinksRoute(viewModel { LinksVm(c.repo, c.sms, c.bus) }, back) }
     composable(Routes.NOTIFY) { NotifyRoute(viewModel { NotifyVm(c.repo) }, back) }
     composable(Routes.SMS_SENDERS) { SendersRoute(viewModel { SendersVm(c.repo, c.sms) }, onboarding = false, back = back, next = back) }
-    for (r in listOf(Routes.BACKUP, Routes.RESTORE, Routes.ASSET_TYPES, Routes.GROWTH)) {
+    for (r in listOf(Routes.BACKUP, Routes.RESTORE)) {
         composable(r) { ScreenFrame(top = { TopBar("", back) }) { EmptyNote("Not ready yet.") } }
     }
 }

@@ -35,6 +35,7 @@ class TrackitApp : Application() {
         container = AppContainer(this)
         app.trackit.work.PostDueWorker.schedule(this)
         app.trackit.sms.SmsCatchUpWorker.schedule(this)
+        app.trackit.work.ValueReminderWorker.schedule(this)
         app.trackit.sms.Notifier.channels(this)
     }
 }

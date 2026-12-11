@@ -25,6 +25,7 @@ object Notifier {
     private const val REVIEW = "review"
     private const val BACKUP = "backup"
     private const val TXN = "txn"
+    private const val REMIND = "remind"
     private const val GROUP = "app.trackit.TXNS"
     private const val SUMMARY_ID = 3
     const val TAG = "txn"
@@ -35,6 +36,7 @@ object Notifier {
         nm.createNotificationChannel(NotificationChannel(REVIEW, "New transactions from SMS", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(TXN, "Each transaction found", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(BACKUP, "Backup problems", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(REMIND, "Monthly value reminder", NotificationManager.IMPORTANCE_LOW))
     }
 
     private fun allowed(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
@@ -59,6 +61,19 @@ object Notifier {
             .setOnlyAlertOnce(true)
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(1, note) }
+    }
+
+    /** WL-4: monthly nudge to update what holdings are worth. */
+    fun valueReminder(ctx: Context, holdings: Int) {
+        if (!allowed(ctx)) return
+        val note = NotificationCompat.Builder(ctx, REMIND)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Time to update what you own")
+            .setContentText(if (holdings == 1) "Add this month's value for your holding." else "Add this month's values for your $holdings holdings.")
+            .setContentIntent(open(ctx, "wealth"))
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(4, note) }
     }
 
     fun backupFailed(ctx: Context, why: String) {

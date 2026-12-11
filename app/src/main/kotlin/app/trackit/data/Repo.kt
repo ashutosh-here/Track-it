@@ -81,6 +81,8 @@ object Settings {
     const val LOCK_ENABLED = "lock_enabled"
     const val LOCK_AFTER_MIN = "lock_after_min"
     const val VALUE_REMINDER = "value_reminder"
+    /** yyyy-MM of the last value reminder sent. */
+    const val VALUE_REMINDED = "value_reminded"
 }
 
 class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
@@ -402,6 +404,72 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         val existing = db.wealth().valuesFor(holdingId).firstOrNull { it.date == d }
         db.wealth().putValue(HoldingValueEntity(holdingId, d, base + amount.paise, (existing?.addedPaise ?: 0) + amount.paise))
     }
+
+    // ---------- wealth (WL-*) ----------
+    fun observeAssetTypes(): Flow<List<AssetTypeEntity>> = db.wealth().observeTypes()
+    fun observeHoldings(): Flow<List<HoldingEntity>> = db.wealth().observeHoldings()
+    fun observeHoldingValues(): Flow<List<HoldingValueEntity>> = db.wealth().observeValues()
+    suspend fun assetType(id: Long): AssetTypeEntity? = io { db.wealth().type(id) }
+    suspend fun holding(id: Long): HoldingEntity? = io { db.wealth().holding(id) }
+    suspend fun holdingValues(id: Long): List<HoldingValueEntity> = io { db.wealth().valuesFor(id) }
+
+    /** Adds the user's own asset type (WL-2). Returns its id, or the id of an existing type of that name. */
+    suspend fun addAssetType(name: String, group: AssetGroup, fields: String = ""): Long = tx {
+        val n = name.trim()
+        db.wealth().types().firstOrNull { it.name.equals(n, ignoreCase = true) }?.id
+            ?: db.wealth().insertType(AssetTypeEntity(name = n, group = group, builtin = false, fields = fields))
+    }
+
+    /**
+     * Saves a holding (WL-3, WL-4). A new holding gets its first snapshot today: [worth] (or the amount invested),
+     * with the amount invested as money put in. Editing keeps every older snapshot; a new worth or a change to
+     * the amount invested writes today's snapshot, with the extra money counted as put in. [sip], if given, is
+     * saved as a repeating investment that adds to this holding (WL-5).
+     */
+    suspend fun saveHolding(h: HoldingEntity, worth: Money?, sip: RecurringEntity? = null): Long = tx {
+        val today = clock.today().toString()
+        val id: Long
+        if (h.id == 0L) {
+            id = db.wealth().insertHolding(h.copy(createdAt = clock.nowMillis()))
+            db.wealth().putValue(HoldingValueEntity(id, today, (worth ?: Money(h.investedPaise)).paise, h.investedPaise))
+        } else {
+            id = h.id
+            val old = db.wealth().holding(id)
+            db.wealth().updateHolding(h)
+            val extra = h.investedPaise - (old?.investedPaise ?: h.investedPaise)
+            val values = db.wealth().valuesFor(id)
+            val last = values.lastOrNull()
+            val todays = values.firstOrNull { it.date == today }
+            val newValue = worth?.paise ?: ((last?.valuePaise ?: 0) + extra)
+            if (newValue != last?.valuePaise || extra != 0L) {
+                db.wealth().putValue(HoldingValueEntity(id, today, newValue, (todays?.addedPaise ?: 0) + extra))
+            }
+        }
+        if (sip != null) {
+            val r = sip.copy(holdingId = id)
+            if (r.id == 0L) db.recurring().insert(r) else db.recurring().update(r)
+        }
+        id
+    }
+
+    /** Records today's (or [date]'s) worth of a holding without changing anything else (WL-4). */
+    suspend fun updateWorth(holdingId: Long, worth: Money, date: LocalDate = clock.today()) = io {
+        val d = date.toString()
+        val existing = db.wealth().valuesFor(holdingId).firstOrNull { it.date == d }
+        db.wealth().putValue(HoldingValueEntity(holdingId, d, worth.paise, existing?.addedPaise ?: 0))
+    }
+
+    /** Deletes a holding and its snapshots; a repeating investment that fed it stays, with no holding. */
+    suspend fun deleteHolding(id: Long) = tx {
+        db.recurring().all().filter { it.rule.holdingId == id }.forEach { db.recurring().update(it.rule.copy(holdingId = null)) }
+        db.wealth().deleteHolding(id)
+    }
+
+    /** The date of the newest value snapshot of any holding, yyyy-MM-dd. */
+    suspend fun lastValueUpdate(): String? = io { db.wealth().values().maxOfOrNull { it.date } }
+
+    /** The repeating investment that adds to [holdingId], if any. */
+    suspend fun sipFor(holdingId: Long): RecurringEntity? = io { db.recurring().all().map { it.rule }.firstOrNull { it.holdingId == holdingId && it.kind == RecurringKind.INVESTMENT } }
 
     // ---------- SMS, wealth and the rest live in their own files ----------
     fun now() = clock.now()
