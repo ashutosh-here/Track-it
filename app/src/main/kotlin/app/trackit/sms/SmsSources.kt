@@ -63,7 +63,7 @@ class SmsReceiver : BroadcastReceiver() {
         val sender = parts[0].originatingAddress ?: return
         val body = parts.joinToString("") { it.messageBody ?: "" }
         val at = parts[0].timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
-        val pending = goAsync()
+        val pending: PendingResult? = goAsync()
         val inbox = context.container.sms
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
@@ -71,7 +71,7 @@ class SmsReceiver : BroadcastReceiver() {
                     Notifier.transactions(context, inbox, context.container.repo.observeSettings().first(), listOf(id))
                 }
             } finally {
-                pending.finish()
+                pending?.finish()
             }
         }
     }

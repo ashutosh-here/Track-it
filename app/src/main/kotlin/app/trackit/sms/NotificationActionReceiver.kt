@@ -15,7 +15,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val smsId = intent.getLongExtra(SMS_ID, 0L).takeIf { it > 0 } ?: return
         val what = intent.action ?: return
-        val pending = goAsync()
+        val pending: PendingResult? = goAsync()
         val c = context.container
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
@@ -27,7 +27,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     NO -> { c.sms.answer(smsId, false); Notifier.refresh(context, c.sms, settings, smsId) }
                 }
             } finally {
-                pending.finish()
+                pending?.finish()
             }
         }
     }
