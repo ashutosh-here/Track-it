@@ -36,7 +36,7 @@ fun SettingsGroup(title: String, rows: List<SettingsRow>) {
 }
 
 @Composable
-fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, extra: @Composable () -> Unit = {}) {
+fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, extra: @Composable () -> Unit = {}, safety: @Composable () -> Unit = {}) {
     ScreenFrame(top = { TopBar("Settings", back) }) {
         extra()
         SettingsGroup("Money", listOf(
@@ -52,8 +52,9 @@ fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, extra: @Composable ()
             SettingsRow(TrackitIcons.Transfer, "Income and transfers", "Salary, own accounts, card bills") { go(Routes.LINKS) },
             SettingsRow(TrackitIcons.Bolt, "Notifications", "One for each transaction") { go(Routes.NOTIFY) },
         ))
+        safety()
         SettingsGroup("Your data", listOf(
-            SettingsRow(TrackitIcons.Download, "Export", "As a PDF statement") { go(Routes.EXPORT_PDF) },
+            SettingsRow(TrackitIcons.Download, "Export", "As PDF or CSV") { go(Routes.EXPORT_PDF) },
         ))
         Text("Track-it ${app.trackit.BuildConfig.VERSION_NAME} · open source · no account, no servers.", style = T.small, color = Ink.textMuted, modifier = Modifier.padding(top = 12.dp))
         Spacer(Modifier.height(16.dp))

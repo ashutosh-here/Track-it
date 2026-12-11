@@ -83,6 +83,19 @@ object Settings {
     const val VALUE_REMINDER = "value_reminder"
     /** yyyy-MM of the last value reminder sent. */
     const val VALUE_REMINDED = "value_reminded"
+    // Backup (BK-*). Every key starting "backup_" belongs to this phone and is kept as it is on restore.
+    const val BACKUP_ON = "backup_on"
+    const val BACKUP_TIME = "backup_time"
+    const val BACKUP_WIFI = "backup_wifi"
+    const val BACKUP_CHARGING = "backup_charging"
+    /** "drive" or "folder". */
+    const val BACKUP_DEST = "backup_dest"
+    const val BACKUP_FOLDER = "backup_folder"
+    const val BACKUP_LAST_OK = "backup_last_ok"
+    const val BACKUP_LAST_SIZE = "backup_last_size"
+    const val BACKUP_LAST_ERROR = "backup_last_error"
+    /** Dates (yyyy-MM-dd) of nights that failed since the last good backup. */
+    const val BACKUP_FAILED_NIGHTS = "backup_failed_nights"
 }
 
 class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
@@ -92,6 +105,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
     // ---------- settings ----------
     fun observeSettings(): Flow<Map<String, String>> = db.settings().observeAll().map { l -> l.associate { it.key to it.value } }
     suspend fun setting(key: String): String? = io { db.settings().get(key) }
+    suspend fun observeSettingsOnce(): Map<String, String> = io { db.settings().all().associate { it.key to it.value } }
     suspend fun putSetting(key: String, value: String?) = io {
         if (value == null) db.settings().remove(key) else db.settings().put(SettingEntity(key, value))
     }

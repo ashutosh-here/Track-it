@@ -345,6 +345,7 @@ fun InkField(
     style: TextStyle = T.body,
     singleLine: Boolean = true,
     keyboard: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    secret: Boolean = false,
 ) {
     val shape = RoundedCornerShape(14.dp)
     Box(
@@ -353,6 +354,7 @@ fun InkField(
     ) {
         androidx.compose.foundation.text.BasicTextField(
             value = value, onValueChange = onChange, singleLine = singleLine, keyboardOptions = keyboard,
+            visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             textStyle = style.copy(color = Ink.text),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(Ink.wealth),
             modifier = Modifier.fillMaxWidth(),

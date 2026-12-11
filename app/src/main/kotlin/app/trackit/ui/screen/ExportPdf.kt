@@ -129,6 +129,19 @@ class ExportVm(private val repo: Repo, private val bus: Bus) : ViewModel() {
         }
     }
 
+    /** EX-1: every transaction, holding and repeating item as CSV files in a folder the user picked. */
+    fun csv(ctx: Context, folder: android.net.Uri) {
+        viewModelScope.launch {
+            val n = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+                runCatching { app.trackit.export.CsvExport.writeTo(ctx, folder, app.trackit.export.CsvExport.build(repo.db, repo.clock)) }.getOrDefault(0)
+            }
+            bus.say(if (n == 3) "Saved 3 CSV files: transactions, holdings and repeating items." else "Could not save the CSV files there.")
+        }
+    }
+
     /** Writes the PDF to the app's own cache and opens the share sheet (Share). */
     fun share(ctx: Context) {
         val s = state.value ?: return
@@ -151,6 +164,7 @@ fun ExportPdfRoute(vm: ExportVm, back: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { vm.save(ctx, it) } }
+    val csvFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.csv(ctx, it) } }
     val st = s ?: return
     ScreenFrame(
         top = { TopBar("Export as PDF", back) },
@@ -174,6 +188,7 @@ fun ExportPdfRoute(vm: ExportVm, back: () -> Unit) {
         ToggleRow("Income", null, st.income, vm::income)
         ToggleRow("Moves and card bills", "Listed apart, never in totals", st.moves, vm::moves)
         Preview(st.text)
+        app.trackit.ui.component.LinkButton("Export everything as CSV instead", { csvFolder.launch(null) })
     }
 }
 

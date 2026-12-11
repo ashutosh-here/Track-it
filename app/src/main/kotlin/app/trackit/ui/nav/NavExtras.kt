@@ -48,7 +48,7 @@ import app.trackit.ui.theme.T
 
 @Composable
 fun SettingsRoute(c: AppContainer, go: (String) -> Unit, back: () -> Unit) {
-    SettingsScreen(go, back)
+    SettingsScreen(go, back, safety = { SafetyGroups(c, go) })
 }
 
 /** Onboarding step 1 of 3: bank SMS (ON-2). */
@@ -101,7 +101,14 @@ fun NavGraphBuilder.laterRoutes(c: AppContainer, nav: NavHostController, go: (St
     composable(Routes.LINKS) { LinksRoute(viewModel { LinksVm(c.repo, c.sms, c.bus) }, back) }
     composable(Routes.NOTIFY) { NotifyRoute(viewModel { NotifyVm(c.repo) }, back) }
     composable(Routes.SMS_SENDERS) { SendersRoute(viewModel { SendersVm(c.repo, c.sms) }, onboarding = false, back = back, next = back) }
-    for (r in listOf(Routes.BACKUP, Routes.RESTORE)) {
-        composable(r) { ScreenFrame(top = { TopBar("", back) }) { EmptyNote("Not ready yet.") } }
+    composable(Routes.BACKUP) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        BackupRoute(viewModel { BackupVm(c, app.trackit.backup.BackupManager(ctx, c), ctx) }, back, go)
+    }
+    composable(Routes.RESTORE) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        RestoreRoute(viewModel { RestoreVm(c, app.trackit.backup.BackupManager(ctx, c), ctx) }, back) {
+            nav.navigate(Routes.HOME) { popUpTo(0) { inclusive = true } }
+        }
     }
 }

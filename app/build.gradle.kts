@@ -86,6 +86,12 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.work.runtime)
+    implementation(libs.sqlcipher)
+    implementation(libs.androidx.sqlite)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment)
+    implementation(libs.play.services.auth)
+    implementation(libs.androidx.documentfile)
     implementation(libs.coroutines.android)
 
     testImplementation(libs.junit4)
