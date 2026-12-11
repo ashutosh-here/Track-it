@@ -157,6 +157,8 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
                 userPicked = true, auto = e.autoCategorised,
             )
         }
+        // Something made earlier, from Settings or a screen that has closed, is not for this new form.
+        bus.created.value = null
         viewModelScope.launch {
             bus.created.collect { c ->
                 if (c == null) return@collect

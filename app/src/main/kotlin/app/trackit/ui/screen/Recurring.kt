@@ -311,6 +311,7 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
             if (id != 0L) load(id) else if (fromTxn != 0L) fromTxn(fromTxn)
             else form.update { it.copy(day = repo.today().dayOfMonth) }
         }
+        bus.created.value = null  // made earlier, not for this form
         viewModelScope.launch {
             bus.created.collect { c ->
                 if (c == null) return@collect

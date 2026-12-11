@@ -28,19 +28,16 @@ def adb(*a):
     r=subprocess.run(["adb",*a],capture_output=True,text=True,timeout=60)
     return (r.stdout+r.stderr).strip()
 def inbox():
-    return adb("shell","content","query","--uri","content://sms/inbox","--projection","address:body")
+    return adb("shell","content","query","--uri","content://sms/inbox","--projection","address:body:date")
 tests=[
- ("send-numeric", ["emu","sms","send","5551234","Probe one numeric send"]),
- ("send-alpha", ["emu","sms","send","VM-HDFCBK","Probe two alpha send"]),
- ("pdu-alpha-smsc", ["emu","sms","pdu",pdu(addr_alpha("VM-HDFCBK"),"Probe three pdu alpha smsc")]),
- ("pdu-num-smsc", ["emu","sms","pdu",pdu(addr_num("5551234"),"Probe four pdu numeric smsc")]),
- ("pdu-alpha-nosmsc", ["emu","sms","pdu",pdu(addr_alpha("VM-HDFCBK"),"Probe five pdu alpha nosmsc",False)]),
+ ("newline-escape", ["emu","sms","send","AD-HDFCBK-S",r"Sent Rs.250.00\nFrom HDFC Bank A/C *4410\nTo SWIGGY"]),
+ ("long", ["emu","sms","send","JD-ICICIT",'INR 1,234.00 spent using ICICI Bank Card XX9012 on 11-Dec-26 on AMAZON PAY IN. Avl Limit: INR 1,23,456.00. If not you, call 1800 2662 or SMS BLOCK 9012 to 9215676766. Sample text for a two part probe.']),
 ]
 adb("logcat","-c")
 for name,cmd in tests:
     print("==",name, " ".join(cmd)[:160]); print("  console:",adb(*cmd)[:300])
     time.sleep(8)
-    print("  inbox:",inbox()[:800])
+    print("  inbox:",inbox()[:2500])
 print("== radio/telephony log")
 print(adb("logcat","-d","-b","all","-s","InboundSmsHandler:*","GsmInboundSmsHandler:*","SmsMessage:*","RILJ:*","RadioIndication:*","ImsSmsDispatcher:*","SMSDispatcher:*")[-6000:])
 print("== console help sms"); print(adb("emu","help","sms")[:1500])

@@ -513,8 +513,9 @@ class EndToEndTest {
         check("opening again does not post twice", txns().count { it.recurringId == gym } == 4)
 
         show(Routes.REVIEW)
-        check("Review shows Confirm all", waitText("Confirm all"))
-        click("Confirm all")
+        val canConfirm = waitText("Confirm all")
+        check("Review shows Confirm all", canConfirm)
+        if (canConfirm) click("Confirm all")
         Thread.sleep(2_000)
         val left = c.db.sms().pending()
         check("Confirm all confirms every item", left.isEmpty(), "$left")
@@ -528,7 +529,7 @@ class EndToEndTest {
     }
 
     @Test fun a08_filtersOnSpends() = runBlocking {
-        val acct = c.db.accounts().all().first { it.last4 == "4410" }.id
+        val acct = c.db.accounts().all().firstOrNull { it.last4 == "4410" }?.id
         for ((months, amt) in listOf(2L to 1_000_00L, 4L to 2_000_00L, 9L to 3_000_00L, 14L to 4_000_00L)) {
             c.repo.saveTxn(TxnDraft(type = TxnType.EXPENSE, amount = Money(amt), at = today.minusMonths(months).atTime(LocalTime.NOON), payee = "Sample shop $months", accountId = acct, categoryId = cat("Shopping"), tagIds = emptySet(), note = "", countsInCap = true))
         }
@@ -584,7 +585,7 @@ class EndToEndTest {
         var k = 1L
         for (t in c.db.wealth().types()) {
             if (t.id == mf.id) continue
-            c.repo.saveHolding(HoldingEntity(assetTypeId = t.id, name = "Sample ${t.name}", investedPaise = k * 10_000_00), Money(k * 10_500_00))
+            c.repo.saveHolding(HoldingEntity(assetTypeId = t.id, name = "Sample ${t.name}", investedPaise = k * 10_000_00, reachable = t.group == AssetGroup.DEPOSITS), Money(k * 10_500_00))
             k++
         }
         val holdings = c.db.wealth().holdings().filter { !it.archived }
@@ -595,6 +596,8 @@ class EndToEndTest {
         check("every asset type has a holding (${c.db.wealth().types().size} types, Art included)", c.db.wealth().types().all { t -> holdings.any { it.assetTypeId == t.id } } && art > 0)
         show(Routes.WEALTH)
         check("net worth ${rs(worth + balances)}", waitText(rs(worth + balances)), "holdings ${rs(worth)} balances ${rs(balances)}")
+        val reach = holdings.filter { it.reachable }.sumOf { h -> values.filter { it.holdingId == h.id }.maxByOrNull { it.date }?.valuePaise ?: 0 } + maxOf(0L, balances)
+        check("emergency fund counts deposits and bank balances (${rs(reach)})", waitText("${rs(reach)} you can reach within a day", substring = true))
         shot("wealth-all-types")
         swipeUp(); shot("wealth-all-types-2")
         swipeUp(); shot("wealth-all-types-3")
@@ -728,7 +731,10 @@ class EndToEndTest {
                 sc.onActivity { secure = it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
                 check("locked on open", c.lock.locked.value)
                 check("screen hidden from screenshots and recents while locked on", secure)
-                check("lock screen shows", device.wait(Until.hasObject(By.text("Track-it is locked")), 5_000) == true)
+                // The app asks for the phone's screen lock straight away, so the system prompt may sit over the lock screen.
+                val lockShown = device.wait(Until.hasObject(By.text("Track-it is locked")), 3_000) == true
+                val promptShown = device.wait(Until.hasObject(By.textContains("PIN")), 3_000) == true
+                check("lock screen or the phone's PIN prompt shows", lockShown || promptShown, "lock screen $lockShown, prompt $promptShown")
                 device.findObject(By.text("Unlock"))?.click()
                 Thread.sleep(2_500)
                 sh("input text 1234"); Thread.sleep(500); sh("input keyevent 66")
