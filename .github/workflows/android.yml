@@ -86,6 +86,7 @@ jobs:
           script: |
             mkdir -p device-out
             ./gradlew :app:connectedDebugAndroidTest --stacktrace || (touch device-out/failed)
+            adb pull /sdcard/Download/trackit-shots device-out/shots || true
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -n app.trackit/.MainActivity
             sleep 8

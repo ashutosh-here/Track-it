@@ -33,36 +33,46 @@ object DbFactory {
         // SC-1: the file is encrypted by SQLCipher with a key kept in the Android Keystore.
         System.loadLibrary("sqlcipher")
         val key = vault.dbKey()
-        encryptIfPlain(context, name, key)
-        return Room.databaseBuilder(context, TrackitDb::class.java, name)
+        val file = context.getDatabasePath(name)
+        if (!isPlain(file)) return encrypted(context, name, key)
+        return encryptPlain(context, name, key)
+    }
+
+    private fun encrypted(context: Context, name: String, key: String): TrackitDb =
+        Room.databaseBuilder(context, TrackitDb::class.java, name)
             .openHelperFactory(SupportOpenHelperFactory(key.toByteArray(Charsets.US_ASCII)))
             // Version 1 only ever existed in test builds before the first release.
             .fallbackToDestructiveMigrationFrom(1)
             .build()
+
+    private fun isPlain(file: File): Boolean {
+        if (!file.exists() || file.length() < 16) return false
+        val head = ByteArray(16).also { b -> file.inputStream().use { it.read(b) } }
+        return String(head, Charsets.US_ASCII) == "SQLite format 3\u0000"
     }
 
-    /** A database written before encryption was added is copied into an encrypted file once, then removed. */
-    private fun encryptIfPlain(context: Context, name: String, key: String) {
+    private fun files(base: File) = listOf("", "-wal", "-shm", "-journal").map { File(base.path + it) }
+
+    /**
+     * A database written before encryption was added is brought up to date as plain SQLite, copied row by row into a
+     * new encrypted file with the same code that restores backups, and only then removed. If anything fails the
+     * plain file is put back, so no data is lost.
+     */
+    private fun encryptPlain(context: Context, name: String, key: String): TrackitDb {
+        val plain = Room.databaseBuilder(context, TrackitDb::class.java, name).fallbackToDestructiveMigrationFrom(1).build()
+        val snapshot = try { app.trackit.backup.DbSnapshot.dump(plain.openHelper.writableDatabase) } finally { plain.close() }
         val file = context.getDatabasePath(name)
-        if (!file.exists() || file.length() < 16) return
-        val head = ByteArray(16).also { b -> file.inputStream().use { it.read(b) } }
-        if (String(head, Charsets.US_ASCII) != "SQLite format 3\u0000") return
-        val tmp = File(file.parentFile, "$name.encrypting")
-        tmp.delete()
-        val plain = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
-            file.path, ByteArray(0), null, net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READWRITE, null, null,
-        )
-        try {
-            val version = plain.version
-            plain.rawExecSQL("ATTACH DATABASE '${tmp.path.replace("'", "''")}' AS enc KEY '$key'")
-            plain.rawExecSQL("SELECT sqlcipher_export('enc')")
-            plain.rawExecSQL("PRAGMA enc.user_version = $version")
-            plain.rawExecSQL("DETACH DATABASE enc")
-        } finally {
-            plain.close()
+        val kept = File(file.parentFile, "$name.plain")
+        files(kept).forEach { it.delete() }
+        files(file).zip(files(kept)).forEach { (f, k) -> if (f.exists()) f.renameTo(k) }
+        return try {
+            encrypted(context, name, key).also { db -> app.trackit.backup.DbSnapshot.load(db.openHelper.writableDatabase, snapshot) }
+                .also { files(kept).forEach { it.delete() } }
+        } catch (e: Throwable) {
+            files(file).forEach { it.delete() }
+            files(kept).zip(files(file)).forEach { (k, f) -> if (k.exists()) k.renameTo(f) }
+            throw e
         }
-        for (suffix in listOf("", "-wal", "-shm", "-journal")) File(file.path + suffix).delete()
-        tmp.renameTo(file)
     }
 }
 

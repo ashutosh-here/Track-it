@@ -161,7 +161,7 @@ class SmsLinkingTest {
         val spend = ingest(cardSpend, "2026-12-06T18:02")!!
         val l = app.trackit.sms.Notifier.lines(c.sms.describe(spend)!!, c.repo.freeToSpendNow())
         assertEquals("₹32,850 left to spend this month of ₹35,000", l.capLine)
-        val transfer = ingest(hdfcSelf, "2026-12-05T10:00")!!
-        assertNull(app.trackit.sms.Notifier.lines(c.sms.describe(transfer)!!, c.repo.freeToSpendNow()).capLine)
+        val pay = ingest(salary("1,20,000.00", "01-12-26"), "2026-12-01T10:00")!!
+        assertNull(app.trackit.sms.Notifier.lines(c.sms.describe(pay)!!, c.repo.freeToSpendNow()).capLine)
     }
 }
