@@ -121,6 +121,7 @@ val copyRobolectric by tasks.registering(Copy::class) {
 
 tasks.withType<Test>().configureEach {
     dependsOn(copyRobolectric)
+    doFirst { println("Robolectric jars: " + robolectricDir.get().asFile.listFiles()?.joinToString { it.name }) }
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
     testLogging {
