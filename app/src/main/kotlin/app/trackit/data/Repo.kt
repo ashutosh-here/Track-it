@@ -258,6 +258,9 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
     }
 
     suspend fun learnedRules(): List<PayeeRuleEntity> = io { db.payeeRules().all() }
+    fun observeRules(): Flow<List<PayeeRuleEntity>> = db.payeeRules().observeAll()
+    fun observeLinkRules(): Flow<List<LinkRuleEntity>> = db.links().observeAll()
+    suspend fun forgetLinkRule(r: LinkRuleEntity) = io { db.links().delete(r.kind, r.fromKey, r.toKey) }
     suspend fun forgetRule(kind: String, key: String) = io {
         db.openHelper.writableDatabase.execSQL("DELETE FROM payee_rule WHERE matchKind = ? AND matchKey = ?", arrayOf(kind, key))
     }

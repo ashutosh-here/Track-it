@@ -3,6 +3,12 @@ package app.trackit.ui.nav
 import app.trackit.ui.component.PeriodCode
 import app.trackit.ui.screen.BreakdownRoute
 import app.trackit.ui.screen.BreakdownVm
+import app.trackit.ui.screen.ExportPdfRoute
+import app.trackit.ui.screen.ExportVm
+import app.trackit.ui.screen.LinksRoute
+import app.trackit.ui.screen.LinksVm
+import app.trackit.ui.screen.NotifyRoute
+import app.trackit.ui.screen.NotifyVm
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -74,6 +80,9 @@ fun NavGraphBuilder.laterRoutes(c: AppContainer, nav: NavHostController, go: (St
         val p = PeriodCode.parse(e.arguments?.getString("p"))
         BreakdownRoute(viewModel { BreakdownVm(c.repo, p) }, back)
     }
+    composable(Routes.EXPORT_PDF) { ExportPdfRoute(viewModel { ExportVm(c.repo, c.bus) }, back) }
+    composable(Routes.LINKS) { LinksRoute(viewModel { LinksVm(c.repo, c.sms, c.bus) }, back) }
+    composable(Routes.NOTIFY) { NotifyRoute(viewModel { NotifyVm(c.repo) }, back) }
     composable(Routes.SMS_SENDERS) { SendersRoute(viewModel { SendersVm(c.repo, c.sms) }, onboarding = false, back = back, next = back) }
     for (r in listOf(Routes.BACKUP, Routes.RESTORE, Routes.ASSET_TYPES, Routes.GROWTH)) {
         composable(r) { ScreenFrame(top = { TopBar("", back) }) { EmptyNote("Not ready yet.") } }

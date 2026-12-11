@@ -49,7 +49,6 @@ object PayeeKeys {
         return s.takeIf { it.length >= 8 }
     }
 
-    /** Every key for a transaction, strongest first. */
     /** "acme technologies|12": salary and other income is recognised by sender and account (SM-13). */
     fun sourceKey(payee: String?, accountId: Long?): PayeeKey? {
         if (accountId == null) return null
@@ -57,6 +56,7 @@ object PayeeKeys {
         return PayeeKey(MatchKind.SOURCE, "$n|$accountId")
     }
 
+    /** Every key for a transaction, strongest first. */
     fun keysFor(payee: String?, extraText: String? = null, smsBody: String? = null): List<PayeeKey> {
         val out = mutableListOf<PayeeKey>()
         (findVpa(payee) ?: findVpa(extraText) ?: findVpa(smsBody))?.let { out += PayeeKey(MatchKind.VPA, it) }

@@ -86,22 +86,19 @@ object Notifier {
         val amt = Rupees.format(n.amount)
         val payee = n.payee.ifBlank { null }
         val title = when (n.kind) {
-            NoteKind.SPEND -> "$amt" + (payee?.let { " at $it" } ?: " spent")
-            NoteKind.INCOME -> "$amt came in" + (payee?.let { " from $it" } ?: "")
-            NoteKind.REFUND -> "$amt refund" + (payee?.let { " from $it" } ?: "")
-            NoteKind.TRANSFER -> "$amt moved between your accounts"
-            NoteKind.CARD_PAYMENT -> "$amt card bill paid"
+            NoteKind.SPEND -> amt + (payee?.let { " at $it" } ?: " spent")
+            NoteKind.INCOME -> "+$amt " + (n.category ?: payee?.let { "from $it" } ?: "came in")
+            NoteKind.REFUND -> "+$amt refund" + (payee?.let { " from $it" } ?: "")
+            NoteKind.TRANSFER -> "$amt moved" + (n.toAccount?.let { " to $it" } ?: " between your accounts")
+            NoteKind.CARD_PAYMENT -> "$amt " + (n.toAccount ?: "card") + " bill paid"
             NoteKind.QUESTION -> "$amt: a move between your accounts?"
         }
         val text = when (n.kind) {
-            NoteKind.TRANSFER, NoteKind.QUESTION -> listOfNotNull(n.account, n.toAccount).joinToString(" to ").ifBlank { "Not counted as spending or income" } +
-                if (n.kind == NoteKind.TRANSFER) ". Not counted as spending or income." else ""
-            NoteKind.CARD_PAYMENT -> listOfNotNull(n.account, n.toAccount).joinToString(" to ").let { if (it.isBlank()) "" else "$it. " } + "Not counted as spending."
-            else -> buildList {
-                add(n.category ?: "No category yet")
-                addAll(n.tags.map { "#$it" })
-                n.account?.let(::add)
-            }.joinToString(" · ")
+            NoteKind.TRANSFER -> listOfNotNull(n.account?.let { "From $it" }, "not counted as spending or income").joinToString(" · ")
+            NoteKind.CARD_PAYMENT -> listOfNotNull(n.account?.let { "From $it" }, "not counted as a spend").joinToString(" · ")
+            NoteKind.QUESTION -> listOfNotNull(n.account, n.toAccount).joinToString(" and ").ifBlank { "Two of your accounts" } + ". Tap Yes if both are yours."
+            NoteKind.INCOME -> listOfNotNull("Income", n.account, payee?.let { "from $it" }).joinToString(" · ")
+            else -> (listOf(n.category ?: "No category yet") + n.tags.map { "#$it" } + listOfNotNull(n.account)).joinToString(" · ")
         }
         val route = if (n.confirmed && n.txnId != null) Routes.edit(n.txnId) else Routes.REVIEW
         val actions = when (n.kind) {

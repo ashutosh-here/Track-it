@@ -49,4 +49,17 @@ class StatementTest {
         assertTrue(s.lines.any { it.type == TxnType.CARD_PAYMENT })
         assertEquals(Money(1_389_00), s.spent)
     }
+
+    @Test fun printedTextHasSummaryFirstThenEveryDetail() {
+        val t = StatementText.of(Statement.build(lines, StatementOptions(dec, includeMoves = true), listOf("Food")))
+        assertEquals("1 to 31 Dec 2026", t.subtitle)
+        assertEquals("Only: Food", t.filters)
+        assertEquals(listOf("Spent" to "₹1,389", "Came in" to "₹96,000", "Left over" to "₹94,611"), t.totals)
+        val swiggy = t.rows.first { it.payee == "Swiggy" }
+        assertEquals(PrintRow("11 Dec 2026", "Swiggy", "team lunch", "HDFC Card ··7788", "Food #Friends", "₹389"), swiggy)
+        assertEquals("+₹96,000", t.rows.first { it.payee == "ACME TECH" }.amount)
+        assertEquals("Card payment", t.rows.first { it.payee == "Credit card bill" }.categoryAndTags)
+        assertEquals("Refund · Shopping", t.rows.first { it.amount == "+₹320" }.categoryAndTags)
+        assertTrue(t.footer.startsWith("5 transactions"))
+    }
 }

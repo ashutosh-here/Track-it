@@ -49,6 +49,11 @@ fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, extra: @Composable ()
         SettingsGroup("Bank SMS", listOf(
             SettingsRow(TrackitIcons.Message, "Banks and cards", "Which senders are read") { go(Routes.SMS_SENDERS) },
             SettingsRow(TrackitIcons.Check, "Review", "New transactions from SMS") { go(Routes.REVIEW) },
+            SettingsRow(TrackitIcons.Transfer, "Income and transfers", "Salary, own accounts, card bills") { go(Routes.LINKS) },
+            SettingsRow(TrackitIcons.Bolt, "Notifications", "One for each transaction") { go(Routes.NOTIFY) },
+        ))
+        SettingsGroup("Your data", listOf(
+            SettingsRow(TrackitIcons.Download, "Export", "As a PDF statement") { go(Routes.EXPORT_PDF) },
         ))
         Text("Track-it ${app.trackit.BuildConfig.VERSION_NAME} · open source · no account, no servers.", style = T.small, color = Ink.textMuted, modifier = Modifier.padding(top = 12.dp))
         Spacer(Modifier.height(16.dp))

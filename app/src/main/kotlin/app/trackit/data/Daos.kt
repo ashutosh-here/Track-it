@@ -124,6 +124,7 @@ interface PayeeRuleDao {
     @Query("SELECT * FROM payee_rule WHERE matchKind = :kind AND matchKey = :key") fun get(kind: String, key: String): PayeeRuleEntity?
     @Upsert fun upsert(rules: List<PayeeRuleEntity>)
     @Query("SELECT * FROM payee_rule") fun all(): List<PayeeRuleEntity>
+    @Query("SELECT * FROM payee_rule ORDER BY updatedAt DESC") fun observeAll(): Flow<List<PayeeRuleEntity>>
     @Query("SELECT COUNT(*) FROM payee_rule") fun count(): Int
     @Query("DELETE FROM payee_rule WHERE categoryId = :categoryId") fun deleteForCategory(categoryId: Long)
 }

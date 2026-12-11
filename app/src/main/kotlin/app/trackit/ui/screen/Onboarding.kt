@@ -198,6 +198,8 @@ fun ImportScreen(s: ImportState, onboarding: Boolean, back: () -> Unit, pick: ()
                 Count("Income", p.preview.income)
                 Count("Moves between your accounts", p.preview.transfers)
                 if (p.preview.refunds > 0) Count("Refunds", p.preview.refunds)
+                if (p.preview.cardBills > 0) Count("Card bills, not counted as spending", p.preview.cardBills)
+                if (p.preview.joinedTransfers > 0) Count("Debit and credit pairs joined into one transfer", p.preview.joinedTransfers)
                 Count("Tags brought across", p.preview.tags.size)
                 if (p.preview.newCategories.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.Top) {

@@ -26,6 +26,7 @@ data class StatementOptions(
     /** Only transactions with at least one of these tags, or all when empty. */
     val tagIds: Set<Long> = emptySet(),
     val includeIncome: Boolean = true,
+    val includeExpenses: Boolean = true,
     /** List transfers and card payments (never in the totals). */
     val includeMoves: Boolean = false,
 )
@@ -50,7 +51,7 @@ data class Statement(
                     when {
                         l.type == TxnType.INCOME -> o.includeIncome
                         l.type.isMove -> o.includeMoves
-                        else -> true
+                        else -> o.includeExpenses
                     }
             }.sortedWith(compareByDescending<StatementLine> { it.at }.thenBy { it.payee })
             val spendLines = lines.filter { it.type == TxnType.EXPENSE || it.type == TxnType.REFUND }
