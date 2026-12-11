@@ -17,7 +17,8 @@ class AppContainer(context: Context, dbName: String? = "trackit.db", val clock: 
 
 object DbFactory {
     fun open(context: Context, name: String?): TrackitDb {
-        val b = if (name == null) Room.inMemoryDatabaseBuilder(context, TrackitDb::class.java)
+        // The in-memory database is only for tests, which read it straight from the test thread.
+        val b = if (name == null) Room.inMemoryDatabaseBuilder(context, TrackitDb::class.java).allowMainThreadQueries()
         else Room.databaseBuilder(context, TrackitDb::class.java, name)
             // Version 1 only ever existed in test builds before the first release.
             .fallbackToDestructiveMigrationFrom(1)

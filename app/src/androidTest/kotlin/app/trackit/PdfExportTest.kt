@@ -1,6 +1,5 @@
 package app.trackit
 
-import android.app.Application
 import app.trackit.core.export.Statement
 import app.trackit.core.export.StatementLine
 import app.trackit.core.export.StatementOptions
@@ -12,15 +11,13 @@ import app.trackit.export.PdfWriter
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** EX-2: the writer makes a real PDF with a page per ~25 transactions. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@RunWith(AndroidJUnit4::class)
 class PdfExportTest {
     @Test fun writesAPdfWithEveryTransaction() {
         val lines = (1..60).map { i ->
