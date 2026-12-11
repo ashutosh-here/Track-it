@@ -107,7 +107,19 @@ dependencies {
     androidTestImplementation(libs.compose.ui.test.junit4)
 }
 
+// Robolectric's Android jar comes through Gradle (cached between CI runs) instead of a download at test time.
+val robolectricJars: Configuration by configurations.creating { isTransitive = false }
+dependencies { robolectricJars("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7") }
+val robolectricDir = layout.buildDirectory.dir("robolectric-jars")
+val copyRobolectric by tasks.registering(Copy::class) {
+    from(robolectricJars)
+    into(robolectricDir)
+}
+
 tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectric)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
