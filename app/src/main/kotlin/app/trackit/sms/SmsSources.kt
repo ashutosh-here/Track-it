@@ -1,0 +1,103 @@
+package app.trackit.sms
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Telephony
+import androidx.core.content.ContextCompat
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import app.trackit.container
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
+
+data class InboxSms(val sender: String, val body: String, val receivedMillis: Long)
+
+object SmsAccess {
+    val permissions = arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
+
+    fun granted(ctx: Context) = permissions.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+
+    /** Reads the SMS inbox from [sinceMillis] onwards, oldest first (SM-5). */
+    fun readInbox(ctx: Context, sinceMillis: Long): List<InboxSms> {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        val out = mutableListOf<InboxSms>()
+        ctx.contentResolver.query(
+            Telephony.Sms.Inbox.CONTENT_URI,
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+            "${Telephony.Sms.DATE} >= ?", arrayOf(sinceMillis.toString()),
+            "${Telephony.Sms.DATE} ASC",
+        )?.use { c ->
+            val a = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+            val b = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
+            val d = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+            while (c.moveToNext()) {
+                val sender = c.getString(a) ?: continue
+                val body = c.getString(b) ?: continue
+                out += InboxSms(sender, body, c.getLong(d))
+            }
+        }
+        return out
+    }
+}
+
+/** Handles bank SMS as they arrive (SM-5). */
+class SmsReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+        if (parts.isEmpty()) return
+        // A long SMS arrives in parts from the same sender.
+        val sender = parts[0].originatingAddress ?: return
+        val body = parts.joinToString("") { it.messageBody ?: "" }
+        val at = parts[0].timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
+        val pending = goAsync()
+        val inbox = context.container.sms
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                if (inbox.ingest(sender, body, at) != null) Notifier.newReview(context, inbox)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** Catches messages that arrived while the receiver could not run (SM-5). */
+class SmsCatchUpWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val inbox = applicationContext.container.sms
+        val enabled = inbox.enabledBanks() ?: return Result.success()
+        if (!SmsAccess.granted(applicationContext)) return Result.success()
+        val from = maxOf(inbox.scanFrom(), inbox.lastReceived() - 2 * 24 * 60 * 60 * 1000L)
+        var added = 0
+        for (m in SmsAccess.readInbox(applicationContext, from)) {
+            if (inbox.ingest(m.sender, m.body, m.receivedMillis, enabled) != null) added++
+        }
+        if (added > 0 && !inputData.getBoolean("quiet", false)) Notifier.newReview(applicationContext, inbox)
+        return Result.success()
+    }
+
+    companion object {
+        fun schedule(ctx: Context) {
+            val req = PeriodicWorkRequestBuilder<SmsCatchUpWorker>(6, TimeUnit.HOURS).build()
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("sms-catch-up", ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+
+        fun runNow(ctx: Context, quiet: Boolean = true) {
+            val req = OneTimeWorkRequestBuilder<SmsCatchUpWorker>().setInputData(workDataOf("quiet" to quiet)).build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("sms-scan-now", ExistingWorkPolicy.REPLACE, req)
+        }
+    }
+}

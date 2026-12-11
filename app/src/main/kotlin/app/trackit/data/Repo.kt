@@ -69,6 +69,7 @@ object Settings {
     const val SMS_SENDERS = "sms_senders"
     const val SMS_AUTO_CONFIRM = "sms_auto_confirm"
     const val SMS_ENABLED = "sms_enabled"
+    const val SMS_SCAN_FROM = "sms_scan_from"
     const val EMERGENCY_MONTHS = "emergency_months"
     const val ESSENTIAL_MONTHLY = "essential_monthly"
     const val LOCK_ENABLED = "lock_enabled"
@@ -229,7 +230,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         e.tagIds.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet(), e.uses, e.updatedAt,
     )
 
-    private fun lookup(k: PayeeKey): PayeeRule? = db.payeeRules().get(k.kind.name, k.key)?.let(::ruleOf)
+    internal fun lookup(k: PayeeKey): PayeeRule? = db.payeeRules().get(k.kind.name, k.key)?.let(::ruleOf)
 
     private fun learnNow(keys: List<PayeeKey>, categoryId: Long, tagIds: Set<Long>, now: Long) {
         if (keys.isEmpty()) return
@@ -334,6 +335,10 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
     }
 
     suspend fun deleteRecurring(id: Long) = io { db.recurring().delete(id) }
+    /** Marks [txnId] as the posting of [rid] for [due], so the poster never posts that date again. */
+    suspend fun linkToRecurring(txnId: Long, rid: Long, due: LocalDate) = io {
+        db.txns().get(txnId)?.let { db.txns().update(it.copy(recurringId = rid, recurringDue = due.toString())) }
+    }
     suspend fun postedCount(id: Long, since: String = ""): Int = io { db.txns().postedDues(id).count { it >= since } }
     suspend fun holdings(): List<HoldingEntity> = io { db.wealth().holdings() }
     fun dateTime(ms: Long) = clock.dateTime(ms)

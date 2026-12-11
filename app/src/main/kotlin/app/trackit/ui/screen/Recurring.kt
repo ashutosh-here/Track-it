@@ -296,6 +296,7 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
     private val form = MutableStateFlow(RecurringForm())
     private val extra = MutableStateFlow<Pair<Boolean, String?>>(false to null)
     private val holdings = MutableStateFlow<List<HoldingEntity>>(emptyList())
+    private var linkTxn: Pair<Long, LocalDate>? = null
 
     val state: StateFlow<RecurringEditState> = combine(
         form, repo.observeCategories(), repo.observeTags(), repo.observeAccounts(), combine(holdings, extra) { h, e -> h to e },
@@ -340,6 +341,7 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
     private suspend fun fromTxn(id: Long) {
         val t = repo.txn(id)?.txn ?: return
         val at = repo.dateTime(t.atMillis)
+        if (t.recurringId == null) linkTxn = t.id to at.toLocalDate()
         form.value = RecurringForm(
             name = t.payee, kind = if (t.type == app.trackit.core.model.TxnType.INCOME) RecurringKind.INCOME else RecurringKind.BILL,
             amount = Money(t.amountPaise).toBigDecimal().stripTrailingZeros().toPlainString(), categoryId = t.categoryId,
@@ -372,8 +374,12 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
                 matchText = f.name.trim().lowercase(),
             )
             // Keep the original count when the schedule did not restart.
-            val fixed = if (o != null && e.startDate == o.startDate) e.copy(maxCount = f.maxCount) else e
-            repo.saveRecurring(fixed, f.tagIds)
+            var fixed = if (o != null && e.startDate == o.startDate) e.copy(maxCount = f.maxCount) else e
+            // Made from an existing transaction: that transaction is the first payment.
+            val link = linkTxn?.takeIf { o == null && it.second.dayOfMonth == f.day }
+            if (link != null) fixed = fixed.copy(startDate = link.second.toString())
+            val rid = repo.saveRecurring(fixed, f.tagIds)
+            if (link != null) repo.linkToRecurring(link.first, rid, link.second)
             repo.postDueRecurring()
             bus.say(if (f.id == 0L) "Repeating ${f.name.trim()} added" else "Saved")
             extra.value = true to null

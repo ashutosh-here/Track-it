@@ -53,6 +53,12 @@ interface TxnDao {
     @Query("SELECT importKey FROM txn WHERE importKey IS NOT NULL")
     fun importKeys(): List<String>
 
+    @Query("SELECT * FROM txn WHERE amountPaise = :amount AND atMillis BETWEEN :from AND :to")
+    fun withAmount(amount: Long, from: Long, to: Long): List<TxnEntity>
+
+    @Query("SELECT * FROM txn WHERE recurringId = :rid AND recurringDue = :due LIMIT 1")
+    fun forDue(rid: Long, due: String): TxnEntity?
+
     @Query("SELECT COUNT(*) FROM txn") fun count(): Int
     @Query("SELECT COUNT(*) FROM txn") fun observeCount(): Flow<Int>
 
@@ -188,6 +194,9 @@ interface SmsDao {
     @Query("SELECT COUNT(*) FROM sms_record WHERE bodyHash = :hash") fun exists(hash: String): Int
     @Query("SELECT MAX(receivedAt) FROM sms_record") fun lastReceived(): Long?
     @Query("SELECT * FROM sms_record") fun all(): List<SmsRecordEntity>
+    @Query("SELECT COUNT(*) FROM sms_record WHERE status = 'PENDING'") fun observePendingCount(): Flow<Int>
+    @Query("SELECT * FROM sms_record WHERE status = 'PENDING' AND amountPaise = :amount AND receivedAt BETWEEN :from AND :to")
+    fun pendingWithAmount(amount: Long, from: Long, to: Long): List<SmsRecordEntity>
 }
 
 @Dao

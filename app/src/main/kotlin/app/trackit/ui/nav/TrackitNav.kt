@@ -69,7 +69,7 @@ fun NavHostController.tab(t: Tab) {
 }
 
 @Composable
-fun TrackitNav(c: AppContainer) {
+fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
     var start by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         c.repo.seedIfEmpty()
@@ -82,6 +82,9 @@ fun TrackitNav(c: AppContainer) {
     val back: () -> Unit = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) }
     val go: (String) -> Unit = { nav.navigate(it) }
     val tab: (Tab) -> Unit = { nav.tab(it) }
+    LaunchedEffect(open) {
+        if (open != null && s == Routes.HOME) { nav.navigate(open); opened() }
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val note by c.bus.note.collectAsStateWithLifecycle()

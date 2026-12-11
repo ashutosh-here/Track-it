@@ -12,6 +12,7 @@ class AppContainer(context: Context, dbName: String? = "trackit.db", val clock: 
     val db: TrackitDb = DbFactory.open(context, dbName)
     val repo = Repo(db, clock)
     val bus = app.trackit.data.Bus()
+    val sms = app.trackit.data.SmsInbox(db, repo)
 }
 
 object DbFactory {
@@ -30,6 +31,8 @@ class TrackitApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         app.trackit.work.PostDueWorker.schedule(this)
+        app.trackit.sms.SmsCatchUpWorker.schedule(this)
+        app.trackit.sms.Notifier.channels(this)
     }
 }
 

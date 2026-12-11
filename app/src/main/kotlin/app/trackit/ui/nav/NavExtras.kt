@@ -27,6 +27,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import app.trackit.ui.screen.SettingsScreen
+import app.trackit.ui.screen.SendersRoute
+import app.trackit.ui.screen.SendersVm
+import app.trackit.ui.screen.ReviewRoute
+import app.trackit.ui.screen.ReviewVm
 import app.trackit.ui.screen.StepHeader
 import app.trackit.ui.theme.Ink
 import app.trackit.ui.theme.T
@@ -36,17 +40,10 @@ fun SettingsRoute(c: AppContainer, go: (String) -> Unit, back: () -> Unit) {
     SettingsScreen(go, back)
 }
 
-/** Onboarding step 1 of 3. The SMS permission itself is asked here once stage 3 lands. */
+/** Onboarding step 1 of 3: bank SMS (ON-2). */
 @Composable
 fun SetupSmsRoute(c: AppContainer, back: () -> Unit, next: () -> Unit) {
-    ScreenFrame(
-        top = { StepHeader(1, back) },
-        bottom = { BottomActions { PrimaryButton("Continue", next); LinkButton("Skip, I'll add by hand", next) } },
-    ) {
-        Text("Track spends from bank messages", style = T.display, color = Ink.text)
-        Text("Track-it can read messages from banks and cards to fill in amounts for you. You review each one before it counts.", style = T.body, color = Ink.textSecondary)
-        Spacer(Modifier.height(8.dp))
-    }
+    SendersRoute(viewModel { SendersVm(c.repo, c.sms) }, onboarding = true, back = back, next = next)
 }
 
 /** Screens filled in by later stages. */
@@ -68,7 +65,9 @@ fun NavGraphBuilder.laterRoutes(c: AppContainer, nav: NavHostController, go: (St
         val a = e.arguments!!
         RecurringEditRoute(viewModel { RecurringEditVm(c.repo, c.bus, a.getLong("id"), a.getLong("fromTxn")) }, back, go)
     }
-    for (r in listOf(Routes.REVIEW, Routes.BACKUP, Routes.RESTORE, Routes.SMS_SENDERS, Routes.ASSET_TYPES, Routes.GROWTH)) {
+    composable(Routes.REVIEW) { ReviewRoute(viewModel { ReviewVm(c.repo, c.sms, c.bus) }, back, go) }
+    composable(Routes.SMS_SENDERS) { SendersRoute(viewModel { SendersVm(c.repo, c.sms) }, onboarding = false, back = back, next = back) }
+    for (r in listOf(Routes.BACKUP, Routes.RESTORE, Routes.ASSET_TYPES, Routes.GROWTH)) {
         composable(r) { ScreenFrame(top = { TopBar("", back) }) { EmptyNote("Not ready yet.") } }
     }
 }

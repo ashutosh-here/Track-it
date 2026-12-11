@@ -74,3 +74,15 @@ object Recurrence {
     /** Total of the given rules' amounts due in [month] (used for fixed bills, PL-2). */
     fun dueInMonth(s: Schedule, month: YearMonth): List<LocalDate> = dueDates(s, month.atDay(1), month.atEndOfMonth())
 }
+
+/** Links an SMS to a repeating item (RC-3): amount within 2 %, date within 3 days of a due date. */
+object RecurringMatch {
+    /** The due date of [s] that an SMS of [amount] on [date] belongs to, or null. */
+    fun dueFor(s: Schedule, base: Money, rise: Rise?, amount: Money, date: LocalDate): LocalDate? =
+        Recurrence.dueDates(s, date.minusDays(3), date.plusDays(3))
+            .filter { closeEnough(Recurrence.amountOn(base, s.start, rise, it), amount) }
+            .minByOrNull { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(it, date)) }
+
+    fun closeEnough(expected: Money, actual: Money): Boolean =
+        kotlin.math.abs(expected.paise - actual.paise) * 100 <= expected.paise * 2
+}

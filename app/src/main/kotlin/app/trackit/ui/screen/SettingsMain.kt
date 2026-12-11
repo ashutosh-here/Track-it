@@ -46,6 +46,10 @@ fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, extra: @Composable ()
             SettingsRow(TrackitIcons.Repeat, "Repeating", "Bills, SIPs and salary") { go(Routes.RECURRING) },
             SettingsRow(TrackitIcons.File, "Import", "From an Axio CSV") { go(Routes.IMPORT) },
         ))
+        SettingsGroup("Bank SMS", listOf(
+            SettingsRow(TrackitIcons.Message, "Banks and cards", "Which senders are read") { go(Routes.SMS_SENDERS) },
+            SettingsRow(TrackitIcons.Check, "Review", "New transactions from SMS") { go(Routes.REVIEW) },
+        ))
         Text("Track-it ${app.trackit.BuildConfig.VERSION_NAME} · open source · no account, no servers.", style = T.small, color = Ink.textMuted, modifier = Modifier.padding(top = 12.dp))
         Spacer(Modifier.height(16.dp))
     }
