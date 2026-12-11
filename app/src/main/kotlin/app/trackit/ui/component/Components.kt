@@ -207,7 +207,11 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     .clickable(role = Role.Tab, onClick = { onSelect(i) })
                     .semantics { this.selected = on },
                 contentAlignment = Alignment.Center,
-            ) { Text(o, style = T.bodyM, color = if (on) Ink.text else Ink.textSecondary) }
+            ) {
+                // Four options share a phone's width, so they take a smaller size to keep space around each word.
+                val style = if (options.size >= 4) T.bodyM.copy(fontSize = T.label.fontSize) else T.bodyM
+                Text(o, style = style, color = if (on) Ink.text else Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+            }
         }
     }
 }
@@ -275,6 +279,7 @@ fun FieldRow(icon: ImageVector?, label: String, value: String, onClick: (() -> U
     ) {
         if (icon != null) { Icon(icon, null, tint = Ink.textMuted, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)) }
         Text(label, style = T.body, color = Ink.textSecondary, modifier = Modifier.width(96.dp))
+        Spacer(Modifier.width(12.dp))
         Text(value, style = T.body, color = valueColor, modifier = Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (chevron) Icon(TrackitIcons.ChevronRight, null, tint = Ink.textMuted, modifier = Modifier.size(18.dp))
     }

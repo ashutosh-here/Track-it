@@ -340,7 +340,7 @@ private fun DueCard(d: app.trackit.data.DueItem, post: () -> Unit, skip: () -> U
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(d.name, style = T.bodyM, color = Ink.text)
-                Text("Repeating · due ${Fmt.date(d.due, today)}", style = T.small, color = Ink.textMuted)
+                Text("Repeating · due ${Fmt.date(d.due, today).let { if (it == "Today" || it == "Yesterday") it.lowercase() else it }}", style = T.small, color = Ink.textMuted)
             }
             Text(app.trackit.core.format.Rupees.format(d.amount), style = T.amountS, color = if (d.kind == app.trackit.data.RecurringKind.INCOME) Ink.wealth else Ink.text)
         }

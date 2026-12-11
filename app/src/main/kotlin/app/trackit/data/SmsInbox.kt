@@ -2,8 +2,10 @@ package app.trackit.data
 
 import androidx.room.withTransaction
 import app.trackit.core.categorise.Categoriser
+import app.trackit.core.categorise.IncomeHints
 import app.trackit.core.categorise.PayeeKeys
 import app.trackit.core.model.AccountKind
+import app.trackit.core.model.CategoryKind
 import app.trackit.core.model.Money
 import app.trackit.core.model.TxnSource
 import app.trackit.core.model.TxnType
@@ -212,6 +214,12 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
                     rec = rec.copy(suggestedCategoryId = s.categoryId, suggestedTagIds = s.tagIds.filter { it in tags }.joinToString(","))
                 }
             }
+        }
+
+        // A first salary credit, before the user has named its sender, is suggested as Salary from its wording.
+        if (rec.suggestedCategoryId == null && rec.linkType == null && type == TxnType.INCOME && IncomeHints.looksLikeSalary(body)) {
+            db.categories().all().firstOrNull { it.kind == CategoryKind.INCOME && !it.archived && it.name.equals("Salary", ignoreCase = true) }
+                ?.let { rec = rec.copy(suggestedCategoryId = it.id) }
         }
 
         val id = db.sms().insert(rec)

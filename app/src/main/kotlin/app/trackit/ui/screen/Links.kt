@@ -34,7 +34,6 @@ import app.trackit.data.SmsInbox
 import app.trackit.ui.component.CapsLabel
 import app.trackit.ui.component.Divider
 import app.trackit.ui.component.EmptyNote
-import app.trackit.ui.component.FieldRow
 import app.trackit.ui.component.InkCard
 import app.trackit.ui.component.InkField
 import app.trackit.ui.component.PrimaryButton
@@ -52,6 +51,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
 
 data class LinkQuestion(val smsId: Long, val amount: Money, val from: String, val to: String, val note: String)
 data class IncomeSource(val category: String, val line: String)
@@ -153,7 +158,19 @@ private fun Group(rows: List<Triple<String, String, (() -> Unit)?>>) {
         Column {
             rows.forEachIndexed { i, (title, line, click) ->
                 if (i > 0) Divider(Modifier.padding(horizontal = 16.dp))
-                FieldRow(null, title, line, click)
+                // Two lines, name over detail, so long account names and notes never run into each other.
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .then(if (click != null) Modifier.clickable(role = Role.Button, onClick = click) else Modifier)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, style = T.body, color = Ink.text)
+                        Text(line, style = T.label, color = Ink.textMuted)
+                    }
+                    if (click != null) Icon(TrackitIcons.ChevronRight, null, tint = Ink.textMuted, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }

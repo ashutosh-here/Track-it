@@ -137,6 +137,13 @@ class SmsLinkingTest {
         assertNull(c.db.sms().get(id)!!.linkType)
     }
 
+    @Test fun aFirstSalaryCreditIsSuggestedAsSalary() = runBlocking {
+        val id = ingest(salary("85,000.00", "01-DEC-26"), "2026-12-01T09:00")!!
+        val r = c.db.sms().get(id)!!
+        assertEquals("Salary", r.suggestedCategoryId?.let { c.db.categories().get(it)?.name })
+        assertEquals("still waits for a look the first time", SmsStatus.PENDING, r.status)
+    }
+
     @Test fun salaryIsRecognisedBySenderAndAccountWhateverTheAmount() = runBlocking {
         val first = ingest(salary("85,000.00", "01-DEC-26"), "2026-12-01T09:00")!!
         val salaryCat = c.db.categories().all().first { it.name == "Salary" }

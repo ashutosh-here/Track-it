@@ -70,7 +70,7 @@ fun SafetyGroups(c: AppContainer, go: (String) -> Unit) {
     val lastOk = s[Settings.BACKUP_LAST_OK]?.toLongOrNull()
     val backupValue = when {
         !c.vault.hasBackupKey -> "Not set up"
-        s[Settings.BACKUP_LAST_ERROR] != null && (s[Settings.BACKUP_FAILED_NIGHTS]?.toIntOrNull() ?: 0) > 0 -> "Last one did not finish"
+        s[Settings.BACKUP_LAST_ERROR] != null && (s[Settings.BACKUP_FAILED_NIGHTS]?.toIntOrNull() ?: 0) > 0 -> "Last one failed"
         lastOk != null -> {
             val d = Instant.ofEpochMilli(lastOk).atZone(ZoneId.systemDefault()).toLocalDate()
             if (d == LocalDate.now()) "Today" else if (d == LocalDate.now().minusDays(1)) "Last night" else Fmt0.date(d)
@@ -80,7 +80,7 @@ fun SafetyGroups(c: AppContainer, go: (String) -> Unit) {
     }
     SettingsGroup("Backup", listOf(
         SettingsRow(TrackitIcons.Cloud, "Encrypted backup", backupValue) { go(Routes.BACKUP) },
-        SettingsRow(TrackitIcons.Upload, "Restore", "From a backup") { go(Routes.RESTORE) },
+        SettingsRow(TrackitIcons.Upload, "Restore from a backup", "") { go(Routes.RESTORE) },
     ))
 
     if (pickAfter) PickerDialog("Lock Track-it", listOf(0, 1, 5, 15), ::lockAfterText, {

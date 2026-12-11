@@ -135,7 +135,28 @@ class EndToEndTest {
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
     }
 
+    /**
+     * The test's clock drives every Compose screen in the process, MainActivity's too, so a screen opened from a
+     * notification only draws while the clock moves. This moves it while we wait for the phone.
+     */
+    private fun pump(ms: Long = 400) {
+        runCatching { rule.mainClock.advanceTimeBy(ms) }
+        runCatching { rule.waitForIdle() }
+    }
+
+    /** Waits for [sel] on screen, in any window, moving the Compose clock meanwhile. */
+    private fun uiWait(sel: androidx.test.uiautomator.BySelector, timeoutMs: Long): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            pump(200)
+            if (device.hasObject(sel)) return true
+            Thread.sleep(150)
+        }
+        return false
+    }
+
     private fun shot(name: String) {
+        pump()
         ins.waitForIdleSync()
         Thread.sleep(400)
         sh("mkdir -p /sdcard/Download/trackit-shots")
@@ -180,6 +201,11 @@ class EndToEndTest {
         }
         settle(900)
     }
+
+    /** Every piece of text on screen, across windows, for a failure message. */
+    private fun visibleTexts(): String = runCatching {
+        device.findObjects(By.text(java.util.regex.Pattern.compile(".+"))).mapNotNull { runCatching { it.text }.getOrNull() }.distinct().take(30).joinToString(" | ")
+    }.getOrElse { "(could not read: ${it.message})" }
 
     private fun txns() = c.db.txns().all()
     private fun records() = c.db.sms().all()
@@ -435,8 +461,9 @@ class EndToEndTest {
             a
         }
         check("Change category opens Track-it", main != null)
-        Thread.sleep(3_000)
-        check("it opens on Review", device.wait(Until.hasObject(By.textContains("new transaction")), 8_000) == true)
+        val t0 = System.currentTimeMillis()
+        val onReview = uiWait(By.textContains("new transaction"), 25_000)
+        check("it opens on Review", onReview, "after ${System.currentTimeMillis() - t0} ms; on screen: ${visibleTexts()}")
         shot("opened-from-notification")
         ins.runOnMainSync { main?.finish() }
         Thread.sleep(1_500)
@@ -732,9 +759,9 @@ class EndToEndTest {
                 check("locked on open", c.lock.locked.value)
                 check("screen hidden from screenshots and recents while locked on", secure)
                 // The app asks for the phone's screen lock straight away, so the system prompt may sit over the lock screen.
-                val lockShown = device.wait(Until.hasObject(By.text("Track-it is locked")), 3_000) == true
-                val promptShown = device.wait(Until.hasObject(By.textContains("PIN")), 3_000) == true
-                check("lock screen or the phone's PIN prompt shows", lockShown || promptShown, "lock screen $lockShown, prompt $promptShown")
+                val lockShown = uiWait(By.text("Track-it is locked"), 4_000)
+                val promptShown = uiWait(By.textContains("Unlock Track-it"), 3_000) || device.hasObject(By.textContains("PIN"))
+                check("lock screen or the phone's PIN prompt shows", lockShown || promptShown, "lock screen $lockShown, prompt $promptShown; on screen: ${visibleTexts()}")
                 device.findObject(By.text("Unlock"))?.click()
                 Thread.sleep(2_500)
                 sh("input text 1234"); Thread.sleep(500); sh("input keyevent 66")
@@ -744,6 +771,7 @@ class EndToEndTest {
                 Thread.sleep(2_000)
                 sc.onActivity { secure = it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
                 check("turning the lock off allows screenshots again", !secure)
+                check("home shows once unlocked", uiWait(By.textStartsWith("Good "), 10_000), "on screen: ${visibleTexts()}")
                 shot("unlocked-home")
             }
         } finally {

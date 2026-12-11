@@ -35,7 +35,8 @@ data class Lookups(
             }
             accountLabel(e.accountId)?.let { add(it) }
             if (e.recurringId != null) add("repeats monthly")
-            if (showTime) add(Fmt.time(at))
+            // Today's items show the time; older ones, as on Home's Recent list, show the day instead.
+            if (showTime) clock.today().let { today -> add(if (at.toLocalDate() == today) Fmt.time(at) else Fmt.date(at.toLocalDate(), today)) }
         }
         return TxnRowData(
             id = e.id,

@@ -97,7 +97,7 @@ fun budgetLabel(c: CategoryEntity): String = when (c.budgetMode) {
 @Composable
 fun CategoriesScreen(cats: List<CategoryEntity>, tags: List<TagEntity>, back: () -> Unit, go: (String) -> Unit) {
     ScreenFrame(top = {
-        TopBar("Categories and tags", back) { RoundIconButton(TrackitIcons.Plus, "New category", { go(Routes.newItem("category")) }); Spacer(Modifier.width(8.dp)) }
+        TopBar("Categories and tags", back) { RoundIconButton(TrackitIcons.Plus, "New category", { go(Routes.newItem("category")) }); Spacer(Modifier.width(12.dp)) }
     }) {
         for ((kind, title) in listOf(CategoryKind.SPEND to "Categories · monthly budget", CategoryKind.INCOME to "Income categories")) {
             val list = cats.filter { it.kind == kind }

@@ -309,7 +309,7 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     visualTransformation = IndianGrouping,
                     cursorBrush = SolidColor(Ink.wealth),
-                    modifier = Modifier.widthIn(min = 32.dp).semantics { contentDescription = "Amount" },
+                    modifier = Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Min).widthIn(min = 32.dp).semantics { contentDescription = "Amount" },
                     decorationBox = { inner ->
                         androidx.compose.foundation.layout.Box {
                             if (f.amount.isEmpty()) Text("0", style = T.amountXL, color = Ink.textMuted)
@@ -369,6 +369,7 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
                     Icon(TrackitIcons.Note, null, tint = Ink.textMuted, modifier = Modifier.padding(top = 1.dp).width(20.dp))
                     Spacer(Modifier.width(12.dp))
                     Text("Note", style = T.body, color = Ink.textSecondary, modifier = Modifier.width(96.dp))
+                    Spacer(Modifier.width(12.dp))
                     BasicTextField(
                         value = f.note, onValueChange = vm::setNote, textStyle = T.body.copy(color = Ink.text), cursorBrush = SolidColor(Ink.wealth),
                         modifier = Modifier.weight(1f).semantics { contentDescription = "Note" },

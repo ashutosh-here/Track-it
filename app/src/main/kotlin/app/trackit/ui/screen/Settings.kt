@@ -69,7 +69,7 @@ fun LearnedRoute(vm: LearnedVm, back: () -> Unit) {
                     if (i > 0) Divider(Modifier.padding(horizontal = 16.dp))
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(r.matchKey, style = T.bodyM, color = Ink.text, maxLines = 2)
+                            Text(if (r.matchKind == "NAME") r.matchKey.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercaseChar() } } else r.matchKey, style = T.bodyM, color = Ink.text, maxLines = 2)
                             val by = when (r.matchKind) { "VPA" -> "UPI ID"; "NAME" -> "Name"; else -> "Message wording" }
                             Text("$by → $cat", style = T.small, color = Ink.textMuted)
                         }

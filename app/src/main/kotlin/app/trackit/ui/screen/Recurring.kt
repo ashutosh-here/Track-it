@@ -185,7 +185,7 @@ fun RecurringKind.color() = when (this) {
 
 @Composable
 fun RecurringScreen(s: RecurringState, setFilter: (Int) -> Unit, back: () -> Unit, go: (String) -> Unit) {
-    ScreenFrame(top = { TopBar("Repeats monthly", back) { RoundIconButton(TrackitIcons.Plus, "Add a repeating item", { go(Routes.recurringEdit()) }) } }) {
+    ScreenFrame(top = { TopBar("Repeats monthly", back) { RoundIconButton(TrackitIcons.Plus, "Add a repeating item", { go(Routes.recurringEdit()) }); Spacer(Modifier.width(12.dp)) } }) {
         val out = s.bills + s.subs + s.invest
         InkCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
