@@ -1,8 +1,6 @@
 package app.trackit.backup
 
-import android.content.ContentValues
 import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
 import android.util.Base64
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.json.JSONArray
@@ -67,20 +65,25 @@ object DbSnapshot {
                 val cols = columns(db, t)
                 for (i in 0 until rows.length()) {
                     val o = rows.getJSONObject(i)
-                    val cv = ContentValues()
+                    // Column names are quoted: some, like `group`, are SQL keywords.
+                    val names = ArrayList<String>()
+                    val args = ArrayList<Any?>()
                     for (k in o.keys()) {
                         if (k !in cols) continue
-                        when (val v = o.get(k)) {
-                            JSONObject.NULL -> cv.putNull(k)
-                            is JSONObject -> cv.put(k, Base64.decode(v.getString("b64"), Base64.NO_WRAP))
-                            is Int -> cv.put(k, v.toLong())
-                            is Long -> cv.put(k, v)
-                            is Double -> cv.put(k, v)
-                            is Boolean -> cv.put(k, if (v) 1L else 0L)
-                            else -> cv.put(k, v.toString())
+                        names += k
+                        args += when (val v = o.get(k)) {
+                            JSONObject.NULL -> null
+                            is JSONObject -> Base64.decode(v.getString("b64"), Base64.NO_WRAP)
+                            is Int -> v.toLong()
+                            is Long -> v
+                            is Double -> v
+                            is Boolean -> if (v) 1L else 0L
+                            else -> v.toString()
                         }
                     }
-                    db.insert(t, SQLiteDatabase.CONFLICT_REPLACE, cv)
+                    if (names.isEmpty()) continue
+                    val sql = "INSERT OR REPLACE INTO `$t` (" + names.joinToString(",") { "`$it`" } + ") VALUES (" + names.joinToString(",") { "?" } + ")"
+                    db.execSQL(sql, args.toTypedArray())
                 }
             }
             db.setTransactionSuccessful()
