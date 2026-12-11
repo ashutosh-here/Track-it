@@ -1,6 +1,14 @@
 package app.trackit.core.model
 
-enum class TxnType { EXPENSE, INCOME, TRANSFER, REFUND }
+enum class TxnType {
+    EXPENSE, INCOME, TRANSFER, REFUND,
+
+    /** Paying a credit card bill: neither spend nor income (TX-10). */
+    CARD_PAYMENT;
+
+    /** Counts as neither spending nor income. */
+    val isMove: Boolean get() = this == TRANSFER || this == CARD_PAYMENT
+}
 
 enum class TxnSource { MANUAL, SMS, IMPORT, RECURRING }
 

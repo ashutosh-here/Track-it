@@ -19,6 +19,8 @@ object DbFactory {
     fun open(context: Context, name: String?): TrackitDb {
         val b = if (name == null) Room.inMemoryDatabaseBuilder(context, TrackitDb::class.java)
         else Room.databaseBuilder(context, TrackitDb::class.java, name)
+            // Version 1 only ever existed in test builds before the first release.
+            .fallbackToDestructiveMigrationFrom(1)
         return b.build()
     }
 }

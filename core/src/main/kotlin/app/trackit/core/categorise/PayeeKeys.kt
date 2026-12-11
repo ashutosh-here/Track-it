@@ -1,7 +1,12 @@
 package app.trackit.core.categorise
 
 /** How a remembered choice is matched to a new transaction, strongest first (AC-2). */
-enum class MatchKind { VPA, NAME, TEXT }
+enum class MatchKind {
+    VPA, NAME, TEXT,
+
+    /** A credit's sender together with the account it arrives in (SM-13). */
+    SOURCE,
+}
 
 data class PayeeKey(val kind: MatchKind, val key: String)
 
@@ -45,6 +50,13 @@ object PayeeKeys {
     }
 
     /** Every key for a transaction, strongest first. */
+    /** "acme technologies|12": salary and other income is recognised by sender and account (SM-13). */
+    fun sourceKey(payee: String?, accountId: Long?): PayeeKey? {
+        if (accountId == null) return null
+        val n = findVpa(payee) ?: normaliseName(payee) ?: return null
+        return PayeeKey(MatchKind.SOURCE, "$n|$accountId")
+    }
+
     fun keysFor(payee: String?, extraText: String? = null, smsBody: String? = null): List<PayeeKey> {
         val out = mutableListOf<PayeeKey>()
         (findVpa(payee) ?: findVpa(extraText) ?: findVpa(smsBody))?.let { out += PayeeKey(MatchKind.VPA, it) }

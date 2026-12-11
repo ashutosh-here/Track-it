@@ -21,6 +21,8 @@ data class AccountEntity(
     val balanceAt: Long? = null,
     val includeInNetWorth: Boolean = true,
     val archived: Boolean = false,
+    /** The user's own UPI ID for this account, so payments to it are transfers (SM-8). */
+    val vpa: String? = null,
 )
 
 @Entity(tableName = "category", indices = [Index("name")])
@@ -95,7 +97,12 @@ data class TxnEntity(
 )
 data class TxnTagEntity(val txnId: Long, val tagId: Long)
 
-enum class SmsStatus { PENDING, CONFIRMED, DISMISSED, IGNORED }
+enum class SmsStatus {
+    PENDING, CONFIRMED, DISMISSED, IGNORED,
+
+    /** The other half of a pending transfer or card bill; it is confirmed with its pair. */
+    PAIRED,
+}
 
 @Entity(tableName = "sms_record", indices = [Index(value = ["bodyHash"], unique = true), Index("status")])
 data class SmsRecordEntity(
@@ -118,6 +125,26 @@ data class SmsRecordEntity(
     val suggestedRecurringId: Long? = null,
     val suggestedTransferAccountId: Long? = null,
     val txnId: Long? = null,
+    /** TRANSFER or CARD_PAYMENT when this message was joined with another (SM-8, SM-11). */
+    val linkType: TxnType? = null,
+    /** False when the join is only a question for the user (SM-12). */
+    val linkSure: Boolean = false,
+    /** The other side, when it is another message. */
+    val pairSmsId: Long? = null,
+    /** The other side, when it is a transaction already saved. */
+    val pairTxnId: Long? = null,
+    /** "TYPE|categoryId" of that saved transaction before the join, so the join can be undone. */
+    val pairPrev: String? = null,
+)
+
+/** The user's answer to "is this a move between your accounts?" (SM-12). */
+@Entity(tableName = "link_rule", primaryKeys = ["kind", "fromKey", "toKey"])
+data class LinkRuleEntity(
+    val kind: String,
+    val fromKey: String,
+    val toKey: String,
+    val yes: Boolean,
+    val updatedAt: Long,
 )
 
 @Entity(tableName = "payee_rule", primaryKeys = ["matchKind", "matchKey"], indices = [Index("categoryId")])

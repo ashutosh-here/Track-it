@@ -26,8 +26,14 @@ data class ParsedSms(
     val ref: String?,
     val date: LocalDate?,
     val refund: Boolean = false,
-    /** A payment received towards a credit card bill (SM-8). */
+    /** A payment received towards a credit card bill (SM-11). */
     val cardPayment: Boolean = false,
+    /** A bank debit that pays a credit card bill (SM-11). */
+    val cardBill: Boolean = false,
+    /** The message says the money moved between the user's own accounts (SM-8). */
+    val ownTransfer: Boolean = false,
+    /** The last four of the other account or card the message names, if any. */
+    val otherLast4: String? = null,
 )
 
 sealed interface SmsResult {
@@ -58,6 +64,8 @@ object SmsReader {
     private val acctKw = Regex("""(?i)\b(acct|account|card|ac)\b|\ba/?c(?=\b|[x*])""")
     private val acctToken = Regex("""(?i)^[\s:.#-]*(?:no\.?|number|ending(?:\s+(?:in|with))?|end(?:ing)?|xx)?[\s:.#-]*([0-9x*]{0,12}?)(\d{3,4})(?!\d)""")
 
+    private val cardBillRx = Regex("""(?i)(towards|to|for)\s+(your\s+)?([a-z]+\s+){0,3}(credit\s*card|card\s*(no\.?|ending|xx|\*|\d))|credit\s*card\s*(bill|payment|dues)|\bcc\s*(bill|payment|pymt)\b|card\s*bill\s*payment""")
+    private val ownRx = Regex("""(?i)\bown\s+(a/?c|acct|account|\w+\s+a/?c)|\bself[- ]?transfer\b|\bto\s+self\b|\bbetween your accounts\b""")
     private val autoDebit = Regex("""(?i)\b(nach|e-?mandate|si|standing instruction|auto[- ]?debit|autopay|ecs|mandate)\b""")
 
     // Payee patterns, strongest first.
@@ -101,7 +109,9 @@ object SmsReader {
         val lower = t.lowercase()
         val refund = dir == Direction.CREDIT && "refund" in lower
         val vpa = PayeeKeys.findVpa(t)
+        val cardBill = dir == Direction.DEBIT && !cardPay && cardBillRx.containsMatchIn(t) && Regex("""(?i)\b(a/?c|acct|account|upi|neft|imps)\b|a/c""").containsMatchIn(t)
         val instrument = when {
+            cardBill -> if (vpa != null || Regex("""(?i)\bupi\b""").containsMatchIn(t)) Instrument.UPI else Instrument.BANK
             bank?.wallet == true || Regex("""(?i)\bwallet\b|paytm balance|amazon pay balance""").containsMatchIn(t) -> Instrument.WALLET
             cardPay || "credit card" in lower || bank?.cardOnly == true -> Instrument.CREDIT_CARD
             "debit card" in lower -> Instrument.DEBIT_CARD
@@ -112,7 +122,7 @@ object SmsReader {
             else -> Instrument.BANK
         }
         val payee = when {
-            cardPay -> "Credit card bill"
+            cardPay || cardBill -> "Credit card bill"
             instrument == Instrument.ATM -> "ATM cash"
             else -> payee(t, dir, vpa)
         }
@@ -120,7 +130,8 @@ object SmsReader {
             ParsedSms(
                 bank = bank, direction = dir, amount = amount, last4 = last4(t), payee = payee, instrument = instrument,
                 balance = balance(t), ref = refRx.find(t)?.groupValues?.get(1), date = date(t, received),
-                refund = refund, cardPayment = cardPay,
+                refund = refund, cardPayment = cardPay, cardBill = cardBill,
+                ownTransfer = ownRx.containsMatchIn(t), otherLast4 = otherLast4(t, cardBill),
             ),
         )
     }
@@ -158,6 +169,27 @@ object SmsReader {
             return tok.groupValues[2]
         }
         return null
+    }
+
+    /** Every account or card tail in the message, in order. */
+    fun allLast4(t: String): List<String> {
+        val out = ArrayList<String>()
+        for (m in acctKw.findAll(t)) {
+            val rest = t.substring(m.range.last + 1).take(30)
+            val tok = acctToken.find(rest) ?: continue
+            val after = rest.getOrNull(tok.range.last + 1)
+            if (after != null && (after == '.' && rest.getOrNull(tok.range.last + 2)?.isDigit() == true || after == ',' || after == '/' || after == '-' && rest.getOrNull(tok.range.last + 2)?.isDigit() == true)) continue
+            if (tok.groupValues[2] !in out) out += tok.groupValues[2]
+        }
+        return out
+    }
+
+    private fun otherLast4(t: String, cardBill: Boolean): String? {
+        if (cardBill) {
+            val i = Regex("""(?i)card""").findAll(t).lastOrNull()?.range?.first ?: return null
+            return allLast4(t.substring(i)).firstOrNull()
+        }
+        return allLast4(t).getOrNull(1)
     }
 
     private fun clean(p: String?): String? {

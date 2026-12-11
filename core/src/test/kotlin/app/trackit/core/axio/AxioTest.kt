@@ -37,7 +37,7 @@ class AxioTest {
         val plan = AxioMapper.plan(file, listOf("Rent", "Food and drinks", "Groceries", "Salary"))
         fun t(place: String) = plan.txns.single { it.payee == place }
         assertEquals(TxnType.EXPENSE, t("SWIGGY").type); assertTrue(t("SWIGGY").countsInCap)
-        assertEquals(TxnType.TRANSFER, t("CREDIT CARD BILL PAYMENT").type)
+        assertEquals(TxnType.CARD_PAYMENT, t("CREDIT CARD BILL PAYMENT").type)
         assertEquals(TxnType.TRANSFER, t("SELF").type)
         assertEquals(TxnType.EXPENSE, t("GIFT FOR COUSIN").type); assertFalse(t("GIFT FOR COUSIN").countsInCap)
         assertEquals(TxnType.INCOME, t("SAMPLE EMPLOYER LTD").type)
@@ -66,8 +66,9 @@ class AxioTest {
         assertEquals(10, p.total)
         assertEquals(5, p.expenses)
         assertEquals(1, p.income)
-        assertEquals(3, p.transfers)
+        assertEquals(2, p.transfers)
         assertEquals(1, p.refunds)
+        assertEquals(1, p.cardBills)
         assertEquals(LocalDate.of(2026, 1, 1), p.first)
         assertEquals(LocalDate.of(2026, 1, 30), p.last)
         assertEquals(listOf("Flat", "Friends", "Online", "Home"), p.tags)
@@ -90,5 +91,46 @@ class AxioTest {
     @Test fun displayNames() {
         assertEquals("Food and drinks", AxioMapper.displayName("FOOD & DRINKS"))
         assertEquals("Ro recharge", AxioMapper.displayName("RO RECHARGE"))
+    }
+
+    private fun csv(vararg rows: String) = "\"DATE\",\"TIME\",\"PLACE\",\"AMOUNT\",\"DR/CR\",\"ACCOUNT\",\"EXPENSE\",\"INCOME\",\"CATEGORY\",\"TAGS\",\"NOTE\"\n" + rows.joinToString("\n")
+
+    @Test fun cardBillLoggedAsSpendIsNotCountedTwice() {
+        val f = AxioReader.read(csv(
+            "\"2026-02-10\",\"09:00 AM\",\"CRED\",\"24,310\",\"DR\",\"SBI  3301\",\"Yes\",\"'-\",\"BILLS\",\"\",\"\"",
+            "\"2026-02-10\",\"09:20 AM\",\"PAYMENT RECEIVED\",\"24,310\",\"CR\",\"HDFC credit 7788\",\"'-\",\"No\",\"OTHERS\",\"\",\"\"",
+            "\"2026-02-11\",\"01:00 PM\",\"SWIGGY\",\"400\",\"DR\",\"HDFC credit 7788\",\"Yes\",\"'-\",\"FOOD\",\"\",\"\"",
+        ))
+        val p = AxioMapper.plan(f, emptyList())
+        assertEquals(2, p.txns.size)
+        val bill = p.txns.single { it.payee == "CRED" }
+        assertEquals(TxnType.CARD_PAYMENT, bill.type)
+        assertFalse(bill.countsInCap)
+        assertEquals("7788", bill.toAccount?.last4)
+        assertEquals(1, p.preview.cardBills)
+        assertEquals(1, p.preview.expenses)
+    }
+
+    @Test fun ownTransferPairBecomesOneAndStrangersAreOnlyAsked() {
+        val f = AxioReader.read(csv(
+            "\"2026-03-01\",\"10:00 AM\",\"SELF\",\"12,000\",\"DR\",\"HDFC  4410\",\"No\",\"'-\",\"ACCOUNT TRANSFER\",\"\",\"\"",
+            "\"2026-03-01\",\"10:10 AM\",\"NEFT CR\",\"12,000\",\"CR\",\"Kotak Bank  6620\",\"'-\",\"No\",\"TRANSFER\",\"\",\"\"",
+            "\"2026-03-05\",\"10:00 AM\",\"RAMESH\",\"5,000\",\"DR\",\"HDFC  4410\",\"Yes\",\"'-\",\"FRIENDS\",\"\",\"\"",
+            "\"2026-03-05\",\"10:05 AM\",\"SITA\",\"5,000\",\"CR\",\"Kotak Bank  6620\",\"'-\",\"No\",\"TRANSFER\",\"\",\"\"",
+        ))
+        val p = AxioMapper.plan(f, emptyList())
+        assertEquals(3, p.txns.size)
+        val self = p.txns.single { it.payee == "SELF" }
+        assertEquals(TxnType.TRANSFER, self.type)
+        assertEquals("6620", self.toAccount?.last4)
+        assertEquals(1, p.preview.joinedTransfers)
+        assertEquals(1, p.questions.size)
+        assertEquals(TxnType.EXPENSE, p.txns.single { it.payee == "RAMESH" }.type)
+    }
+
+    @Test fun reimportKeysStayTheSameAfterLinking() {
+        val a = AxioMapper.plan(file, emptyList()).txns.map { it.importKey }
+        val b = AxioMapper.plan(AxioReader.read(text), emptyList()).txns.map { it.importKey }
+        assertEquals(a, b)
     }
 }

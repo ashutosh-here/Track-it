@@ -68,6 +68,12 @@ object Settings {
     const val ONBOARDED = "onboarded"
     const val SMS_SENDERS = "sms_senders"
     const val SMS_AUTO_CONFIRM = "sms_auto_confirm"
+    /** "1" (default) shows a notification for each transaction found in an SMS (SM-14). */
+    const val NOTIFY_TXN = "notify_txn"
+    /** ALL (default) or SPENDS (SM-15). */
+    const val NOTIFY_SCOPE = "notify_scope"
+    /** Comma-separated UPI IDs that are the user's own (SM-8). */
+    const val OWN_VPAS = "own_vpas"
     const val SMS_ENABLED = "sms_enabled"
     const val SMS_SCAN_FROM = "sms_scan_from"
     const val EMERGENCY_MONTHS = "emergency_months"
@@ -185,6 +191,8 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
     }
 
     // ---------- transactions (TX-*) ----------
+    fun observeRange(from: java.time.LocalDate, to: java.time.LocalDate): Flow<List<TxnWithTags>> =
+        db.txns().observeRange(clock.millis(from.atStartOfDay()), clock.millis(to.plusDays(1).atStartOfDay()))
     fun observeMonth(m: YearMonth): Flow<List<TxnWithTags>> = db.txns().observeRange(clock.monthStart(m), clock.monthEnd(m))
     fun observeRecent(limit: Int = 5): Flow<List<TxnWithTags>> = db.txns().observeRecent(limit)
     fun observeTxnCount(): Flow<Int> = db.txns().observeCount()
@@ -197,7 +205,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         val e = TxnEntity(
             id = d.id, type = d.type, amountPaise = d.amount.paise, atMillis = clock.millis(d.at), payee = d.payee.trim(),
             accountId = d.accountId, toAccountId = d.toAccountId,
-            categoryId = if (d.type == TxnType.TRANSFER) null else d.categoryId,
+            categoryId = if (d.type.isMove) null else d.categoryId,
             note = d.note.trim(),
             countsInCap = d.type == TxnType.EXPENSE && d.countsInCap,
             source = d.source, recurringId = d.recurringId, recurringDue = d.recurringDue, smsId = d.smsId,
@@ -207,7 +215,10 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         val id = if (d.id == 0L) db.txns().insert(e) else { db.txns().update(e); d.id }
         db.txns().setTags(id, d.tagIds)
         if (e.categoryId != null && (d.type == TxnType.EXPENSE || d.type == TxnType.INCOME || d.type == TxnType.REFUND)) {
-            learnNow(PayeeKeys.keysFor(d.payee, d.note, d.smsBody), e.categoryId, d.tagIds, now)
+            // Income is recognised by sender and account together, so salary into one account never tags another (SM-13).
+            val keys = if (d.type == TxnType.INCOME) listOfNotNull(PayeeKeys.sourceKey(d.payee, d.accountId)).ifEmpty { PayeeKeys.keysFor(d.payee, d.note, d.smsBody) }
+            else PayeeKeys.keysFor(d.payee, d.note, d.smsBody)
+            learnNow(keys, e.categoryId, d.tagIds, now)
         }
         id
     }
@@ -287,18 +298,18 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         var added = 0; var dup = 0
         for (t in plan.txns) {
             if (t.importKey in known) { dup++; continue }
-            val acc = t.account?.let { a ->
-                accountIds.getOrPut(a.label.lowercase() + a.last4) {
-                    val all = db.accounts().all()
-                    all.firstOrNull { it.last4 == a.last4 && it.kind == a.kind && it.bank.equals(a.bank, true) }?.id
-                        ?: db.accounts().insert(AccountEntity(name = a.label, bank = a.bank, kind = a.kind, last4 = a.last4))
-                }
+            fun accountId(a: app.trackit.core.axio.AccountRef): Long = accountIds.getOrPut(a.label.lowercase() + a.last4) {
+                val all = db.accounts().all()
+                all.firstOrNull { it.last4 == a.last4 && it.kind == a.kind && it.bank.equals(a.bank, true) }?.id
+                    ?: db.accounts().insert(AccountEntity(name = a.label, bank = a.bank, kind = a.kind, last4 = a.last4))
             }
+            val acc = t.account?.let(::accountId)
+            val toAcc = t.toAccount?.let(::accountId)
             val catId = t.category?.let { catId(it, t.categoryKind) }
             val tagIds = t.tags.map { tagId(it) }.toSet()
             val e = TxnEntity(
                 type = t.type, amountPaise = t.amount.paise, atMillis = clock.millis(t.at), payee = t.payee,
-                accountId = acc, categoryId = catId, note = t.note, countsInCap = t.countsInCap,
+                accountId = acc, toAccountId = toAcc, categoryId = catId, note = t.note, countsInCap = t.countsInCap,
                 source = TxnSource.IMPORT, importKey = t.importKey, autoCategorised = catId != null && !t.categoryFromSource,
                 createdAt = now, updatedAt = now,
             )

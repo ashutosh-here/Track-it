@@ -55,6 +55,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 import java.time.YearMonth
+import app.trackit.core.period.Period
+import app.trackit.ui.component.PeriodChips
+import app.trackit.ui.component.TextAction
 
 sealed interface SpendFilter {
     data object All : SpendFilter
@@ -65,8 +68,8 @@ sealed interface SpendFilter {
 data class DayGroup(val label: String, val total: Money, val rows: List<TxnRowData>)
 
 data class SpendsState(
-    val month: YearMonth,
-    val canGoForward: Boolean,
+    val period: Period,
+    val today: LocalDate,
     val spent: Money,
     val cameIn: Money,
     val filters: List<Triple<SpendFilter, String, Color?>>,
@@ -76,21 +79,21 @@ data class SpendsState(
     val days: List<DayGroup>,
 )
 
-/** TX-6: a month at a time, filters, search, grouped by day. */
+/** TX-6: a chosen period, filters, search, grouped by day. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SpendsVm(private val repo: Repo) : ViewModel() {
     private val clock = repo.clock
-    private data class Ui(val month: YearMonth, val filter: SpendFilter = SpendFilter.All, val searching: Boolean = false, val query: String = "")
-    private val ui = MutableStateFlow(Ui(YearMonth.from(clock.today())))
+    private data class Ui(val period: Period = Period.ThisMonth, val filter: SpendFilter = SpendFilter.All, val searching: Boolean = false, val query: String = "")
+    private val ui = MutableStateFlow(Ui())
 
     private val lookups = combine(repo.observeCategories(), repo.observeTags(), repo.observeAccounts()) { c, t, a -> Lookups.of(c, t, a) }
-    private val monthTxns = ui.flatMapLatest { repo.observeMonth(it.month) }
+    private val monthTxns = ui.flatMapLatest { val r = it.period.range(clock.today()); repo.observeRange(r.from, r.to) }
 
     val state: StateFlow<SpendsState?> = combine(ui, monthTxns, lookups) { u, txns, lk ->
-        build(u.month, u.filter, u.searching, u.query, txns, lk)
+        build(u.period, u.filter, u.searching, u.query, txns, lk)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private fun build(month: YearMonth, filter: SpendFilter, searching: Boolean, query: String, txns: List<TxnWithTags>, lk: Lookups): SpendsState {
+    private fun build(period: Period, filter: SpendFilter, searching: Boolean, query: String, txns: List<TxnWithTags>, lk: Lookups): SpendsState {
         val today = clock.today()
         val spent = txns.filter { it.txn.type == TxnType.EXPENSE }.sumOf { it.txn.amountPaise } - txns.filter { it.txn.type == TxnType.REFUND }.sumOf { it.txn.amountPaise }
         val came = txns.filter { it.txn.type == TxnType.INCOME }.sumOf { it.txn.amountPaise }
@@ -99,14 +102,14 @@ class SpendsVm(private val repo: Repo) : ViewModel() {
             add(Triple(SpendFilter.All, "All", null))
             add(Triple(SpendFilter.OfType(TxnType.EXPENSE), "Expenses", null))
             add(Triple(SpendFilter.OfType(TxnType.INCOME), "Income", null))
-            add(Triple(SpendFilter.OfType(TxnType.TRANSFER), "Transfers", null))
+            add(Triple(SpendFilter.OfType(TxnType.TRANSFER), "Moves", null))
             for (t in usedTags) add(Triple(SpendFilter.OfTag(t.id), t.name, colorOf(t.color)))
         }
         val q = query.trim().lowercase()
         val shown = txns.filter { t ->
             val okFilter = when (filter) {
                 SpendFilter.All -> true
-                is SpendFilter.OfType -> t.txn.type == filter.type || (filter.type == TxnType.EXPENSE && t.txn.type == TxnType.REFUND)
+                is SpendFilter.OfType -> t.txn.type == filter.type || (filter.type == TxnType.EXPENSE && t.txn.type == TxnType.REFUND) || (filter.type == TxnType.TRANSFER && t.txn.type.isMove)
                 is SpendFilter.OfTag -> t.tags.any { it.id == filter.tagId }
             }
             val okQuery = q.isEmpty() || t.txn.payee.lowercase().contains(q) || t.txn.note.lowercase().contains(q) ||
@@ -118,11 +121,10 @@ class SpendsVm(private val repo: Repo) : ViewModel() {
             val total = l.sumOf { if (it.txn.type == TxnType.EXPENSE) it.txn.amountPaise else 0L }
             DayGroup(Fmt.dayLabel(d, today), Money(total), l.map { lk.row(it, clock, showTime = false) })
         }
-        return SpendsState(month, month < YearMonth.from(today), Money(spent), Money(came), filters, filter, searching, query, days)
+        return SpendsState(period, today, Money(spent), Money(came), filters, filter, searching, query, days)
     }
 
-    fun prev() = ui.update { it.copy(month = it.month.minusMonths(1)) }
-    fun next() = ui.update { if (it.month < YearMonth.from(clock.today())) it.copy(month = it.month.plusMonths(1)) else it }
+    fun period(p: Period) = ui.update { it.copy(period = p) }
     fun filter(f: SpendFilter) = ui.update { it.copy(filter = f) }
     fun toggleSearch() = ui.update { it.copy(searching = !it.searching, query = "") }
     fun query(q: String) = ui.update { it.copy(query = q) }
@@ -131,13 +133,13 @@ class SpendsVm(private val repo: Repo) : ViewModel() {
 @Composable
 fun SpendsRoute(vm: SpendsVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
-    s?.let { SpendsScreen(it, go, tab, vm::prev, vm::next, vm::filter, vm::toggleSearch, vm::query) }
+    s?.let { SpendsScreen(it, go, tab, vm::period, vm::filter, vm::toggleSearch, vm::query) }
 }
 
 @Composable
 fun SpendsScreen(
     s: SpendsState, go: (String) -> Unit, tab: (Tab) -> Unit,
-    prev: () -> Unit, next: () -> Unit, filter: (SpendFilter) -> Unit, toggleSearch: () -> Unit, query: (String) -> Unit,
+    period: (Period) -> Unit, filter: (SpendFilter) -> Unit, toggleSearch: () -> Unit, query: (String) -> Unit,
 ) {
     ScreenFrame(bottom = { BottomBar(Tab.SPENDS, tab) }) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -147,10 +149,10 @@ fun SpendsScreen(
             RoundIconButton(TrackitIcons.Plus, "Add a transaction", { go(Routes.add()) })
         }
         if (s.searching) InkField(s.query, query, "Search payee, note, category, tag or amount")
+        PeriodChips(s.period, s.today, period, showRange = false)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            PlainIconButton(TrackitIcons.ChevronLeft, "Previous month", prev)
-            Text(Fmt.month(s.month), style = T.bodyM.copy(fontSize = T.bar.fontSize), color = Ink.text, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            if (s.canGoForward) PlainIconButton(TrackitIcons.ChevronRight, "Next month", next) else Spacer(Modifier.width(44.dp))
+            Text(s.period.range(s.today).label(), style = T.label, color = Ink.textMuted, modifier = Modifier.weight(1f))
+            TextAction("By category", { go(Routes.breakdown(s.period)) }, color = Ink.wealth)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Total("Spent", s.spent, Ink.text, Modifier.weight(1f))
@@ -159,7 +161,7 @@ fun SpendsScreen(
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((f, label, color) in s.filters) Chip(label, f == s.filter, { filter(f) }, color)
         }
-        if (s.days.isEmpty()) EmptyNote(if (s.query.isNotBlank()) "Nothing matches." else "Nothing in ${Fmt.monthName(s.month)} yet.")
+        if (s.days.isEmpty()) EmptyNote(if (s.query.isNotBlank()) "Nothing matches." else "Nothing in this period yet.")
         for (d in s.days) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {

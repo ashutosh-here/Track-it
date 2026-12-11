@@ -44,6 +44,9 @@ class SmsReaderTest {
                     "refund" -> p.refund.toString()
                     "card" -> p.cardPayment.toString()
                     "bank" -> p.bank?.short ?: "none"
+                    "cardbill" -> p.cardBill.toString()
+                    "own" -> p.ownTransfer.toString()
+                    "other" -> p.otherLast4 ?: "none"
                     else -> error("unknown key $k")
                 }
                 if (got != v) failures += "$sender | $body\n   $k: want '$v', got '$got'"

@@ -67,6 +67,7 @@ import app.trackit.ui.component.LinkButton
 import app.trackit.ui.component.PickerDialog
 import app.trackit.ui.component.PrimaryButton
 import app.trackit.ui.component.ScreenFrame
+import app.trackit.ui.component.SecondaryButton
 import app.trackit.ui.component.TextAction
 import app.trackit.ui.component.ToggleRow
 import app.trackit.ui.component.TopBar
@@ -224,6 +225,8 @@ data class ReviewItem(
     val transferLabel: String?,
     val recurringName: String?,
     val subscription: Boolean,
+    /** "Is this a move between your accounts?" (SM-12). */
+    val question: Boolean = false,
 )
 
 data class ReviewState(
@@ -239,7 +242,7 @@ class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val 
 
     val state: StateFlow<ReviewState> = combine(inbox.observePending(), repo.observeCategories(), repo.observeTags(), repo.observeAccounts(), combine(repo.observeRecurring(), edits) { r, e -> r to e }) { pending, cats, tags, accs, (rec, ed) ->
         ReviewState(
-            items = pending.map { r ->
+            items = pending.filter { r -> r.id !in pending.mapNotNull { q -> q.pairSmsId.takeIf { q.linkType != null && !q.linkSure } }.toSet() }.map { r ->
                 val acc = accs.firstOrNull { a -> r.last4 != null && a.last4 == r.last4 && a.bank.equals(r.bank, true) } ?: accs.firstOrNull { a -> r.last4 == null && a.bank.equals(r.bank, true) }
                 val to = r.suggestedTransferAccountId?.let { id -> accs.firstOrNull { it.id == id } }
                 val e = ed[r.id]
@@ -252,6 +255,7 @@ class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val 
                     transferLabel = to?.let(Lookups::accountName),
                     recurringName = r.suggestedRecurringId?.let { id -> rec.firstOrNull { it.rule.id == id }?.rule?.name },
                     subscription = r.instrument == "AUTO_DEBIT" && r.suggestedRecurringId == null,
+                    question = r.linkType != null && !r.linkSure,
                 )
             },
             categories = cats.filter { !it.archived }, tags = tags, loaded = true,
@@ -278,6 +282,13 @@ class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val 
         }
     }
 
+    fun answer(i: ReviewItem, yes: Boolean) {
+        viewModelScope.launch {
+            inbox.answer(i.rec.id, yes)
+            bus.say(if (yes) "Saved as a transfer. I'll remember these accounts." else "Kept apart. I won't ask about these accounts again.")
+        }
+    }
+
     fun dismiss(i: ReviewItem) {
         viewModelScope.launch {
             inbox.dismiss(i.rec.id)
@@ -301,7 +312,7 @@ fun ReviewRoute(vm: ReviewVm, back: () -> Unit, go: (String) -> Unit) {
         val n = s.items.size
         Text(if (n == 1) "1 new transaction" else "$n new transactions", style = T.display, color = Ink.text)
         Text(if (n == 0) "Nothing to check. New bank SMS show up here." else "From your bank SMS. Confirm or fix each.", style = T.body, color = Ink.textSecondary)
-        for (i in s.items) ReviewCard(i, s.categories, s, { pick = i }, { vm.confirm(i) }, { vm.confirm(i, asTransfer = true) }, { vm.trackMonthly(i, go) }, { vm.dismiss(i) })
+        for (i in s.items) ReviewCard(i, s.categories, s, { pick = i }, { vm.confirm(i) }, { vm.confirm(i, asTransfer = true) }, { vm.trackMonthly(i, go) }, { vm.dismiss(i) }, { yes -> vm.answer(i, yes) })
         Spacer(Modifier.height(16.dp))
     }
     pick?.let { i ->
@@ -314,7 +325,7 @@ fun ReviewRoute(vm: ReviewVm, back: () -> Unit, go: (String) -> Unit) {
 @Composable
 private fun ReviewCard(
     i: ReviewItem, cats: List<CategoryEntity>, s: ReviewState,
-    pickCategory: () -> Unit, confirm: () -> Unit, transfer: () -> Unit, track: () -> Unit, dismiss: () -> Unit,
+    pickCategory: () -> Unit, confirm: () -> Unit, transfer: () -> Unit, track: () -> Unit, dismiss: () -> Unit, answer: (Boolean) -> Unit,
 ) {
     val r = i.rec
     val credit = i.type == TxnType.INCOME || i.type == TxnType.REFUND
@@ -340,6 +351,26 @@ private fun ReviewCard(
                 r.body.replace(Regex("\\s+"), " "), style = T.mono, color = Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ink.bg).padding(horizontal = 12.dp, vertical = 8.dp),
             )
+            if (i.question) {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surfaceRaised).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val other = i.transferLabel?.let { "your $it" } ?: "another account of yours"
+                    Text(
+                        if (i.type == TxnType.EXPENSE) "The same amount reached $other soon after. Was this a move between your accounts?"
+                        else "The same amount left $other just before. Was this a move between your accounts?",
+                        style = T.body, color = Ink.text,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SecondaryButton("No", { answer(false) }, Modifier.weight(1f))
+                        PrimaryButton("Yes, mine", { answer(true) }, Modifier.weight(1f))
+                    }
+                    Text("Your answer is remembered for these two accounts.", style = T.label, color = Ink.textMuted)
+                }
+                Row { Spacer(Modifier.weight(1f)); TextAction("Not a transaction", dismiss, Ink.textMuted) }
+                return@Column
+            }
             if (i.transferLabel != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(TrackitIcons.Transfer, null, tint = Ink.textSecondary, modifier = Modifier.size(18.dp))

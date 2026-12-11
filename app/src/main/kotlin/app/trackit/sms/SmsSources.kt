@@ -19,6 +19,7 @@ import app.trackit.container
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -66,7 +67,9 @@ class SmsReceiver : BroadcastReceiver() {
         val inbox = context.container.sms
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                if (inbox.ingest(sender, body, at) != null) Notifier.newReview(context, inbox)
+                inbox.ingest(sender, body, at)?.let { id ->
+                    Notifier.transactions(context, inbox, context.container.repo.observeSettings().first(), listOf(id))
+                }
             } finally {
                 pending.finish()
             }
@@ -81,11 +84,16 @@ class SmsCatchUpWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         val enabled = inbox.enabledBanks() ?: return Result.success()
         if (!SmsAccess.granted(applicationContext)) return Result.success()
         val from = maxOf(inbox.scanFrom(), inbox.lastReceived() - 2 * 24 * 60 * 60 * 1000L)
-        var added = 0
+        val recent = mutableListOf<Long>()
+        val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
         for (m in SmsAccess.readInbox(applicationContext, from)) {
-            if (inbox.ingest(m.sender, m.body, m.receivedMillis, enabled) != null) added++
+            val id = inbox.ingest(m.sender, m.body, m.receivedMillis, enabled) ?: continue
+            if (m.receivedMillis >= dayAgo) recent += id
         }
-        if (added > 0 && !inputData.getBoolean("quiet", false)) Notifier.newReview(applicationContext, inbox)
+        // Only the last day's messages get their own notification; older ones wait in Review.
+        if (recent.isNotEmpty() && !inputData.getBoolean("quiet", false)) {
+            Notifier.transactions(applicationContext, inbox, applicationContext.container.repo.observeSettings().first(), recent.takeLast(10))
+        }
         return Result.success()
     }
 

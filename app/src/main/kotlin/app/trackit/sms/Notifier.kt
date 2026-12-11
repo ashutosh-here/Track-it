@@ -13,17 +13,27 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.trackit.MainActivity
 import app.trackit.R
+import app.trackit.core.format.Rupees
+import app.trackit.data.NoteKind
+import app.trackit.data.Settings
 import app.trackit.data.SmsInbox
+import app.trackit.data.TxnNote
+import app.trackit.ui.screen.Routes
 import kotlinx.coroutines.flow.first
 
 object Notifier {
     private const val REVIEW = "review"
     private const val BACKUP = "backup"
+    private const val TXN = "txn"
+    private const val GROUP = "app.trackit.TXNS"
+    private const val SUMMARY_ID = 3
+    const val TAG = "txn"
 
     fun channels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(REVIEW, "New transactions from SMS", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(TXN, "Each transaction found", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(BACKUP, "Backup problems", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
@@ -61,5 +71,103 @@ object Notifier {
             .setAutoCancel(true)
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(2, note) }
+    }
+
+    private fun action(ctx: Context, what: String, smsId: Long): PendingIntent = PendingIntent.getBroadcast(
+        ctx, (what.hashCode() * 31 + smsId).toInt(),
+        Intent(ctx, NotificationActionReceiver::class.java).setAction(what).putExtra(NotificationActionReceiver.SMS_ID, smsId),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** The words of one notification (SM-14). Kept apart from Android so tests can check them. */
+    data class Lines(val title: String, val text: String, val actions: List<Pair<String, String>>, val route: String)
+
+    fun lines(n: TxnNote): Lines {
+        val amt = Rupees.format(n.amount)
+        val payee = n.payee.ifBlank { null }
+        val title = when (n.kind) {
+            NoteKind.SPEND -> "$amt" + (payee?.let { " at $it" } ?: " spent")
+            NoteKind.INCOME -> "$amt came in" + (payee?.let { " from $it" } ?: "")
+            NoteKind.REFUND -> "$amt refund" + (payee?.let { " from $it" } ?: "")
+            NoteKind.TRANSFER -> "$amt moved between your accounts"
+            NoteKind.CARD_PAYMENT -> "$amt card bill paid"
+            NoteKind.QUESTION -> "$amt: a move between your accounts?"
+        }
+        val text = when (n.kind) {
+            NoteKind.TRANSFER, NoteKind.QUESTION -> listOfNotNull(n.account, n.toAccount).joinToString(" to ").ifBlank { "Not counted as spending or income" } +
+                if (n.kind == NoteKind.TRANSFER) ". Not counted as spending or income." else ""
+            NoteKind.CARD_PAYMENT -> listOfNotNull(n.account, n.toAccount).joinToString(" to ").let { if (it.isBlank()) "" else "$it. " } + "Not counted as spending."
+            else -> buildList {
+                add(n.category ?: "No category yet")
+                addAll(n.tags.map { "#$it" })
+                n.account?.let(::add)
+            }.joinToString(" · ")
+        }
+        val route = if (n.confirmed && n.txnId != null) Routes.edit(n.txnId) else Routes.REVIEW
+        val actions = when (n.kind) {
+            NoteKind.TRANSFER -> listOf("Not a transfer" to NotificationActionReceiver.UNLINK, "Looks right" to NotificationActionReceiver.OK)
+            NoteKind.CARD_PAYMENT -> listOf("Not a card bill" to NotificationActionReceiver.UNLINK, "Looks right" to NotificationActionReceiver.OK)
+            NoteKind.QUESTION -> listOf("No" to NotificationActionReceiver.NO, "Yes, mine" to NotificationActionReceiver.YES)
+            else -> listOf("Change category" to "open", "Looks right" to NotificationActionReceiver.OK)
+        }
+        return Lines(title, text, actions, route)
+    }
+
+    /** Whether this kind is shown with the user's settings (SM-15). */
+    fun wanted(kind: NoteKind, on: Boolean, scope: String?): Boolean = on && (scope != "SPENDS" || kind == NoteKind.SPEND || kind == NoteKind.QUESTION)
+
+    /** One notification per transaction found, grouped when several arrive together (SM-14). */
+    suspend fun transactions(ctx: Context, inbox: SmsInbox, settings: Map<String, String?>, smsIds: List<Long>) {
+        if (!allowed(ctx)) return
+        val on = settings[Settings.NOTIFY_TXN] != "0"
+        val nm = NotificationManagerCompat.from(ctx)
+        val notes = smsIds.mapNotNull { inbox.describe(it) }
+        for (n in notes) {
+            for (old in n.replaces) runCatching { nm.cancel(TAG, old.toInt()) }
+            if (!wanted(n.kind, on, settings[Settings.NOTIFY_SCOPE])) continue
+            val l = lines(n)
+            val b = NotificationCompat.Builder(ctx, TXN)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(l.title)
+                .setContentText(l.text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(l.text))
+                .setContentIntent(open(ctx, l.route))
+                .setGroup(GROUP)
+                .setAutoCancel(true)
+            for ((label, what) in l.actions) {
+                b.addAction(0, label, if (what == "open") open(ctx, l.route) else action(ctx, what, n.smsId))
+            }
+            runCatching { nm.notify(TAG, n.smsId.toInt(), b.build()) }
+        }
+        summary(ctx)
+    }
+
+    /** Re-shows one message after an action changed it. */
+    suspend fun refresh(ctx: Context, inbox: SmsInbox, settings: Map<String, String?>, smsId: Long) {
+        cancel(ctx, smsId)
+        transactions(ctx, inbox, settings, listOf(smsId))
+    }
+
+    fun cancel(ctx: Context, smsId: Long) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(TAG, smsId.toInt()) }
+        summary(ctx)
+    }
+
+    private fun summary(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val active = runCatching { nm.activeNotifications.filter { it.tag == TAG } }.getOrDefault(emptyList())
+        if (active.size < 2) { runCatching { nm.cancel(SUMMARY_ID) }; return }
+        val style = NotificationCompat.InboxStyle()
+        for (a in active.take(6)) a.notification.extras.getCharSequence("android.title")?.let { style.addLine(it) }
+        val note = NotificationCompat.Builder(ctx, TXN)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("${active.size} new transactions")
+            .setStyle(style.setSummaryText("From your bank SMS"))
+            .setGroup(GROUP).setGroupSummary(true)
+            .setContentIntent(open(ctx, Routes.SPENDS))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(SUMMARY_ID, note) }
     }
 }

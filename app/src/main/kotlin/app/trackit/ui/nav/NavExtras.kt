@@ -1,5 +1,9 @@
 package app.trackit.ui.nav
 
+import app.trackit.ui.component.PeriodCode
+import app.trackit.ui.screen.BreakdownRoute
+import app.trackit.ui.screen.BreakdownVm
+
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
@@ -66,6 +70,10 @@ fun NavGraphBuilder.laterRoutes(c: AppContainer, nav: NavHostController, go: (St
         RecurringEditRoute(viewModel { RecurringEditVm(c.repo, c.bus, a.getLong("id"), a.getLong("fromTxn")) }, back, go)
     }
     composable(Routes.REVIEW) { ReviewRoute(viewModel { ReviewVm(c.repo, c.sms, c.bus) }, back, go) }
+    composable(Routes.BREAKDOWN, arguments = listOf(navArgument("p") { type = NavType.StringType; defaultValue = "m" })) { e ->
+        val p = PeriodCode.parse(e.arguments?.getString("p"))
+        BreakdownRoute(viewModel { BreakdownVm(c.repo, p) }, back)
+    }
     composable(Routes.SMS_SENDERS) { SendersRoute(viewModel { SendersVm(c.repo, c.sms) }, onboarding = false, back = back, next = back) }
     for (r in listOf(Routes.BACKUP, Routes.RESTORE, Routes.ASSET_TYPES, Routes.GROWTH)) {
         composable(r) { ScreenFrame(top = { TopBar("", back) }) { EmptyNote("Not ready yet.") } }

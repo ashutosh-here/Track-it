@@ -26,6 +26,10 @@ object Routes {
     const val LEARNED = "learned"
     const val ACCOUNTS = "accounts"
     const val SMS_SENDERS = "sms/senders"
+    const val BREAKDOWN = "spends/breakdown?p={p}"
+    const val EXPORT_PDF = "export/pdf"
+    const val LINKS = "links"
+    const val NOTIFY = "settings/notify"
 
     fun add(type: String = "EXPENSE") = "add?type=$type&id=0&repeat=false"
     fun edit(id: Long) = "add?type=&id=$id&repeat=false"
@@ -33,4 +37,5 @@ object Routes {
     fun recurringEdit(id: Long = 0, fromTxn: Long = 0, fromSms: Long = 0) = "recurring/edit?id=$id&fromTxn=$fromTxn&fromSms=$fromSms"
     fun assetEdit(id: Long = 0, type: Long = 0) = "asset/edit?id=$id&type=$type"
     fun report(month: String) = "report?month=$month"
+    fun breakdown(p: app.trackit.core.period.Period) = "spends/breakdown?p=${app.trackit.ui.component.PeriodCode.of(p)}"
 }

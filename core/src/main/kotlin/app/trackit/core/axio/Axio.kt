@@ -1,5 +1,11 @@
 package app.trackit.core.axio
 
+import app.trackit.core.link.Confidence
+import app.trackit.core.link.LinkFlag
+import app.trackit.core.link.LinkKind
+import app.trackit.core.link.LinkTxn
+import app.trackit.core.link.Linker
+
 import app.trackit.core.csv.Csv
 import app.trackit.core.model.AccountKind
 import app.trackit.core.model.CategoryKind
@@ -128,7 +134,12 @@ data class ImportedTxn(
     val note: String,
     val countsInCap: Boolean,
     val importKey: String,
+    /** For a transfer or card payment, the account the money went to (IM-9). */
+    val toAccount: AccountRef? = null,
 )
+
+/** Two imported rows the app is not sure belong together (SM-12), by import key. */
+data class ImportQuestion(val debitKey: String, val creditKey: String)
 
 data class ImportPreview(
     val total: Int,
@@ -141,9 +152,13 @@ data class ImportPreview(
     val tags: List<String>,
     val newCategories: List<String>,
     val skipped: Int,
+    /** Card bill payments found and taken out of spending (IM-9). */
+    val cardBills: Int = 0,
+    /** Debit and credit pairs between own accounts joined into one transfer (IM-9). */
+    val joinedTransfers: Int = 0,
 )
 
-data class ImportPlan(val txns: List<ImportedTxn>, val preview: ImportPreview, val accounts: List<AccountRef>)
+data class ImportPlan(val txns: List<ImportedTxn>, val preview: ImportPreview, val accounts: List<AccountRef>, val questions: List<ImportQuestion> = emptyList())
 
 object AxioMapper {
     private val transferCats = setOf("transfer", "account transfer", "bill payment", "self transfer", "credit card payment")
@@ -165,7 +180,9 @@ object AxioMapper {
     fun plan(file: AxioFile, existingCategories: Collection<String>, learned: (payee: String) -> String? = { null }): ImportPlan {
         val existing = existingCategories.associateBy { matchKey(it) }
         val newCats = linkedMapOf<String, String>()
-        val txns = file.rows.map { r -> mapRow(r, existing, newCats, learned) }
+        val mapped = file.rows.map { r -> mapRow(r, existing, newCats, learned) }
+        val linked = linkRows(file.rows, mapped)
+        val txns = linked.txns
         val accounts = file.rows.mapNotNull { AccountParser.parse(it.account) }.distinctBy { it.label.lowercase() + it.last4 }
         val preview = ImportPreview(
             total = txns.size,
@@ -178,8 +195,10 @@ object AxioMapper {
             tags = txns.flatMap { it.tags }.distinctBy { it.lowercase() },
             newCategories = newCats.values.toList(),
             skipped = file.skipped,
+            cardBills = linked.cardBills,
+            joinedTransfers = linked.joined,
         )
-        return ImportPlan(txns, preview, accounts)
+        return ImportPlan(txns, preview, accounts, linked.questions)
     }
 
     private fun mapRow(r: AxioRow, existing: Map<String, String>, newCats: MutableMap<String, String>, learned: (String) -> String?): ImportedTxn {
@@ -219,6 +238,52 @@ object AxioMapper {
             countsInCap = counts,
             importKey = importKey(r),
         )
+    }
+
+    private class Linked(val txns: List<ImportedTxn>, val cardBills: Int, val joined: Int, val questions: List<ImportQuestion>)
+
+    private fun key(a: AccountRef?): String? = a?.let { it.label.lowercase() + "|" + (it.last4 ?: "") }
+
+    /** Runs the card bill and own-transfer checks over imported history (IM-9). */
+    private fun linkRows(rows: List<AxioRow>, txns: List<ImportedTxn>): Linked {
+        val cands = txns.mapIndexedNotNull { i, t ->
+            val r = rows[i]
+            if (t.type == TxnType.REFUND || t.type == TxnType.INCOME) return@mapIndexedNotNull null
+            val text = listOf(r.place, r.category, r.note).joinToString(" ")
+            val isCard = t.account?.kind == AccountKind.CREDIT_CARD
+            val flags = buildSet {
+                if (r.isDebit && !isCard && Linker.looksLikeCardBill(text)) add(LinkFlag.CARD_BILL_DEBIT)
+                if (!r.isDebit && isCard) add(LinkFlag.PAYMENT_RECEIVED)
+                if (Regex("""(?i)self|own a/?c|own account""").containsMatchIn(text)) add(LinkFlag.OWN_TRANSFER)
+            }
+            LinkTxn(
+                id = i.toLong(), credit = !r.isDebit, amount = t.amount,
+                atMillis = t.at.atZone(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
+                account = key(t.account), accountIsCard = isCard, accountLast4 = t.account?.last4,
+                payee = r.place, flags = flags,
+            )
+        }
+        val links = Linker.link(cands)
+        val out = txns.toMutableList<ImportedTxn?>()
+        var bills = 0; var joined = 0
+        val questions = ArrayList<ImportQuestion>()
+        for (l in links) {
+            if (l.confidence == Confidence.ASK) {
+                questions += ImportQuestion(txns[l.debitId!!.toInt()].importKey, txns[l.creditId!!.toInt()].importKey)
+                continue
+            }
+            val type = if (l.kind == LinkKind.CARD_BILL) TxnType.CARD_PAYMENT else TxnType.TRANSFER
+            val credit = l.creditId?.let { txns[it.toInt()] }
+            if (l.debitId != null) {
+                val d = txns[l.debitId.toInt()]
+                out[l.debitId.toInt()] = d.copy(type = type, category = null, countsInCap = false, toAccount = credit?.account ?: d.toAccount)
+                if (l.creditId != null) out[l.creditId.toInt()] = null
+            } else if (credit != null) {
+                out[l.creditId!!.toInt()] = credit.copy(type = type, category = null, countsInCap = false, account = null, toAccount = credit.account)
+            }
+            if (l.kind == LinkKind.CARD_BILL) bills++ else if (l.debitId != null && l.creditId != null) joined++
+        }
+        return Linked(out.filterNotNull(), bills, joined, questions)
     }
 
     fun importKey(r: AxioRow): String {

@@ -71,3 +71,9 @@ AD-PNBSMS	Avl Bal in A/c XX1234 as on 05-12-26 is INR 50,000.00	IGNORE:NO_TXN
 VM-YESBNK	Your cheque book request for A/c XX1234 has been processed.	IGNORE:NO_TXN
 +919812345678	Bro I sent you Rs 500 for dinner	IGNORE:NOT_BANK
 AD-SWIGGY	Your order of Rs 349 is out for delivery!	IGNORE:NOT_BANK
+VM-SBIINB	Rs 24,310.00 debited from A/c XX3301 on 09-12-26 towards HDFC Bank Credit Card XX7788. Avl Bal Rs 41,200.00	dir=DEBIT;amt=24310.00;last4=3301;inst=BANK;cardbill=true;other=7788;payee=Credit card bill
+AD-HDFCBK	Payment of Rs 24,310.00 has been received on your HDFC Bank Credit Card XX7788 on 09-12-26. Thank you.	dir=CREDIT;amt=24310.00;last4=7788;inst=CREDIT_CARD;card=true;cardbill=false
+JD-ICICIB	ICICI Bank Acct XX1102 debited for Rs 8,900.00 on 08-Dec-26; CC payment to ICICI Credit Card XX4455 successful. Avl Bal Rs 12,000.00	dir=DEBIT;amt=8900.00;last4=1102;cardbill=true;other=4455
+VM-KOTAKB	Rs.12,000.00 credited to A/c XX6620 on 05-12-26 by NEFT from own HDFC A/c XX4410. Avl Bal Rs.80,000.00	dir=CREDIT;amt=12000.00;last4=6620;own=true;other=4410;cardbill=false
+AD-HDFCBK	Rs.12,000.00 debited from A/c XX4410 on 05-12-26 to A/c XX6620 (self transfer) IMPS Ref 434599990001	dir=DEBIT;amt=12000.00;last4=4410;own=true;other=6620;cardbill=false
+VM-HDFCBK	Spent Rs.2,150 On HDFC Bank Card 7788 At CROMA On 2026-12-06:18:02:11.Not You? Call 18002323232	dir=DEBIT;amt=2150.00;last4=7788;inst=CREDIT_CARD;cardbill=false;own=false

@@ -459,7 +459,7 @@ fun AddAccountDialog(onDismiss: () -> Unit, onAdd: (String, AccountKind, String?
     }
 }
 
-fun TxnType.label() = when (this) { TxnType.EXPENSE -> "Expense"; TxnType.INCOME -> "Income"; TxnType.TRANSFER -> "Transfer"; TxnType.REFUND -> "Refund" }
+fun TxnType.label() = when (this) { TxnType.EXPENSE -> "Expense"; TxnType.INCOME -> "Income"; TxnType.TRANSFER -> "Transfer"; TxnType.REFUND -> "Refund"; TxnType.CARD_PAYMENT -> "Card payment" }
 fun AccountKind.label() = when (this) {
     AccountKind.BANK -> "Bank account"; AccountKind.CREDIT_CARD -> "Credit card"; AccountKind.DEBIT_CARD -> "Debit card"
     AccountKind.WALLET -> "Wallet"; AccountKind.CASH -> "Cash"; AccountKind.UPI -> "UPI"

@@ -89,7 +89,7 @@ fun TxnRow(d: TxnRowData, onClick: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         val (sign, color) = when (d.type) {
             TxnType.INCOME, TxnType.REFUND -> "+" to Ink.wealth
-            TxnType.TRANSFER -> "" to Ink.textSecondary
+            TxnType.TRANSFER, TxnType.CARD_PAYMENT -> "" to Ink.textSecondary
             TxnType.EXPENSE -> "" to Ink.text
         }
         Text(sign + Rupees.format(d.amount), style = T.amount, color = color)

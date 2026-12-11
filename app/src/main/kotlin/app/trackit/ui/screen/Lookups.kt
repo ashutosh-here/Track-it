@@ -29,6 +29,7 @@ data class Lookups(
         val parts = buildList {
             when (e.type) {
                 TxnType.TRANSFER -> add("Transfer")
+                TxnType.CARD_PAYMENT -> add("Card payment")
                 TxnType.REFUND -> add(cat?.name?.let { "Refund · $it" } ?: "Refund")
                 else -> add(cat?.name ?: "No category")
             }

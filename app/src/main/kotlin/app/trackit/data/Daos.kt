@@ -197,6 +197,17 @@ interface SmsDao {
     @Query("SELECT COUNT(*) FROM sms_record WHERE status = 'PENDING'") fun observePendingCount(): Flow<Int>
     @Query("SELECT * FROM sms_record WHERE status = 'PENDING' AND amountPaise = :amount AND receivedAt BETWEEN :from AND :to")
     fun pendingWithAmount(amount: Long, from: Long, to: Long): List<SmsRecordEntity>
+    @Query("SELECT * FROM sms_record WHERE txnId = :txnId") fun forTxn(txnId: Long): List<SmsRecordEntity>
+    @Query("SELECT * FROM sms_record WHERE status = 'PENDING' AND linkType IS NOT NULL AND linkSure = 0 ORDER BY receivedAt DESC")
+    fun observeQuestions(): Flow<List<SmsRecordEntity>>
+}
+
+@Dao
+interface LinkDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(r: LinkRuleEntity)
+    @Query("SELECT * FROM link_rule WHERE kind = :kind AND fromKey = :from AND toKey = :to") fun get(kind: String, from: String, to: String): LinkRuleEntity?
+    @Query("SELECT * FROM link_rule ORDER BY updatedAt DESC") fun observeAll(): Flow<List<LinkRuleEntity>>
+    @Query("DELETE FROM link_rule WHERE kind = :kind AND fromKey = :from AND toKey = :to") fun delete(kind: String, from: String, to: String)
 }
 
 @Dao
