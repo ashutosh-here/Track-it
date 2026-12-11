@@ -26,6 +26,13 @@ Needs JDK 17+ and the Android SDK.
 ./gradlew :app:assembleDebug    # APK in app/build/outputs/apk/debug/
 ```
 
+## Backups to Google Drive
+
+Backups are encrypted on the phone with your passphrase before they leave it. Saving them
+to Google Drive needs a one-time Google Cloud setup by whoever builds the app; see
+[docs/DRIVE_SETUP.md](docs/DRIVE_SETUP.md). Without it, backups can go to any folder you
+pick on the phone.
+
 ## License
 
-MIT
+MIT. The bundled fonts Fraunces and Instrument Sans are under the SIL Open Font License 1.1.

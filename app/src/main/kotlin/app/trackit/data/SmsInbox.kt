@@ -56,7 +56,7 @@ data class TxnNote(
 )
 
 /** The SMS pipeline on the phone (SM-1 … SM-10, RC-3). Nothing here leaves the device. */
-class SmsInbox(private val db: TrackitDb, private val repo: Repo) {
+class SmsInbox(private val db: TrackitDb, val repo: Repo) {
     private val clock get() = repo.clock
     private suspend fun <T> tx(block: suspend () -> T): T = withContext(Dispatchers.IO) { db.withTransaction { block() } }
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }

@@ -234,13 +234,15 @@ data class ReviewState(
     val categories: List<CategoryEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     val loaded: Boolean = false,
+    /** Repeating items set to wait for a look (RC-2). */
+    val due: List<app.trackit.data.DueItem> = emptyList(),
 )
 
 class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val bus: Bus) : ViewModel() {
     /** Changes made on the screen before confirming, by SMS id. */
     private val edits = MutableStateFlow<Map<Long, Pair<Long?, Set<Long>>>>(emptyMap())
 
-    val state: StateFlow<ReviewState> = combine(inbox.observePending(), repo.observeCategories(), repo.observeTags(), repo.observeAccounts(), combine(repo.observeRecurring(), edits) { r, e -> r to e }) { pending, cats, tags, accs, (rec, ed) ->
+    val state: StateFlow<ReviewState> = combine(inbox.observePending(), repo.observeCategories(), repo.observeTags(), repo.observeAccounts(), combine(repo.observeRecurring(), edits, repo.observeDueToReview()) { r, e, d -> Triple(r, e, d) }) { pending, cats, tags, accs, (rec, ed, due) ->
         ReviewState(
             items = pending.filter { r -> r.id !in pending.mapNotNull { q -> q.pairSmsId.takeIf { q.linkType != null && !q.linkSure } }.toSet() }.map { r ->
                 val acc = accs.firstOrNull { a -> r.last4 != null && a.last4 == r.last4 && a.bank.equals(r.bank, true) } ?: accs.firstOrNull { a -> r.last4 == null && a.bank.equals(r.bank, true) }
@@ -258,7 +260,7 @@ class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val 
                     question = r.linkType != null && !r.linkSure,
                 )
             },
-            categories = cats.filter { !it.archived }, tags = tags, loaded = true,
+            categories = cats.filter { !it.archived }, tags = tags, loaded = true, due = due,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewState())
 
@@ -289,6 +291,14 @@ class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val 
         }
     }
 
+    fun postDue(d: app.trackit.data.DueItem) {
+        viewModelScope.launch { if (repo.postDue(d.recurringId, d.due)) bus.say("${d.name} posted") }
+    }
+
+    fun skipDue(d: app.trackit.data.DueItem) {
+        viewModelScope.launch { repo.skipDue(d.recurringId, d.due); bus.say("Skipped ${d.name} for this time") }
+    }
+
     fun dismiss(i: ReviewItem) {
         viewModelScope.launch {
             inbox.dismiss(i.rec.id)
@@ -309,9 +319,10 @@ fun ReviewRoute(vm: ReviewVm, back: () -> Unit, go: (String) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     var pick by remember { mutableStateOf<ReviewItem?>(null) }
     ScreenFrame(top = { TopBar("", back) { if (s.items.size > 1) TextAction("Confirm all", vm::confirmAll, Ink.wealth) } }) {
-        val n = s.items.size
+        val n = s.items.size + s.due.size
         Text(if (n == 1) "1 new transaction" else "$n new transactions", style = T.display, color = Ink.text)
-        Text(if (n == 0) "Nothing to check. New bank SMS show up here." else "From your bank SMS. Confirm or fix each.", style = T.body, color = Ink.textSecondary)
+        Text(if (n == 0) "Nothing to check. New bank SMS show up here." else if (s.items.isEmpty()) "Repeating items waiting for a look." else "From your bank SMS. Confirm or fix each.", style = T.body, color = Ink.textSecondary)
+        for (d in s.due) DueCard(d, { vm.postDue(d) }, { vm.skipDue(d) })
         for (i in s.items) ReviewCard(i, s.categories, s, { pick = i }, { vm.confirm(i) }, { vm.confirm(i, asTransfer = true) }, { vm.trackMonthly(i, go) }, { vm.dismiss(i) }, { yes -> vm.answer(i, yes) })
         Spacer(Modifier.height(16.dp))
     }
@@ -319,6 +330,24 @@ fun ReviewRoute(vm: ReviewVm, back: () -> Unit, go: (String) -> Unit) {
         val kind = if (i.type == TxnType.INCOME || i.type == TxnType.REFUND) CategoryKind.INCOME else CategoryKind.SPEND
         val options = s.categories.filter { it.kind == kind || i.type == TxnType.REFUND }
         PickerDialog("Category", listOf<CategoryEntity?>(null) + options, { it?.name ?: "No category" }, { c -> vm.setCategory(i.rec.id, c?.id); pick = null }, { pick = null })
+    }
+}
+
+@Composable
+private fun DueCard(d: app.trackit.data.DueItem, post: () -> Unit, skip: () -> Unit) {
+    val today = java.time.LocalDate.now()
+    InkCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(d.name, style = T.bodyM, color = Ink.text)
+                Text("Repeating · due ${Fmt.date(d.due, today)}", style = T.small, color = Ink.textMuted)
+            }
+            Text(app.trackit.core.format.Rupees.format(d.amount), style = T.amountS, color = if (d.kind == app.trackit.data.RecurringKind.INCOME) Ink.wealth else Ink.text)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Skip this time", skip, Modifier.weight(1f))
+            PrimaryButton("Post it", post, Modifier.weight(1f))
+        }
     }
 }
 

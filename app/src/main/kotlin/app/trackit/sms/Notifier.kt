@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import app.trackit.MainActivity
 import app.trackit.R
 import app.trackit.core.format.Rupees
+import app.trackit.core.model.Money
 import app.trackit.data.NoteKind
 import app.trackit.data.Settings
 import app.trackit.data.SmsInbox
@@ -95,9 +96,17 @@ object Notifier {
     )
 
     /** The words of one notification (SM-14). Kept apart from Android so tests can check them. */
-    data class Lines(val title: String, val text: String, val actions: List<Pair<String, String>>, val route: String)
+    data class Lines(val title: String, val text: String, val actions: List<Pair<String, String>>, val route: String, val capLine: String? = null)
 
-    fun lines(n: TxnNote): Lines {
+    /** The month against the cap, for a spend (SM-14). A spend still waiting in Review is counted as if confirmed. */
+    fun capLine(free: app.trackit.core.plan.FreeToSpend?, n: TxnNote): String? {
+        if (free == null || n.kind != NoteKind.SPEND) return null
+        val left = if (n.confirmed) free.free else free.free - n.amount
+        return if (left.paise >= 0) "${Rupees.format(left)} left to spend this month of ${Rupees.format(free.cap)}"
+        else "${Rupees.format(Money(-left.paise))} over this month's ${Rupees.format(free.cap)} cap"
+    }
+
+    fun lines(n: TxnNote, free: app.trackit.core.plan.FreeToSpend? = null): Lines {
         val amt = Rupees.format(n.amount)
         val payee = n.payee.ifBlank { null }
         val title = when (n.kind) {
@@ -122,7 +131,7 @@ object Notifier {
             NoteKind.QUESTION -> listOf("No" to NotificationActionReceiver.NO, "Yes, mine" to NotificationActionReceiver.YES)
             else -> listOf("Change category" to "open", "Looks right" to NotificationActionReceiver.OK)
         }
-        return Lines(title, text, actions, route)
+        return Lines(title, text, actions, route, capLine(free, n))
     }
 
     /** Whether this kind is shown with the user's settings (SM-15). */
@@ -134,15 +143,17 @@ object Notifier {
         val on = settings[Settings.NOTIFY_TXN] != "0"
         val nm = NotificationManagerCompat.from(ctx)
         val notes = smsIds.mapNotNull { inbox.describe(it) }
+        val free = if (notes.any { it.kind == NoteKind.SPEND }) runCatching { inbox.repo.freeToSpendNow() }.getOrNull() else null
         for (n in notes) {
             for (old in n.replaces) runCatching { nm.cancel(TAG, old.toInt()) }
             if (!wanted(n.kind, on, settings[Settings.NOTIFY_SCOPE])) continue
-            val l = lines(n)
+            val l = lines(n, free)
+            val big = listOfNotNull(l.text, l.capLine).joinToString("\n")
             val b = NotificationCompat.Builder(ctx, TXN)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(l.title)
                 .setContentText(l.text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(l.text))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(big))
                 .setContentIntent(open(ctx, l.route))
                 .setGroup(GROUP)
                 .setAutoCancel(true)

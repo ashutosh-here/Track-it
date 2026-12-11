@@ -155,4 +155,13 @@ class SmsLinkingTest {
         assertTrue(!app.trackit.sms.Notifier.wanted(NoteKind.CARD_PAYMENT, true, "SPENDS"))
         assertTrue(!app.trackit.sms.Notifier.wanted(NoteKind.SPEND, false, null))
     }
+
+    @Test fun spendNotificationShowsTheMonthAgainstTheCap() = runBlocking {
+        c.repo.savePlan(app.trackit.core.plan.MonthPlan(java.time.YearMonth.of(2026, 12), app.trackit.core.model.Money(100_000_00), app.trackit.core.model.Money(35_000_00), 30, 50, 20))
+        val spend = ingest(cardSpend, "2026-12-06T18:02")!!
+        val l = app.trackit.sms.Notifier.lines(c.sms.describe(spend)!!, c.repo.freeToSpendNow())
+        assertEquals("₹32,850 left to spend this month of ₹35,000", l.capLine)
+        val transfer = ingest(hdfcSelf, "2026-12-05T10:00")!!
+        assertNull(app.trackit.sms.Notifier.lines(c.sms.describe(transfer)!!, c.repo.freeToSpendNow()).capLine)
+    }
 }

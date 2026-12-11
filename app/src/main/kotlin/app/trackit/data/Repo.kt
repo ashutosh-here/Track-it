@@ -21,6 +21,7 @@ import app.trackit.core.recurring.Rise
 import app.trackit.core.recurring.Schedule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -78,6 +79,7 @@ object Settings {
     const val SMS_SCAN_FROM = "sms_scan_from"
     const val EMERGENCY_MONTHS = "emergency_months"
     const val ESSENTIAL_MONTHLY = "essential_monthly"
+    const val RECURRING_SKIPPED = "recurring_skipped"
     const val LOCK_ENABLED = "lock_enabled"
     const val LOCK_AFTER_MIN = "lock_after_min"
     const val VALUE_REMINDER = "value_reminder"
@@ -353,6 +355,17 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         db.plans().upsert(PlanMonthEntity(p.month.toString(), p.income.paise, p.cap.paise, p.investPct, p.spendPct, p.keepPct))
     }
 
+    /** This month's free-to-spend, the same figure Home shows (PL-2), or null with no plan. Used by notifications (SM-14). */
+    suspend fun freeToSpendNow(): app.trackit.core.plan.FreeToSpend? = io {
+        val today = clock.today()
+        val month = YearMonth.from(today)
+        val plan = app.trackit.core.plan.PlanMath.planFor(month, db.plans().all().map(::planOf)) ?: return@io null
+        val fixed = fixedBills(db.recurring().all().map { it.rule }, month)
+        val txns = db.txns().allWithTags().map { it.txn }.filter { YearMonth.from(clock.dateTime(it.atMillis)) == month }
+        val flex = app.trackit.core.plan.PlanMath.flexibleSpent(app.trackit.ui.screen.MonthMath.spendItems(txns, clock), month)
+        app.trackit.core.plan.PlanMath.freeToSpend(plan.cap, fixed, flex, today)
+    }
+
     // ---------- repeating items (RC-*) ----------
     fun observeRecurring(): Flow<List<RecurringWithTags>> = db.recurring().observeAll()
     suspend fun recurring(): List<RecurringWithTags> = io { db.recurring().all() }
@@ -380,33 +393,66 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         for (rw in db.recurring().all()) {
             val r = rw.rule
             if (r.paused || !r.autoPost) continue
-            val sched = scheduleOf(r)
             val done = db.txns().postedDues(r.id).toHashSet()
-            val from = LocalDate.parse(r.startDate)
-            for (due in Recurrence.dueDates(sched, from, today)) {
+            for (due in Recurrence.dueDates(scheduleOf(r), LocalDate.parse(r.startDate), today)) {
                 if (due.toString() in done) continue
-                val amount = Recurrence.amountOn(Money(r.amountPaise), sched.start, riseOf(r), due)
-                val type = when (r.kind) {
-                    RecurringKind.INCOME -> TxnType.INCOME
-                    RecurringKind.INVESTMENT -> TxnType.TRANSFER
-                    else -> TxnType.EXPENSE
-                }
-                val e = TxnEntity(
-                    type = type, amountPaise = amount.paise, atMillis = clock.millis(due.atTime(9, 0)), payee = r.name,
-                    accountId = r.accountId, categoryId = if (type == TxnType.TRANSFER) null else r.categoryId,
-                    note = r.note, countsInCap = type == TxnType.EXPENSE,
-                    source = TxnSource.RECURRING, recurringId = r.id, recurringDue = due.toString(),
-                    createdAt = clock.nowMillis(), updatedAt = clock.nowMillis(),
-                )
-                val id = db.txns().insertIgnore(e)
-                if (id > 0) {
-                    db.txns().insertTags(rw.tags.map { TxnTagEntity(id, it.id) })
-                    if (r.kind == RecurringKind.INVESTMENT && r.holdingId != null) addContribution(r.holdingId, due, amount)
-                    posted++
-                }
+                if (postOne(rw, due)) posted++
             }
         }
         posted
+    }
+
+    private fun postOne(rw: RecurringWithTags, due: LocalDate): Boolean {
+        val r = rw.rule
+        val sched = scheduleOf(r)
+        val amount = Recurrence.amountOn(Money(r.amountPaise), sched.start, riseOf(r), due)
+        val type = when (r.kind) {
+            RecurringKind.INCOME -> TxnType.INCOME
+            RecurringKind.INVESTMENT -> TxnType.TRANSFER
+            else -> TxnType.EXPENSE
+        }
+        val e = TxnEntity(
+            type = type, amountPaise = amount.paise, atMillis = clock.millis(due.atTime(9, 0)), payee = r.name,
+            accountId = r.accountId, categoryId = if (type == TxnType.TRANSFER) null else r.categoryId,
+            note = r.note, countsInCap = type == TxnType.EXPENSE,
+            source = TxnSource.RECURRING, recurringId = r.id, recurringDue = due.toString(),
+            createdAt = clock.nowMillis(), updatedAt = clock.nowMillis(),
+        )
+        val id = db.txns().insertIgnore(e)
+        if (id <= 0) return false
+        db.txns().insertTags(rw.tags.map { TxnTagEntity(id, it.id) })
+        if (r.kind == RecurringKind.INVESTMENT && r.holdingId != null) addContribution(r.holdingId, due, amount)
+        return true
+    }
+
+    /** Due dates of items set to wait for a look, from the last [days] days, not yet posted or skipped (RC-2). */
+    fun observeDueToReview(days: Long = 45): Flow<List<DueItem>> {
+        val today = clock.today()
+        val from = today.minusDays(days)
+        return combine(db.recurring().observeAll(), db.txns().observeRange(clock.millis(from.atStartOfDay()), clock.millis(today.plusDays(1).atStartOfDay())), observeSettings()) { rec, _, s ->
+            val skipped = s[Settings.RECURRING_SKIPPED]?.split(',')?.toSet() ?: emptySet()
+            withContext(Dispatchers.IO) {
+                rec.filter { !it.rule.paused && !it.rule.autoPost }.flatMap { rw ->
+                    val r = rw.rule
+                    val done = db.txns().postedDues(r.id).toHashSet()
+                    val sched = scheduleOf(r)
+                    Recurrence.dueDates(sched, maxOf(LocalDate.parse(r.startDate), from), today)
+                        .filter { it.toString() !in done && "${r.id}:$it" !in skipped }
+                        .map { due -> DueItem(r.id, r.name, r.kind, due, Recurrence.amountOn(Money(r.amountPaise), sched.start, riseOf(r), due)) }
+                }.sortedBy { it.due }
+            }
+        }
+    }
+
+    suspend fun postDue(recurringId: Long, due: LocalDate): Boolean = tx {
+        val rw = db.recurring().get(recurringId) ?: return@tx false
+        if (due.toString() in db.txns().postedDues(recurringId)) return@tx false
+        postOne(rw, due)
+    }
+
+    suspend fun skipDue(recurringId: Long, due: LocalDate) = io {
+        val old = db.settings().get(Settings.RECURRING_SKIPPED)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
+        db.settings().put(SettingEntity(Settings.RECURRING_SKIPPED, (old + "$recurringId:$due").takeLast(200).joinToString(",")))
     }
 
     private fun addContribution(holdingId: Long, date: LocalDate, amount: Money) {
@@ -519,3 +565,6 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         }
     }
 }
+
+/** One date of a repeating item that waits in Review before it is posted (RC-2). */
+data class DueItem(val recurringId: Long, val name: String, val kind: RecurringKind, val due: LocalDate, val amount: Money)

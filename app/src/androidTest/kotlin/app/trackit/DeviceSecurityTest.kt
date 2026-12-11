@@ -63,8 +63,9 @@ class DeviceSecurityTest {
     @Test fun aPlainDatabaseFromAnOlderBuildIsEncryptedInPlace() = runBlocking {
         val name = "device-plain-test.db"
         fresh(name)
-        val plain = Room.databaseBuilder(ctx, TrackitDb::class.java, name).allowMainThreadQueries().build()
-        plain.openHelper.writableDatabase.execSQL("PRAGMA journal_mode = DELETE")
+        // Plain SQLite with a rollback journal, as a build before encryption would leave it.
+        val plain = Room.databaseBuilder(ctx, TrackitDb::class.java, name).allowMainThreadQueries()
+            .setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE).build()
         app.trackit.data.Repo(plain, app.trackit.data.Clock()).seedIfEmpty()
         val count = plain.wealth().types().size
         plain.close()
