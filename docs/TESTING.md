@@ -104,11 +104,17 @@ Robolectric's Android jars come through Gradle and run offline, so tests make no
 - Passphrase change: new files open with the new passphrase; an old file still opens with the old one.
 - Recovery key format: 24 characters, unambiguous alphabet, grouping and parsing ignore spaces and case.
 - Retention (BK-5): from a list of 40 daily file names, keep the newest 7 and the last of each month.
+- Next run time: today if the chosen time is still ahead, else tomorrow.
+
+### Value reminder (WL-4)
+- Due on the chosen day once a month, not again the same month, not when values were updated this month, not with no holdings.
 
 ## 2. App JVM tests (`app`)
 
 - **DAOs** (Robolectric, in-memory Room): insert and query transactions with tags; month totals; unique `(recurring_id, recurring_due)`; unique `import_key`; deleting a category moves transactions (CT-3); case-insensitive unique names (CT-7).
 - **ViewModels**: Add screen validation (TX-3), save creates the transaction with tags, edit updates every field (TX-4), filters and periods on Spends (TX-6, TX-9).
+- **Wealth** (`WealthRepoTest`): a new holding starts with one value; a later edit adds a value with the extra money as put in; a SIP posts into its holding and counts as invested in the report; deleting a holding keeps its SIP.
+- **Backup and restore** (`BackupRestoreTest`, real database, plain key sealer in place of the Keystore): every table round-trips through the snapshot; restore brings data back and keeps this phone's backup settings; the recovery key works typed in lower case with spaces; a wrong secret changes nothing; after a passphrase change, new files open with the new one and old files with the old one; the CSV export has a header and each holding (EX-1).
 - **SMS ingest** (Robolectric, in-memory Room): an SMS for a manual transaction links instead of duplicating; a card bill pair becomes one card payment; an unsure transfer creates one question; the salary rule fills the category.
 - **Notifications** (Robolectric `ShadowNotificationManager`): one notification per detected transaction with amount, payee, category and tags; transfer and card bill wording; *Looks right* confirms and cancels; *Change category* opens the right screen; three within 5 minutes are grouped; the switch off and the spends-only choice are obeyed; nothing is posted without the permission on Android 13.
 - **Screenshot tests** (Roborazzi): every implemented screen rendered at 390 × 844 dp with sample state, compared with the stored reference image in `app/src/test/screenshots`. A change in pixels fails the build; references are updated on purpose with `./gradlew :app:recordRoborazziDebug`. Reference images are also uploaded as a CI artifact so the look can be compared with `design/png` by eye.
@@ -193,5 +199,5 @@ Run after each stage that touches the area. Install the APK from the latest gree
 | IM-* import | ✓ | | ✓ | ✓ |
 | AC-* smart categorisation | ✓ | ✓ | | ✓ |
 | WL-* wealth, RP-* report | ✓ | ✓ | | ✓ |
-| SC-*, BK-*, EX-1 | ✓ | | ✓ | ✓ |
+| SC-*, BK-*, EX-1 | ✓ | ✓ | ✓ | ✓ |
 | NF-* | | ✓ (screenshots) | ✓ | ✓ |

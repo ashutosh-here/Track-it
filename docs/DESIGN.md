@@ -294,25 +294,33 @@ with the old passphrase or the recovery key.
 
 ```
 magic "TRKB" | version u8 | header length u32 | header JSON | ciphertext
-header: { created, appVersion, schema, kdf: {alg, iter, salt_p, salt_r},
-          wrapped: {pass: {iv, ct}, recovery: {iv, ct}}, iv }
-ciphertext = AES-256-GCM(DK, iv, gzip(JSON snapshot of every table), aad = header bytes)
+header: { created, appVersion, schema, keys, iv }   (flat JSON)
+  keys = "v1." + base64 parts: pass iterations, salt_p, iv_p, wrapped DK,
+         recovery iterations, salt_r, iv_r, wrapped DK
+ciphertext = AES-256-GCM(DK, iv, gzip(snapshot), aad = header bytes)
+snapshot   = JSON of every table read straight from SQLite (DbSnapshot), so new
+             columns need no backup code; restore skips columns it does not know
 ```
 
 Using the header as associated data means any change to it is detected on restore.
 
 ### Schedule and transport
 
-`BackupWorker` is a periodic WorkManager job (24 h) with an initial delay that lines it up
-with the chosen time, constraints from settings (unmetered network, charging), and
-exponential back-off. After each run it re-enqueues itself to keep the time from drifting.
-It uploads with Drive REST v3 multipart upload into a `Track-it backups` folder created by
-the app (`drive.file` scope), then prunes old files (BK-5).
+`BackupWorker` is a one-time WorkManager job (`nightly-backup`) delayed to the chosen time,
+with constraints from settings (unmetered network, charging) and exponential back-off from
+30 minutes. Each run schedules the next night, so the time never drifts. It retries up to
+3 times; after 3 failed nights in a row it posts a notification. It uploads with Drive REST
+v3 multipart upload into a `Track-it backups` folder made by the app (`drive.file` scope),
+or writes into a folder picked with the system file picker, then prunes old files (BK-5).
+
+Restore keeps this phone's own `backup_*` settings (time, destination, status), loads the
+snapshot inside one transaction, and stores the backup's DK and key envelope, so the next
+nightly backup carries on with the same passphrase and recovery key.
 
 Google sign-in for Drive needs an OAuth client of type *Android* in a Google Cloud project,
 registered with the app's package name and signing certificate SHA-1. Because of that the
 APK is always signed with the same key (see §9). Setting up that OAuth client is a one-time
-step for the owner, described in `docs/DRIVE_SETUP.md` when stage 5 lands.
+step for the owner, described in `docs/DRIVE_SETUP.md`.
 
 If Drive sign-in is not set up, the same encrypted file can be saved through Android's
 file picker to any folder (including Google Drive via the Files app) as a fallback.

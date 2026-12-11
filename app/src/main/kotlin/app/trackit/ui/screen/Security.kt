@@ -49,7 +49,7 @@ fun SafetyGroups(c: AppContainer, go: (String) -> Unit) {
     CapsLabel("Security", Modifier.padding(top = 6.dp))
     InkCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
         Column {
-            ToggleRow("App lock", "Fingerprint or screen lock to open Track-it", on) { want ->
+            ToggleRow("App lock", "Fingerprint or screen lock to open Track-it", on, onChange = { want: Boolean ->
                 val a = ctx as? FragmentActivity
                 if (!want) scope.launch { c.repo.putSetting(Settings.LOCK_ENABLED, "0") }
                 else if (a == null) problem = "App lock is not available here."
@@ -58,7 +58,7 @@ fun SafetyGroups(c: AppContainer, go: (String) -> Unit) {
                     c.lock.unlocked(System.currentTimeMillis())
                     scope.launch { c.repo.putSetting(Settings.LOCK_ENABLED, "1") }
                 }, { problem = it })
-            }
+            })
             if (on) {
                 Divider()
                 FieldRow(TrackitIcons.Clock, "Lock", lockAfterText(after), { pickAfter = true })
