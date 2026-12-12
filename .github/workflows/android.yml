@@ -116,3 +116,26 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
           if-no-files-found: ignore
+
+  # Only an APK that passed every test above is published, at a link that stays the same:
+  # https://github.com/<owner>/Track-it/releases/download/latest-build/track-it.apk
+  publish:
+    needs: [build, device]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: track-it-debug-apk
+          path: apk
+      - name: Publish the tested APK as the latest build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp apk/*.apk track-it.apk
+          notes="Debug build of ${GITHUB_SHA::7}. It passed the unit tests and the full end-to-end run on an Android 14 emulator (bank SMS, notifications, wealth, import, export, backup, app lock)."
+          gh release delete latest-build --yes --cleanup-tag || true
+          gh release create latest-build track-it.apk --title "Latest tested build" --notes "$notes" --prerelease --target "$GITHUB_SHA"

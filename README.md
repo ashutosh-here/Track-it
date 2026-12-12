@@ -13,9 +13,13 @@ own Google Drive every night. Everything stays on the phone.
 
 ## Install
 
-Every push to `main` builds a debug APK in GitHub Actions. Open the latest green run under
-**Actions → Android**, download the `track-it-debug-apk` artifact, unzip it and open the APK
-on your phone (allow installs from your browser or file manager when Android asks).
+Download the latest tested build on your phone:
+[track-it.apk](https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk),
+then open it (allow installs from your browser or file manager when Android asks).
+
+Every push to `main` builds a debug APK in GitHub Actions. Only a build that passes the unit
+tests and the full end-to-end run on the emulator replaces that file. Each run's APK is also
+under **Actions → Android** as the `track-it-debug-apk` artifact.
 
 ## Build locally
 
