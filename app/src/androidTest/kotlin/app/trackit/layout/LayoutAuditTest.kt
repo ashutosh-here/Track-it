@@ -118,6 +118,8 @@ class LayoutAuditTest {
         return if (a.action?.invoke(out) == true) out.firstOrNull() else null
     }
 
+    /** The node's own size and place, not cut by a scrolling list or the screen edge. */
+    private fun real(n: SemanticsNode): Rect = Rect(n.positionInRoot, androidx.compose.ui.geometry.Size(n.size.width.toFloat(), n.size.height.toFloat()))
     private fun Rect.inside(o: Rect, slack: Float = 2f) = left >= o.left - slack && right <= o.right + slack && top >= o.top - slack && bottom <= o.bottom + slack
 
     private fun textOf(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text } ?: ""
@@ -158,26 +160,26 @@ class LayoutAuditTest {
                 if (l != null) {
                     texts++
                     val t = textOf(n).take(40)
-                    val b = n.boundsInRoot
+                    val b = real(n)
                     val lastEllipsis = l.lineCount > 0 && l.isLineEllipsized(l.lineCount - 1)
                     val isButtonLabel = tag == Tags.BUTTON || inButton
                     if (isButtonLabel) buttons++
                     if (isButtonLabel && l.lineCount > 1) found += "button label on ${l.lineCount} lines: \"$t\""
-                    if (isButtonLabel && l.hasVisualOverflow) found += "button label does not fit: \"$t\""
+                    val widest = (0 until l.lineCount).maxOfOrNull { l.getLineRight(it) - l.getLineLeft(it) } ?: 0f
+                    if (isButtonLabel && !lastEllipsis && widest > b.width + 3) found += "button label does not fit: \"$t\""
                     if (tag == Tags.HERO && l.lineCount > 1) found += "number on ${l.lineCount} lines: \"$t\""
-                    if (inTabs && (l.lineCount > 1 || l.hasVisualOverflow)) found += "tab cut off: \"$t\""
+                    if (inTabs && (l.lineCount > 1 || widest > b.width + 3 || (tappable != null && !b.inside(real(tappable))))) found += "tab cut off: \"$t\""
                     // Compared with the node's real size: the layout a semantics query returns can be
                     // rebuilt with other limits, so its own overflow flags are not reliable.
-                    val widest = (0 until l.lineCount).maxOfOrNull { l.getLineRight(it) - l.getLineLeft(it) } ?: 0f
                     val tallest = if (l.lineCount > 0) l.getLineBottom(l.lineCount - 1) else 0f
                     if (b.width > 0 && widest > b.width + 3 && !lastEllipsis) found += "text wider than its space: \"$t\" (${widest.toInt()} in ${b.width.toInt()} px)"
                     if (b.height > 0 && tallest > b.height + 3 && !lastEllipsis) found += "text cut off at the bottom: \"$t\""
-                    if (tappable != null && b.width > 0 && !b.inside(tappable.boundsInRoot)) found += "text runs outside what you tap: \"$t\""
+                    if (tappable != null && b.width > 0 && !b.inside(real(tappable))) found += "text runs outside what you tap: \"$t\""
                     if (!sideways && b.width > 0 && (b.right > rootW + 2 || b.left < -2)) found += "text runs off the screen: \"$t\""
                 }
                 if (tag == Tags.SQUARE) {
                     squares++
-                    val b = n.boundsInRoot
+                    val b = real(n)
                     if (b.width > 0 && abs(b.width - b.height) > 2f) found += "shape not square: ${b.width.toInt()}x${b.height.toInt()} px"
                 }
                 for (ch in n.children) walk(ch, if (clickable) n else tappable, sideways, inButton || tag == Tags.BUTTON, inTabs || tag == Tags.TABS)

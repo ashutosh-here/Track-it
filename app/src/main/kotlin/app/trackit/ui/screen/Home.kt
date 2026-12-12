@@ -80,6 +80,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -160,7 +161,7 @@ class HomeVm(val repo: Repo) : ViewModel() {
                 repeats = ups.take(3).map(::line),
                 recent = recent.map { look.row(it, clock, showTime = true) },
             )
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
 private data class HomeQuad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
@@ -199,8 +200,8 @@ fun HomeScreen(s: HomeState, h: HideState, go: (String) -> Unit, tab: (Tab) -> U
                 Icon(AppIcons.get("msg"), null, tint = Ink.wealth, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("${s.toCheck} new from SMS to check", style = T.bodyM, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (s.alreadyImported > 0) Text("${s.alreadyImported} were already in your Axio import", style = T.small, color = Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${s.toCheck} to check", style = T.bodyM, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (s.alreadyImported > 0) Text(if (s.alreadyImported == 1) "1 message was already in your Axio import" else "${s.alreadyImported} messages were already in your Axio import", style = T.small, color = Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Chev()
             }

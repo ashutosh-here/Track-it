@@ -166,12 +166,32 @@ fun FitText(text: String, style: TextStyle, color: Color = Ink.text, modifier: M
             st = style.copy(fontSize = style.fontSize * (1f - step * 0.05f), lineHeight = style.lineHeight * (1f - step * 0.05f))
             res = measure(text, st, free)
         }
-        if (max != Constraints.Infinity && res.size.width > max && short != null) res = measure(short, st, free)
+        if (max != Constraints.Infinity && res.size.width > max) {
+            // Shorter forms of the same figure, tried in order: the one given, then without paise, then ₹2.1L.
+            for (alt in short?.let { listOf(it) } ?: moneyShortForms(text)) {
+                res = measure(alt, st, free)
+                if (res.size.width <= max) break
+            }
+        }
         val w = res.size.width.coerceIn(c.minWidth, max)
-        if (w != res.size.width) res = measure(if (res.layoutInput.text.text == text) text else short ?: text, st, Constraints.fixedWidth(w))
+        if (w != res.size.width) res = measure(res.layoutInput.text.text, st, Constraints.fixedWidth(w))
         shown.value = res
         layout(w, res.size.height.coerceIn(c.minHeight, c.maxHeight)) {}
     }
+}
+
+private val moneyPattern = Regex("^([+−-]?)₹([0-9,]+)(\\.[0-9]{1,2})?$")
+
+/** "+₹2,10,394.50" → ["+₹2,10,394", "+₹2.1L"]; nothing for text that is not an amount. */
+internal fun moneyShortForms(text: String): List<String> {
+    val m = moneyPattern.matchEntire(text.trim()) ?: return emptyList()
+    val sign = m.groupValues[1]
+    val rupees = m.groupValues[2].replace(",", "").toLongOrNull() ?: return emptyList()
+    val out = mutableListOf<String>()
+    if (m.groupValues[3].isNotEmpty()) out += sign + "₹" + m.groupValues[2]
+    val compact = app.trackit.core.format.Rupees.compact(app.trackit.core.model.Money(rupees * 100)).removePrefix("−")
+    out += sign + compact
+    return out
 }
 
 /** A label above a group of rows, with an optional link on the right. */
@@ -239,7 +259,7 @@ fun <T> RowsOf(items: List<T>, row: @Composable (T) -> Unit) {
 }
 
 /**
- * Underline tabs (R3-34, R3-36). They share the width when they fit; otherwise the row scrolls
+ * Underline tabs (R3-34, R3-36). They share the width in proportion to their labels when they fit; otherwise the row scrolls
  * sideways and keeps the selected tab in view. A label is never cut mid-word.
  */
 @Composable
@@ -260,7 +280,7 @@ fun UnderlineTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit,
                 options.forEachIndexed { i, o ->
                     val on = i == selected
                     Column(
-                        (if (fits) Modifier.weight(1f) else Modifier.widthIn(min = with(density) { widths[i].toDp() }))
+                        (if (fits) Modifier.weight(widths[i].toFloat()) else Modifier.widthIn(min = with(density) { widths[i].toDp() }))
                             .clickable(role = Role.Tab) { onSelect(i) }.semantics { this.selected = on },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

@@ -96,8 +96,11 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
     val s = start ?: return
     val nav = rememberNavController()
     val repo = c.repo
-    val back: () -> Unit = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) }
-    val go: (String) -> Unit = { nav.navigate(it) }
+    // Navigation must run on the main thread; a screen may call these after a save finishes elsewhere.
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun onMain(f: () -> Unit) { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) f() else main.post(f) }
+    val back: () -> Unit = { onMain { if (!nav.popBackStack()) nav.navigate(Routes.HOME) } }
+    val go: (String) -> Unit = { r -> onMain { nav.navigate(r) } }
     val tab: (Tab) -> Unit = { nav.tab(it) }
     LaunchedEffect(open) {
         if (open != null && s == Routes.HOME) { nav.navigate(open); opened() }

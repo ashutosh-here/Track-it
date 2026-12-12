@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -99,7 +100,7 @@ class AccountsVm(val repo: Repo) : ViewModel() {
             DupPair(a, b, n, n > 0 && (imported[b.id] ?: 0) == n)
         }
         AccountsState(all.filter { !it.archived }, counts, repo.accountLastSeen(), dups, repo.today())
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun notSame(p: DupPair) = viewModelScope.launch { repo.markNotSame(p.main.id, p.other.id) }
     fun add(name: String, kind: AccountKind, last4: String?) = viewModelScope.launch {

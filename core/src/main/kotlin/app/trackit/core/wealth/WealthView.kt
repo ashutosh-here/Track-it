@@ -71,7 +71,7 @@ data class WealthView(
             targetMonths: Int = 6,
         ): WealthView {
             val live = holdings.associateBy { it.id }
-            val pts = points.filter { it.holdingId in live }
+            val pts = WealthMath.normalize(points.filter { it.holdingId in live })
             val before = range.from.minusDays(1)
             val startVals = WealthMath.valuesOn(pts, before)
             val endVals = WealthMath.valuesOn(pts, range.to)
@@ -116,7 +116,7 @@ data class GrowthView(
     companion object {
         fun of(holdings: List<HoldingInfo>, points: List<ValuePoint>, from: LocalDate, to: LocalDate): GrowthView {
             val live = holdings.associateBy { it.id }
-            val pts = points.filter { it.holdingId in live }
+            val pts = WealthMath.normalize(points.filter { it.holdingId in live })
             val split = WealthMath.split(pts, from, to)
             val worth = WealthMath.series(pts, from, to)
             val putInLine = worth.map { (d, _) -> d to (split.start + WealthMath.putIn(pts, from, d)) }

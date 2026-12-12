@@ -15,6 +15,25 @@ data class GrowthSplit(val start: Money, val end: Money, val putIn: Money, val m
 }
 
 object WealthMath {
+    /**
+     * Money cannot grow before it is put in. When a holding was saved today with what was invested, and
+     * older values were then recorded for it (or came from an import), the invested amount belongs at the
+     * holding's earliest value, not on the day it was typed in. Without this, Market goes negative by the
+     * whole invested amount (R3-31).
+     */
+    fun normalize(points: List<ValuePoint>): List<ValuePoint> =
+        points.groupBy { it.holdingId }.flatMap { (_, l) ->
+            val sorted = l.sortedBy { it.date }
+            val first = sorted.first()
+            if (first.added.paise != 0L || first.value.paise <= 0L) return@flatMap sorted
+            val i = sorted.indexOfFirst { it.added.paise > 0L }
+            if (i <= 0) return@flatMap sorted
+            val moved = sorted[i].added
+            sorted.mapIndexed { j, p ->
+                when (j) { 0 -> p.copy(added = moved); i -> p.copy(added = Money.ZERO); else -> p }
+            }
+        }
+
     /** The value of each holding on [date]: its latest point at or before that date. */
     fun valuesOn(points: List<ValuePoint>, date: LocalDate): Map<Long, Money> =
         points.filter { !it.date.isAfter(date) }.groupBy { it.holdingId }

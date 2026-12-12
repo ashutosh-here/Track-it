@@ -554,7 +554,10 @@ fun SquareCell(name: String, icon: String, color: Color, selected: Boolean, modi
                 .then(if (dashed) Modifier.dashedBorder(Ink.outlineStrong, 14.dp) else if (selected) Modifier.border(2.dp, color, shape) else Modifier),
             contentAlignment = Alignment.Center,
         ) { Icon(AppIcons.get(icon.ifBlank { "dots" }), null, tint = color, modifier = Modifier.size(22.dp)) }
-        FitText(name, (if (selected) T.labelM else T.small).copy(textAlign = TextAlign.Center), if (selected) Ink.text else Ink.textSecondary, Modifier.padding(horizontal = 2.dp), short = name.take(8) + "…", tag = "cell_label")
+        // Up to two centred lines, like the Add to wealth grid, so "Investment income" reads whole.
+        Text(name, style = (if (selected) T.labelM else T.small).copy(textAlign = TextAlign.Center, fontSize = 13.sp, lineHeight = 16.sp),
+            color = if (selected) Ink.text else Ink.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp).testTag("cell_label"))
     }
 }
 

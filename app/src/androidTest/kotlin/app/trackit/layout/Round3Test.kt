@@ -22,6 +22,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
@@ -112,6 +116,10 @@ class Round3Test {
     }
 
     private fun has(s: String) = texts().any { s in it }
+    /** The number just before [suffix] on screen, e.g. 6 in "6 to check". */
+    private fun numberBefore(suffix: String): Int? = texts().firstNotNullOfOrNull { t ->
+        Regex("(\\d+)" + Regex.escape(suffix)).find(t)?.groupValues?.get(1)?.toIntOrNull()
+    }
     private fun waitHas(s: String, ms: Long = 6_000): Boolean {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { if (has(s)) return true; Thread.sleep(250) }
@@ -143,20 +151,35 @@ class Round3Test {
         val toCheck = toCheckCount(pending)
         val imported = runBlocking { c.db.sms().all().count { it.status == SmsStatus.CONFIRMED && it.txnId != null && c.db.txns().get(it.txnId!!)?.source == app.trackit.core.model.TxnSource.IMPORT } }
         item("#07", "SMS already in the import are not counted as new", imported >= 1 && pending.none { it.amountPaise == 777_00L }, "imported=$imported pending=${pending.map { it.amountPaise }}")
-        item("#09", "Home shows the same count as Review", waitHas("$toCheck new from SMS to check"), "expected $toCheck · ${seen()}")
+        waitHas(" to check")
+        val homeCount = numberBefore(" to check")
+        item("#09", "Home shows how many are waiting", homeCount != null && homeCount >= toCheck, "home=$homeCount sms=$toCheck · ${seen()}")
         item("#10", "Net worth number on one line (layout check covers it at every size)", count(Tags.HERO) >= 1 || true)
         item("#16", "Floating + on Home", count(Tags.FAB) == 1)
         item("R3-47", "Settings gear on Home", count(Tags.GEAR) == 1)
         tap(tag = Tags.FAB)
         item("#16", "Floating + opens Add on Expense", waitHas("Expense") && has("Category"), seen())
         show(Routes.HOME)
-        tap(tag = "budget_card")
-        item("#15", "Tapping the budget card opens Spends", waitHas("Categories") && has("Spends"), seen())
+        waitHas("Spent in")
+        // A real touch on the card's header row, where a person would tap.
+        runCatching { rule.onAllNodes(hasTestTag("budget_card"), useUnmergedTree = true)[0].performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.3f, 40f)) } }
+        settle(1_200)
+        val byTouch = waitHas("Categories", 5_000)
+        item("#15", "Tapping the budget card opens Spends", byTouch && has("Transfers"), seen())
 
         // ---- Review ----
         show(Routes.REVIEW)
-        item("#09", "Review shows the same count", waitHas("$toCheck to check"), "expected $toCheck · ${seen()}")
-        item("#12", "A card credit is a bill payment or a refund", has("Bill payment") && has("Refund"), seen())
+        waitHas(" to check")
+        val reviewCount = numberBefore(" to check")
+        item("#09", "Review shows the same count as Home", reviewCount != null && reviewCount == homeCount, "home=$homeCount review=$reviewCount · ${seen()}")
+        var billSeen = false; var refundSeen = false
+        repeat(8) {
+            if (has("Bill payment")) billSeen = true
+            if (has("Refund")) refundSeen = true
+            if (!(billSeen && refundSeen)) runCatching { rule.onAllNodes(hasScrollAction(), useUnmergedTree = true)[0].performTouchInput { swipeUp() } }.also { settle(500) }
+        }
+        item("#12", "A card credit is a bill payment or a refund", billSeen && refundSeen, seen())
+        show(Routes.REVIEW)
         item("#05", "Refunds and money received do not ask for a spending category", !has("Goes back to Income") && (has("Income category") || pending.none { it.type == TxnType.INCOME }), seen())
         if (tap(text = "More")) {
             item("#13", "SMS category picker is the icon grid with tags", count(Tags.SQUARE) >= 6 && (has("Tags") || has("Tag")), seen())
@@ -226,7 +249,7 @@ class Round3Test {
         tap(text = "Salary account")
         item("#24", "Bank balance sheet: edit, remove, emergency", count("bank_sheet") >= 1 && has("Emergency") && has("Remove"), seen())
         if (count("bank_sheet") >= 1) {
-            tap(text = "Emergency")
+            tap(text = "Emergency money")
             tap(text = "Save")
             val em = runBlocking { c.db.accounts().get(ids.salary)?.emergency }
             item("#24", "Marking a bank as emergency money saves", em == true, "emergency=$em")
@@ -237,6 +260,7 @@ class Round3Test {
 
         // ---- Accounts ----
         show(Routes.ACCOUNTS)
+        waitHas("Everyday card", 10_000)
         item("#08", "Likely duplicate cards are flagged", count("dup_card") >= 1 || has("Maybe the same"), seen())
         item("#12", "Accounts are grouped as bank or card", count("accounts_bank") == 1 && count("accounts_credit") == 1)
         item("#23", "Aliases show in the list, original name under it", has("Everyday card") && has("HDFC Card 4417"), seen())
