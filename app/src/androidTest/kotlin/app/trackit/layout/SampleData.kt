@@ -53,7 +53,7 @@ object SampleData {
         val au = acct("AU Card 5562", "AU", AccountKind.CREDIT_CARD, "5562", null)
         val cats = c.db.categories().all()
         fun cat(n: String) = cats.firstOrNull { it.name == n && it.kind == CategoryKind.SPEND }?.id ?: cats.first { it.kind == CategoryKind.SPEND }.id
-        val food = cat("Food"); val shop = cat("Shopping"); val bills = cat("Bills"); val travel = cat("Travel")
+        val food = cat("Food and dining"); val shop = cat("Shopping"); val bills = cat("Bills"); val travel = cat("Travel")
         val income = cats.firstOrNull { it.kind == CategoryKind.INCOME }?.id
         val tagTrip = c.repo.saveTag(TagEntity(name = "goa-trip", color = 0xFF7FA7F5), emptyList())
         val tagWork = c.repo.saveTag(TagEntity(name = "work", color = 0xFFE9B45A), emptyList())

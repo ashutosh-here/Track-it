@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -214,6 +216,16 @@ class EndToEndTest {
 
     private fun waitText(text: String, substring: Boolean = false, ms: Long = 8_000): Boolean =
         waitFor(ms) { if (exists(text, substring)) true else null } == true
+
+    /** Opens the note row on Add or Edit, types [text] into its dialog and saves it. */
+    private fun setNote(text: String) {
+        val row = rule.onAllNodes((hasText("Add a note") or hasText("Note")) and hasClickAction())
+        row[0].apply { runCatching { performScrollTo() } }.performClick()
+        settle(600)
+        rule.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))[0].performTextReplacement(text)
+        rule.onAllNodes(hasText("Save") and hasClickAction() and hasAnyAncestor(isDialog()))[0].performClick()
+        settle(600)
+    }
 
     private fun click(text: String, substring: Boolean = false) {
         val n = rule.onAllNodes(hasText(text, substring = substring) and hasClickAction(), useUnmergedTree = false)
@@ -492,7 +504,7 @@ class EndToEndTest {
         }
         check("Change category opens Track-it", main != null)
         val t0 = System.currentTimeMillis()
-        val onReview = uiWait(By.textContains("new transaction"), 25_000)
+        val onReview = uiWait(By.textContains(" to check"), 25_000)
         check("it opens on Review", onReview, "after ${System.currentTimeMillis() - t0} ms; on screen: ${visibleTexts()}")
         shot("opened-from-notification")
         ins.runOnMainSync { main?.finish() }
@@ -536,11 +548,9 @@ class EndToEndTest {
         shot("add-category-picker")
         click("Pets")
         settle(500)
-        click("More details")
-        settle(500)
         click("Weekend")
         click("Friends")
-        rule.onNode(hasContentDescription("Note")).apply { runCatching { performScrollTo() } }.performTextInput("Annual shots")
+        setNote("Annual shots")
         settle(500)
         shot("add-filled")
         click("Save expense")
@@ -558,7 +568,7 @@ class EndToEndTest {
         shot("edit-open")
         check("edit shows the saved amount", exists("1250") || exists("1,250"))
         rule.onNode(hasContentDescription("Amount")).performTextReplacement("1300")
-        rule.onNode(hasContentDescription("Note")).apply { runCatching { performScrollTo() } }.performTextReplacement("Annual shots, both cats")
+        setNote("Annual shots, both cats")
         settle(500)
         click("Save")
         val t = waitFor(6_000) { c.db.txns().get(id)?.takeIf { it.amountPaise == 1_300_00L } }
@@ -600,10 +610,11 @@ class EndToEndTest {
         }
         show(Routes.SPENDS)
         shot("spends-this-month")
-        for ((label, p) in listOf("This month" to Period.ThisMonth, "3 months" to Period.LastMonths(3), "6 months" to Period.LastMonths(6), "1 year" to Period.LastMonths(12))) {
+        for ((label, p) in listOf("This month" to Period.ThisMonth, "Last 3 months" to Period.LastMonths(3), "Last 6 months" to Period.LastMonths(6), "This year" to Period.ThisYear)) {
             rule.onNode(hasContentDescription("Pick period")).performClick()
             settle(600)
             click(label)
+            click("Apply")
             settle(800)
             val s = rs(spent(p)); val i = rs(cameIn(p))
             val okS = waitFor(5_000) { rule.onAllNodes(hasTestTag("total-Spent")).fetchSemanticsNodes().isNotEmpty() && exists(s) }
@@ -616,7 +627,7 @@ class EndToEndTest {
         settle(600)
         rule.onAllNodes(hasSetTextAction())[0].performTextInput("Vet")
         check("search finds the vet visit by payee", waitText("Vet clinic", ms = 5_000))
-        check("search says how many it found", waitText("found", substring = true, ms = 3_000))
+        check("search says how many it found", waitText(" results", substring = true, ms = 3_000) || waitText("1 result", substring = true, ms = 1_000))
         shot("search-typed")
         rule.onAllNodes(hasSetTextAction())[0].performTextClearance()
         rule.onAllNodes(hasSetTextAction())[0].performTextInput("1250")
@@ -658,16 +669,14 @@ class EndToEndTest {
         show(Routes.WEALTH)
         shot("wealth-all-time")
         check("Wealth opens on all time", waitText("Net worth · all time"))
-        for ((label, up) in listOf("3 months" to 20_000_00L, "6 months" to 30_000_00L, "1 year" to 40_000_00L)) {
+        for ((label, up) in listOf("Last 3 months" to 20_000_00L, "Last 6 months" to 30_000_00L, "All time" to 40_000_00L)) {
             rule.onNode(hasContentDescription("Pick period")).performClick()
             settle(600)
             click(label)
+            click("Apply")
             val want = "+${rs(up)}"
             check("Wealth $label: grew $want", waitText(want), "expected '$want'")
         }
-        rule.onNode(hasContentDescription("Pick period")).performClick()
-        settle(600)
-        click("All time")
         // Every built-in asset type and one of the user's own.
         val art = c.repo.addAssetType("Art", AssetGroup.OTHER)
         var k = 1L
@@ -690,9 +699,9 @@ class EndToEndTest {
         check("net worth ${rs(partsTotal)} matches its parts", waitText(rs(partsTotal)), "holdings ${rs(worth)} balances ${rs(balances)}")
         val reach = c.repo.emergencyMoney()?.paise ?: 0L
         val marked = holdings.filter { it.reachable }.sumOf { h -> values.filter { it.holdingId == h.id }.maxByOrNull { it.date }?.valuePaise ?: 0 }
-        check("emergency money counts only money marked for it (${rs(reach)})", reach >= marked && waitText("${rs(reach)} you marked for emergencies", substring = true))
+        check("emergency money counts only money marked for it (${rs(reach)})", reach >= marked && waitText("${rs(reach)} marked", substring = true))
         show(Routes.NET_WORTH)
-        check("net worth sources screen shows", waitText("Accounts and cash"))
+        check("net worth sources screen shows", waitText("Counted"))
         shot("net-worth-sources")
         shot("wealth-all-types")
         swipeUp(); shot("wealth-all-types-2")
@@ -887,10 +896,10 @@ class EndToEndTest {
         check("eye closed: net worth hidden by default", waitFor(4_000) { if (!exists(worth)) true else null } == true)
         shot("home-hidden")
         rule.onNode(hasContentDescription("Show amounts")).performTouchInput { longClick() }
-        check("long press on the eye opens what to hide", waitText("When the eye is closed, hide"))
+        check("long press on the eye opens what to hide", waitText("It hides what you tick here", substring = true))
         shot("hide-sheet")
-        click("Wealth amounts")
-        click("Transaction amounts")
+        click("Net worth, balances, investments")
+        click("Amounts in lists")
         settle(500)
         check("checkboxes saved: wealth off, spends on, transactions on", setting(Settings.HIDE_WEALTH) == "0" && setting(Settings.HIDE_SPENDS) == "1" && setting(Settings.HIDE_TXNS) == "1",
             "${setting(Settings.HIDE_WEALTH)} ${setting(Settings.HIDE_SPENDS)} ${setting(Settings.HIDE_TXNS)}")

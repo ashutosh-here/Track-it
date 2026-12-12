@@ -29,6 +29,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,22 +132,27 @@ fun MainFrame(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, top: @Composabl
  */
 @Composable
 fun FitText(text: String, style: TextStyle, color: Color = Ink.text, modifier: Modifier = Modifier, short: String? = null, tag: String = Tags.HERO) {
-    val measurer = rememberTextMeasurer()
-    BoxWithConstraints(modifier) {
-        val max = constraints.maxWidth
-        val size = style.fontSize
-        val chosen = remember(text, short, max, size) {
-            if (max == Constraints.Infinity) return@remember text to style
-            var s = style
-            for (step in 0..6) {
-                s = style.copy(fontSize = size * (1f - step * 0.05f), lineHeight = style.lineHeight * (1f - step * 0.05f))
-                val w = measurer.measure(text, s, maxLines = 1, softWrap = false).size.width
-                if (w <= max) return@remember text to s
+    // No BoxWithConstraints here: this sits inside rows that use intrinsic heights, which
+    // subcomposition cannot answer. The width is read in layout and the size steps down after
+    // each layout that overflows, hiding the text until it fits.
+    var maxW by remember { mutableIntStateOf(-1) }
+    var step by remember(text, short, style, maxW) { mutableIntStateOf(0) }
+    var over by remember(text, short, style, maxW) { mutableStateOf(false) }
+    val k = 1f - minOf(step, 6) * 0.05f
+    val s = style.copy(fontSize = style.fontSize * k, lineHeight = style.lineHeight * k)
+    val shown = if (step > 6) (short ?: text) else text
+    Text(
+        shown, style = s, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+        onTextLayout = { r -> over = r.didOverflowWidth && step <= 6; if (over) step++ },
+        modifier = modifier
+            .layout { m, c ->
+                if (c.maxWidth != maxW) maxW = c.maxWidth
+                val p = m.measure(c)
+                layout(p.width, p.height) { p.place(0, 0) }
             }
-            (short ?: text) to s
-        }
-        Text(chosen.first, style = chosen.second, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, modifier = Modifier.testTag(tag))
-    }
+            .drawWithContent { if (!over) drawContent() }
+            .testTag(tag),
+    )
 }
 
 /** A label above a group of rows, with an optional link on the right. */

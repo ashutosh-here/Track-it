@@ -182,7 +182,7 @@ class LayoutAuditTest {
         rule.waitForIdle()
         val cardId = runBlocking { c.db.accounts().all().first { it.last4 == "4417" }.id }
         val bankId = runBlocking { c.db.accounts().all().first { it.last4 == "2207" }.id }
-        val food = runBlocking { c.db.categories().all().first { it.name == "Food" }.id }
+        val food = runBlocking { c.db.categories().all().first { it.name == "Food and dining" }.id }
 
         show(Routes.HOME); audit("01-home")
         if (tap(tag = Tags.GEAR)) { back() }

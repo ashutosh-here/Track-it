@@ -235,7 +235,7 @@ class WealthVm(val repo: Repo) : ViewModel() {
                 else -> "from SMS" + (a.balanceAt?.let { ", " + Fmt.short(clock.dateTime(it).toLocalDate()) } ?: "")
             }
             BankRow(a.id, Lookups.accountName(a), if (a.id == cashId) "Cash" else a.bank, amount, src + if (!a.includeInNetWorth) " · not counted" else "", a.emergency, a.id == cashId, a.includeInNetWorth)
-        }.sortedWith(compareBy<BankRow> { it.cash }.thenByDescending { it.amount?.paise ?: -1 })
+        }.sortedWith(compareBy<BankRow> { it.cash }.thenByDescending { it.amount?.paise ?: -1L })
         val totalHold = view.lines.fold(Money.ZERO) { a, l -> a + l.end }
         val typeRows = view.lines.groupBy { it.info.type }.map { (t, l) ->
             val amt = l.fold(Money.ZERO) { a, x -> a + x.end }
