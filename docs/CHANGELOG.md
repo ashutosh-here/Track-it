@@ -7,9 +7,8 @@ start here, then read the round's section in each doc.
 ## Current state (updated 2026-12-12)
 
 - **Round:** 2, built and tested on 2026-12-12.
-- **Last published build:** 0.1.39 (CI run 48938299214), at the stable link
-  `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`.
-  It is the round 1 app. Round 2 is not in it yet.
+- **Last published build:** 0.1.51 (CI run 48961614289, commit 9c3ee42), the round 2 app, at the
+  stable link `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`.
 - **Branch:** `main` only. No other branches or pull requests.
 - **What to read for round 2:** REQUIREMENTS §14 (R2-1 … R2-30), DESIGN §11, TESTING §7,
   screens in `design/v2/` (`README.md` maps each screen to its R2 ids).
@@ -60,9 +59,21 @@ screens and docs.
   in Settings and on a long press of the eye.
 - Fixes found by the round 2 phone test: the import and search read the database on the main
   thread (the import failed with an error, search would have crashed); Wealth "all time" counted
-  the first value as a starting balance, which put the "Put in" line above "Worth".
+  the first value as a starting balance, which put the "Put in" line above "Worth"; "Paid from"
+  was empty until something had been added by hand, which kept Save disabled (now it falls back
+  to the account of the latest spend, or the only account).
 
-**Passed:** RESULTS_PLACEHOLDER
+**Passed (CI run 48961614289, 0.1.51):**
+
+- Core unit tests, and app JVM tests (Robolectric) including `Round2RepoTest` and `MigrationTest`.
+- End-to-end device test on the API 34 emulator: 140 checks, 0 failures. New in round 2: Add with
+  Paid from and the category picker, Spends ring for each period, search by payee and amount,
+  drill-down, Wealth all time and per period, net worth equal to its parts on Home and Wealth,
+  emergency money, the import review, and the eye with its three checkboxes (any mix hides the
+  right amounts; nothing ticked hides nothing). Every round 2 screen captured and looked at.
+- Android 16 (API 36), 4 KB and 16 KB pages: the exact file that was published installs, opens,
+  and also installs over the previously published file (0.1.40) keeping its data, then opens with
+  no crash. Signed v2 + v3, zip-aligned for 16 KB pages.
 
 **Still open:**
 

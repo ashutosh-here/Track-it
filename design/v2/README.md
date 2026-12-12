@@ -26,3 +26,6 @@ screens for the design canvas.
 | 14 | Wealth: all time | R2-5, R2-27 |
 | 15 | Net worth: where the number comes from | R2-6, R2-7 |
 | 16 | Insights (was Plan) | R2-15, R2-29 |
+
+
+Built in 0.1.51 (2026-12-12). The app matches these screens; the phone-test screenshots of each are in the CI run's `device-screenshots`.
