@@ -27,14 +27,11 @@ jobs:
         run: ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace
       - name: Check the release APK like a phone installer would
         run: |
-          # The Android Gradle plugin leaves out the old JAR (v1) signature for minSdk 24 and up, even when asked.
-          # Some phone makers' installers still look for it, so sign again with every scheme.
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" sign --ks app/signing/shared-debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android \
-            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-            --out track-it.apk app/build/outputs/apk/release/app-release.apk
+          cp app/build/outputs/apk/release/app-release.apk track-it.apk
           bash scripts/check_apk.sh track-it.apk
-          "$BT/apksigner" verify --verbose track-it.apk | grep -q "v1 scheme (JAR signing): true"
+          # apksigner only checks the old JAR (v1) signature when asked about phones older than Android 7.
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --min-sdk-version 23 track-it.apk | grep "v1 scheme (JAR signing): true"
       - name: App unit and screenshot tests
         run: ./gradlew :app:testDebugUnitTest -Proborazzi.test.record=true --stacktrace
       - name: Upload APK

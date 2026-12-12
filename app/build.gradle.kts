@@ -28,7 +28,7 @@ android {
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
-            // The plugin drops v1 for minSdk 24+ anyway; CI signs the published file again with v1 (see android.yml).
+            // Every scheme, so phone installers that still look for the old JAR signature accept it too.
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true

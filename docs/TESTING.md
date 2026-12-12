@@ -141,11 +141,19 @@ Run in CI on an Android 14 emulator (`reactivecircus/android-emulator-runner`, A
 ## 4. CI
 
 `.github/workflows/android.yml` on every push to `main` and on manual run:
-1. `build` job: JDK 17, `./gradlew :core:test`, `:app:assembleDebug`, `:app:testDebugUnitTest`; uploads `app-debug.apk` and test reports.
+1. `build` job: JDK 17, `./gradlew :core:test`, `:app:assembleDebug :app:assembleRelease`, `:app:testDebugUnitTest`.
+   It checks the release APK with `scripts/check_apk.sh` (apksigner verify for v1/v2/v3, aapt2 badging,
+   no `testOnly`, zipalign for 16 KB pages) and uploads it as `track-it-apk`.
 2. `device` job: Android 14 emulator, `./gradlew :app:connectedDebugAndroidTest`, then the screenshots.
+3. `install` job: on Android 16 emulators with 4 KB and 16 KB memory pages, `scripts/install_check.sh` copies
+   the exact file that will be published to the phone, installs it with `pm install` (a package-installer
+   session, like a file manager), starts it and takes a screenshot. The file published before the run is
+   tried the same way, for comparison.
+4. `publish` job: only when all of the above pass, replaces `track-it.apk` on the `latest-build` release.
 
-A run is green only when both pass. The APK is downloadable from the run's **Artifacts** section
-(`track-it-debug-apk`).
+Why the install job exists: a debug-type, v2-only build installed fine on stock Android 16 but a OnePlus
+phone (OxygenOS 16) refused it as "package appears to be invalid". The published file is now a release-type
+build signed with every scheme.
 
 ## 5. Manual checks on the phone
 

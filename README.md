@@ -17,9 +17,11 @@ Download the latest tested build on your phone:
 [track-it.apk](https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk),
 then open it (allow installs from your browser or file manager when Android asks).
 
-Every push to `main` builds a debug APK in GitHub Actions. Only a build that passes the unit
-tests and the full end-to-end run on the emulator replaces that file. Each run's APK is also
-under **Actions → Android** as the `track-it-debug-apk` artifact.
+Every push to `main` builds the app in GitHub Actions. The file you download is a release-type
+build (not debuggable), signed with the JAR, v2 and v3 schemes. It replaces that link only when the
+unit tests and the full end-to-end run on the emulator pass, and that exact file installs and opens on
+Android 16 with 4 KB and 16 KB memory pages. Each run's APK is also under **Actions → Android** as the
+`track-it-apk` artifact (and `track-it-debug-apk` for the debug build the tests use).
 
 ## Build locally
 
