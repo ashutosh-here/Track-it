@@ -143,6 +143,8 @@ data class ItemForm(
     val budget: String = "",
     val archived: Boolean = false,
     val sort: Int = 0,
+    /** Icon from the bundled set (R2-20); blank picks one from the name. */
+    val icon: String = "",
     val error: String? = null,
     val loaded: Boolean = true,
 )
@@ -169,7 +171,7 @@ class ItemVm(private val repo: Repo, private val bus: Bus, kind: String, id: Lon
                 form.value = ItemForm(
                     "category", id, c.name, c.color, catKind = c.kind, budgetMode = c.budgetMode,
                     budget = c.budgetPaise?.let { Money(it).toBigDecimal().stripTrailingZeros().toPlainString() } ?: "",
-                    archived = c.archived, sort = c.sort,
+                    archived = c.archived, sort = c.sort, icon = c.icon,
                 )
                 inUse.value = repo.categoryInUse(id)
             }
@@ -179,6 +181,7 @@ class ItemVm(private val repo: Repo, private val bus: Bus, kind: String, id: Lon
     fun setKind(k: String) = form.update { it.copy(kind = k, error = null) }
     fun setName(n: String) = form.update { it.copy(name = n, error = null) }
     fun setColor(c: Long) = form.update { it.copy(color = c) }
+    fun setIcon(i: String) = form.update { it.copy(icon = i) }
     fun toggleSuggest(id: Long) = form.update { it.copy(suggestFor = if (id in it.suggestFor) it.suggestFor - id else it.suggestFor + id) }
     fun setCatKind(k: CategoryKind) = form.update { it.copy(catKind = k) }
     fun setBudgetMode(m: BudgetMode) = form.update { it.copy(budgetMode = m) }
@@ -194,7 +197,7 @@ class ItemVm(private val repo: Repo, private val bus: Bus, kind: String, id: Lon
                 else {
                     val budget = if (f.budgetMode == BudgetMode.AMOUNT) Money.parsePositive(f.budget)?.paise else null
                     if (f.budgetMode == BudgetMode.AMOUNT && budget == null) { form.update { it.copy(error = "Enter a monthly budget, or pick No budget.") }; return@launch }
-                    repo.saveCategory(CategoryEntity(f.id, f.name, f.color, f.catKind, if (f.catKind == CategoryKind.INCOME) BudgetMode.NONE else f.budgetMode, budget, f.sort, f.archived))
+                    repo.saveCategory(CategoryEntity(f.id, f.name, f.color, f.catKind, if (f.catKind == CategoryKind.INCOME) BudgetMode.NONE else f.budgetMode, budget, f.sort, f.archived, f.icon.ifBlank { app.trackit.core.categorise.CategoryLooks.guess(f.name).icon }))
                 }
                 if (f.id == 0L) bus.created.value = Bus.Created(f.kind, id)
                 done.value = true
@@ -240,15 +243,17 @@ fun ItemScreen(f: ItemForm, cats: List<CategoryEntity>, inUse: Int, vm: ItemVm, 
     var confirm by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf(false) }
     val isTag = f.kind == "tag"
+    val isMisc = !isTag && f.id != 0L && f.name == "Miscellaneous"
     val title = when { f.id == 0L -> if (isTag) "New tag" else "New category"; isTag -> "Edit tag"; else -> "Edit category" }
     ScreenFrame(
         top = { TopBar(title, back) },
         bottom = {
             BottomActions {
-                if (f.id != 0L) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (f.id != 0L && !isMisc) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryButton("Delete", { if (!isTag && inUse > 0) moveTo = true else confirm = true }, Modifier.weight(1f))
                     PrimaryButton("Save", vm::save, Modifier.weight(1.4f), enabled = f.name.isNotBlank())
-                } else PrimaryButton(if (isTag) "Create tag" else "Create category", vm::save, enabled = f.name.isNotBlank())
+                } else if (f.id != 0L) PrimaryButton("Save", vm::save, enabled = f.name.isNotBlank())
+                else PrimaryButton(if (isTag) "Create tag" else "Create category", vm::save, enabled = f.name.isNotBlank())
             }
         },
     ) {
@@ -277,6 +282,23 @@ fun ItemScreen(f: ItemForm, cats: List<CategoryEntity>, inUse: Int, vm: ItemVm, 
                 TagPill(f.name.ifBlank { "Tag" }, colorOf(f.color))
             }
         } else {
+            CapsLabel("Icon")
+            val shownIcon = f.icon.ifBlank { app.trackit.core.categorise.CategoryLooks.guess(f.name).icon }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (row in app.trackit.ui.theme.AppIcons.picker.chunked(7)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (ic in row) {
+                        val on = ic == shownIcon
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .border(if (on) 2.dp else 0.dp, if (on) Ink.text else Ink.bg, RoundedCornerShape(12.dp))
+                                .clickable(role = Role.RadioButton) { vm.setIcon(ic) }.semantics { selected = on; contentDescription = "Icon $ic" }.padding(3.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { app.trackit.ui.component.CategoryIcon(ic, colorOf(f.color), 38.dp) }
+                    }
+                    repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            if (isMisc) Text("Miscellaneous holds anything without a category, so it can't be deleted.", style = T.small, color = Ink.textMuted)
             CapsLabel("Kind")
             Segmented(listOf("Spending", "Income"), if (f.catKind == CategoryKind.SPEND) 0 else 1, { vm.setCatKind(if (it == 0) CategoryKind.SPEND else CategoryKind.INCOME) })
             if (f.catKind == CategoryKind.SPEND) {
@@ -307,9 +329,9 @@ fun ItemScreen(f: ItemForm, cats: List<CategoryEntity>, inUse: Int, vm: ItemVm, 
     )
     if (moveTo) PickerDialog(
         "Move its $inUse transactions to",
-        cats.filter { it.id != f.id && it.kind == f.catKind } + listOf<CategoryEntity?>(null),
-        { it?.name ?: "No category" },
-        { moveTo = false; vm.delete(it?.id) },
+        cats.filter { it.id != f.id && it.kind == f.catKind },
+        { it.name },
+        { moveTo = false; vm.delete(it.id) },
         { moveTo = false },
     )
 }

@@ -40,6 +40,12 @@ import app.trackit.data.Repo
 import app.trackit.ui.component.BottomActions
 import app.trackit.ui.component.Divider
 import app.trackit.ui.component.InkCard
+import app.trackit.ui.component.CapsLabel
+import app.trackit.ui.component.ToggleRow
+import app.trackit.ui.theme.colorOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.trackit.ui.component.LinkButton
 import app.trackit.ui.component.PrimaryButton
 import app.trackit.ui.component.ScreenFrame
@@ -98,10 +104,22 @@ data class ImportState(
     val importing: Boolean = false,
     val error: String? = null,
     val result: Repo.ImportResult? = null,
+    /** Mapping choices (R2-11): new category name → merge into an existing one, or keep. */
+    val merge: Map<String, Long> = emptyMap(),
+    val existing: List<app.trackit.data.CategoryEntity> = emptyList(),
+    /** Unknown accounts kept as wallets (R2-4); the rest are left off their rows. */
+    val keep: Set<String> = emptySet(),
+    /** Masked digits that fit more than one account: label → the accounts that fit, and the answer. */
+    val ask: Map<String, List<app.trackit.data.AccountEntity>> = emptyMap(),
+    val answers: Map<String, Long> = emptyMap(),
 )
 
 class ImportVm(private val repo: Repo) : ViewModel() {
     val state = MutableStateFlow(ImportState())
+
+    fun merge(name: String, into: Long?) = state.update { it.copy(merge = if (into == null) it.merge - name else it.merge + (name to into)) }
+    fun keep(label: String, on: Boolean) = state.update { it.copy(keep = if (on) it.keep + label else it.keep - label) }
+    fun answer(label: String, id: Long) = state.update { it.copy(answers = it.answers + (label to id)) }
 
     fun read(name: String?, size: Long, text: () -> String) {
         state.value = ImportState(name, size, reading = true)
@@ -114,7 +132,11 @@ class ImportVm(private val repo: Repo) : ViewModel() {
                     for (r in file.rows) if (r.place !in learned) learned[r.place] = repo.learnedCategoryName(r.place)
                     AxioMapper.plan(file, existing) { learned[it] }
                 }
-                state.update { it.copy(plan = plan, reading = false) }
+                val matches = repo.accountMatches(plan)
+                val accs = repo.db.accounts().all().associateBy { it.id }
+                val ask = matches.mapNotNull { (label, m) -> (m as? app.trackit.core.accounts.AccountMatch.Ask)?.let { a -> label to a.ids.mapNotNull { accs[it] } } }.toMap()
+                val cats = repo.categories().filter { !it.archived }
+                state.update { it.copy(plan = plan, reading = false, existing = cats, ask = ask) }
             } catch (e: NotAnAxioExport) {
                 state.update { it.copy(reading = false, error = e.message) }
             } catch (e: Exception) {
@@ -127,7 +149,16 @@ class ImportVm(private val repo: Repo) : ViewModel() {
         val plan = state.value.plan ?: return
         state.update { it.copy(importing = true) }
         viewModelScope.launch {
-            val r = repo.importAxio(plan)
+            val st = state.value
+            val opts = Repo.ImportOptions(
+                categories = st.merge.mapValues { (name, id) ->
+                    val look = app.trackit.core.categorise.CategoryLooks.guess(name)
+                    Repo.CategoryChoice(id.takeIf { it > 0 }, look.icon, look.color)
+                },
+                keepAccounts = st.keep,
+                accountFor = st.answers,
+            )
+            val r = repo.importAxio(plan, opts)
             state.update { it.copy(importing = false, result = r) }
         }
     }
@@ -148,11 +179,16 @@ fun ImportRoute(vm: ImportVm, onboarding: Boolean, back: () -> Unit, next: () ->
             vm.read(name, size) { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) } }
         }
     }
-    ImportScreen(s, onboarding, back, { pick.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) }, vm::import, next)
+    ImportScreen(s, onboarding, back, { pick.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) }, vm::import, next, vm::merge, vm::keep, vm::answer)
 }
 
 @Composable
-fun ImportScreen(s: ImportState, onboarding: Boolean, back: () -> Unit, pick: () -> Unit, import: () -> Unit, next: () -> Unit) {
+fun ImportScreen(
+    s: ImportState, onboarding: Boolean, back: () -> Unit, pick: () -> Unit, import: () -> Unit, next: () -> Unit,
+    merge: (String, Long?) -> Unit = { _, _ -> }, keep: (String, Boolean) -> Unit = { _, _ -> }, answer: (String, Long) -> Unit = { _, _ -> },
+) {
+    var mergeFor by remember { mutableStateOf<String?>(null) }
+    var askFor by remember { mutableStateOf<String?>(null) }
     val p = s.plan
     val fmt = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
     ScreenFrame(
@@ -201,17 +237,49 @@ fun ImportScreen(s: ImportState, onboarding: Boolean, back: () -> Unit, pick: ()
                 if (p.preview.cardBills > 0) Count("Card bills, not counted as spending", p.preview.cardBills)
                 if (p.preview.joinedTransfers > 0) Count("Debit and credit pairs joined into one transfer", p.preview.joinedTransfers)
                 Count("Tags brought across", p.preview.tags.size)
-                if (p.preview.newCategories.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Icon(TrackitIcons.Warning, null, tint = Ink.warning, modifier = Modifier.size(16.dp).padding(top = 2.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "${p.preview.newCategories.size} new ${if (p.preview.newCategories.size == 1) "category" else "categories"}: ${p.preview.newCategories.joinToString(", ")}. ${if (p.preview.newCategories.size == 1) "You can merge or rename it after." else "You can merge or rename them after."}",
-                            style = T.label, color = Ink.warning,
-                        )
+                if (p.preview.skipped > 0) Text("${p.preview.skipped} rows could not be read and will be skipped.", style = T.label, color = Ink.textMuted)
+            }
+            if (p.preview.newCategories.isNotEmpty()) {
+                CapsLabel("Categories from the file")
+                InkCard {
+                    Text("Merge each into one of yours, or keep it as a new category.", style = T.label, color = Ink.textSecondary)
+                    for (name in p.preview.newCategories) {
+                        val look = app.trackit.core.categorise.CategoryLooks.guess(name)
+                        val into = s.merge[name]?.let { id -> s.existing.firstOrNull { it.id == id } }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Choose where $name goes") { mergeFor = name }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            app.trackit.ui.component.CategoryIcon(into?.icon?.ifBlank { null } ?: look.icon, into?.let { colorOf(it.color) } ?: colorOf(look.color), 40.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = T.bodyM, color = Ink.text)
+                                Text(if (into != null) "Goes into ${into.name}" else "New category", style = T.small, color = Ink.textMuted)
+                            }
+                            Text("Change", style = T.labelM, color = Ink.wealth)
+                        }
                     }
                 }
-                if (p.preview.skipped > 0) Text("${p.preview.skipped} rows could not be read and will be skipped.", style = T.label, color = Ink.textMuted)
+            }
+            val unknown = p.accounts.filter { !it.known }
+            if (unknown.isNotEmpty()) {
+                CapsLabel("Not a bank account")
+                InkCard {
+                    Text("These are not from a bank, so their rows come in without an account unless you keep them as a wallet.", style = T.label, color = Ink.textSecondary)
+                    for (a in unknown) ToggleRow(a.label, "Keep as a wallet", a.label in s.keep, { keep(a.label, it) })
+                }
+            }
+            if (s.ask.isNotEmpty()) {
+                CapsLabel("Which account is this?")
+                InkCard {
+                    for ((label, fits) in s.ask) {
+                        val chosen = s.answers[label]?.let { id -> fits.firstOrNull { it.id == id } }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { askFor = label }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(label, style = T.bodyM, color = Ink.text)
+                                Text(chosen?.let { "Goes to ${Lookups.accountName(it)}" } ?: "${fits.size} of your accounts end in these digits", style = T.small, color = Ink.textMuted)
+                            }
+                            Text("Choose", style = T.labelM, color = Ink.wealth)
+                        }
+                    }
+                }
             }
         }
         s.result?.let { r ->
@@ -228,6 +296,17 @@ fun ImportScreen(s: ImportState, onboarding: Boolean, back: () -> Unit, pick: ()
                 )
             }
         }
+    }
+    ImportPickers(s, mergeFor, askFor, merge, answer) { mergeFor = null; askFor = null }
+}
+
+@Composable
+private fun ImportPickers(s: ImportState, mergeFor: String?, askFor: String?, merge: (String, Long?) -> Unit, answer: (String, Long) -> Unit, close: () -> Unit) {
+    mergeFor?.let { name ->
+        app.trackit.ui.component.PickerDialog("Where should $name go?", listOf<app.trackit.data.CategoryEntity?>(null) + s.existing, { it?.name?.let { n -> "Into $n" } ?: "Keep as a new category" }, { merge(name, it?.id); close() }, close)
+    }
+    askFor?.let { label ->
+        app.trackit.ui.component.PickerDialog("Which account is $label?", s.ask[label].orEmpty(), { Lookups.accountName(it) }, { answer(label, it.id); close() }, close)
     }
 }
 

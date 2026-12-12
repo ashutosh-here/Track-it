@@ -98,7 +98,7 @@ data class DayGroup(val label: String, val total: Money, val rows: List<TxnRowDa
 enum class SpendView(val label: String) { CATEGORIES("Categories"), TAGS("Tags"), ACCOUNTS("Accounts"), TRANSFERS("Transfers") }
 
 /** One line of the breakdown card: a category, tag or account with what was spent there. */
-data class BreakLine(val kind: String, val id: Long, val name: String, val icon: String, val color: Color, val amount: Money, val budget: Money?, val fixed: Boolean, val bank: String? = null)
+data class SpendLine(val kind: String, val id: Long, val name: String, val icon: String, val color: Color, val amount: Money, val budget: Money?, val fixed: Boolean, val bank: String? = null)
 
 data class SpendsState(
     val period: Period,
@@ -108,7 +108,7 @@ data class SpendsState(
     val spent: Money,
     val ringIsBudget: Boolean,
     val view: SpendView,
-    val lines: List<BreakLine>,
+    val lines: List<SpendLine>,
     val transfers: List<TxnRowData>,
     val moved: Money,
     val recent: List<DayGroup>,
@@ -146,18 +146,18 @@ class SpendsVm(val repo: Repo) : ViewModel() {
             SpendView.CATEGORIES -> spends.groupBy { it.txn.categoryId }.mapNotNull { (id, l) ->
                 val c = id?.let { lk.categories[it] }
                 val amt = net(l); if (amt.paise <= 0) return@mapNotNull null
-                BreakLine("cat", id ?: 0, c?.name ?: "Miscellaneous", c?.icon?.ifBlank { null } ?: "dots", c?.let { colorOf(it.color) } ?: Ink.textSecondary, amt,
+                SpendLine("cat", id ?: 0, c?.name ?: "Miscellaneous", c?.icon?.ifBlank { null } ?: "dots", c?.let { colorOf(it.color) } ?: Ink.textSecondary, amt,
                     c?.budgetPaise?.takeIf { c.budgetMode == BudgetMode.AMOUNT || c.budgetMode == BudgetMode.FIXED }?.let { Money(it * months) }, c?.budgetMode == BudgetMode.FIXED)
             }
             SpendView.TAGS -> spends.flatMap { t -> t.tags.map { it to t } }.groupBy { it.first.id }.mapNotNull { (id, l) ->
                 val tag = l.first().first
                 val amt = net(l.map { it.second }); if (amt.paise <= 0) return@mapNotNull null
-                BreakLine("tag", id, "#" + tag.name, "tag", colorOf(tag.color), amt, null, false)
+                SpendLine("tag", id, "#" + tag.name, "tag", colorOf(tag.color), amt, null, false)
             }
             SpendView.ACCOUNTS -> spends.groupBy { it.txn.accountId }.mapNotNull { (id, l) ->
                 val a = id?.let { lk.accounts[it] }
                 val amt = net(l); if (amt.paise <= 0) return@mapNotNull null
-                BreakLine("acct", id ?: 0, a?.let(Lookups::accountName) ?: "No account", if (a?.kind == app.trackit.core.model.AccountKind.CASH) "cash" else "bank",
+                SpendLine("acct", id ?: 0, a?.let(Lookups::accountName) ?: "No account", if (a?.kind == app.trackit.core.model.AccountKind.CASH) "cash" else "bank",
                     a?.let { bankColor(it.bank) } ?: Ink.textSecondary, amt, null, false, bank = a?.takeIf { it.kind != app.trackit.core.model.AccountKind.CASH }?.bank)
             }
             SpendView.TRANSFERS -> emptyList()
@@ -279,7 +279,7 @@ fun SpendsScreen(
 }
 
 @Composable
-fun BreakRow(l: BreakLine, hidden: Boolean, total: Money, onClick: () -> Unit) {
+fun BreakRow(l: SpendLine, hidden: Boolean, total: Money, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Open ${l.name}", onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (l.bank != null) BankBadge(l.bank, l.color, 48.dp) else CategoryIcon(l.icon, l.color, 48.dp)
         Spacer(Modifier.width(14.dp))

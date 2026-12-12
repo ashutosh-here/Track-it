@@ -20,6 +20,8 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import app.trackit.AppContainer
+import kotlinx.coroutines.launch
+import app.trackit.data.setHide
 import app.trackit.ui.component.BottomActions
 import app.trackit.ui.component.BottomBar
 import app.trackit.ui.component.EmptyNote
@@ -48,7 +50,14 @@ import app.trackit.ui.theme.T
 
 @Composable
 fun SettingsRoute(c: AppContainer, go: (String) -> Unit, back: () -> Unit) {
-    SettingsScreen(go, back, safety = { SafetyGroups(c, go) })
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val h = app.trackit.ui.component.LocalHide.current
+    SettingsScreen(go, back, extra = {
+        app.trackit.ui.component.CapsLabel("When the eye is closed, hide")
+        app.trackit.ui.component.InkCard {
+            app.trackit.ui.component.HideChoices(h) { w, sp, t -> scope.launch { c.repo.setHide(w, sp, t) } }
+        }
+    }, safety = { SafetyGroups(c, go) })
 }
 
 /** Onboarding step 1 of 3: bank SMS (ON-2). */

@@ -1,5 +1,11 @@
 package app.trackit.ui.screen
 
+import app.trackit.data.sureMerges
+import app.trackit.ui.component.PickerDialog
+import app.trackit.data.mergeAccounts
+import app.trackit.data.setBalance
+import kotlinx.coroutines.flow.mapLatest
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -108,9 +114,15 @@ fun LearnedRoute(vm: LearnedVm, back: () -> Unit) {
 
 // ---------------- Accounts (SM-9) ----------------
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class AccountsVm(private val repo: Repo) : ViewModel() {
     val accounts = repo.observeAccounts().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** Accounts that are surely the same: same bank, same kind, same last four digits (R2-3). */
+    val merges = repo.observeAccounts().mapLatest { repo.sureMerges() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     fun save(a: AccountEntity) { viewModelScope.launch { repo.saveAccount(a) } }
+    fun balance(a: AccountEntity, m: app.trackit.core.model.Money?) { viewModelScope.launch { repo.setBalance(a.id, m) } }
+    fun mergeAll() { viewModelScope.launch { for (g in merges.value) repo.mergeAccounts(g.first().id, g.drop(1).map { it.id }) } }
+    fun merge(keep: AccountEntity, other: AccountEntity) { viewModelScope.launch { repo.mergeAccounts(keep.id, listOf(other.id)) } }
     fun add(name: String, kind: AccountKind, last4: String?) { viewModelScope.launch { repo.saveAccount(AccountEntity(name = name, bank = name, kind = kind, last4 = last4)) } }
 }
 
@@ -121,15 +133,22 @@ fun AccountsRoute(vm: AccountsVm, back: () -> Unit) {
     ScreenFrame(top = { TopBar("Accounts and cards", back) { PlainIconButton(TrackitIcons.Plus, "Add an account", { adding = true }) } }) {
         Text("Accounts are made for you from SMS and imports. Rename them, set a balance, or choose which count in net worth.", style = T.label, color = Ink.textSecondary)
         val l = list ?: return@ScreenFrame
+        val merges by vm.merges.collectAsStateWithLifecycle()
+        if (merges.isNotEmpty()) InkCard {
+            Text("${merges.sumOf { it.size - 1 }} accounts look like the same one", style = T.bodyM, color = Ink.text)
+            for (g in merges) Text(g.joinToString(" and ") { Lookups.accountName(it) }, style = T.label, color = Ink.textSecondary)
+            app.trackit.ui.component.PrimaryButton("Merge them", vm::mergeAll)
+        }
         if (l.isEmpty()) EmptyNote("No accounts yet.")
-        for (a in l) AccountCard(a, vm::save)
+        for (a in l) AccountCard(a, l, vm::save, { m -> vm.balance(a, m) }, { other -> vm.merge(other, a) })
         Spacer(Modifier.height(16.dp))
     }
     if (adding) AddAccountDialog({ adding = false }) { n, k, d -> vm.add(n, k, d); adding = false }
 }
 
 @Composable
-private fun AccountCard(a: AccountEntity, save: (AccountEntity) -> Unit) {
+private fun AccountCard(a: AccountEntity, all: List<AccountEntity>, save: (AccountEntity) -> Unit, balance: (app.trackit.core.model.Money?) -> Unit, mergeInto: (AccountEntity) -> Unit) {
+    var merging by androidx.compose.runtime.remember(a.id) { androidx.compose.runtime.mutableStateOf(false) }
     var name by androidx.compose.runtime.remember(a.id) { androidx.compose.runtime.mutableStateOf(a.name) }
     var bal by androidx.compose.runtime.remember(a.id) { androidx.compose.runtime.mutableStateOf(a.balancePaise?.let { app.trackit.core.model.Money(it).toBigDecimal().stripTrailingZeros().toPlainString() } ?: "") }
     InkCard {
@@ -137,10 +156,14 @@ private fun AccountCard(a: AccountEntity, save: (AccountEntity) -> Unit) {
         InkField(name, { name = it; if (it.isNotBlank()) save(a.copy(name = it.trim())) }, "Name")
         InkField(bal, { v ->
             bal = app.trackit.ui.component.IndianGrouping.clean(v)
-            save(a.copy(balancePaise = app.trackit.core.model.Money.parse(bal)?.paise, balanceAt = System.currentTimeMillis()))
+            balance(app.trackit.core.model.Money.parse(bal))
         }, if (a.kind == AccountKind.CREDIT_CARD) "Amount owed (optional)" else "Balance (optional)",
             keyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
         ToggleRow("Count in net worth", null, a.includeInNetWorth, { save(a.copy(includeInNetWorth = it)) })
+        if (a.kind != AccountKind.CREDIT_CARD) ToggleRow("Emergency money", "Counts toward your emergency fund", a.emergency, { save(a.copy(emergency = it)) })
         ToggleRow("Archived", null, a.archived, { save(a.copy(archived = it)) })
+        val others = all.filter { it.id != a.id && it.kind != AccountKind.CASH && a.kind != AccountKind.CASH }
+        if (others.isNotEmpty()) app.trackit.ui.component.TextAction("Merge into another account", { merging = true }, Ink.wealth)
     }
+    if (merging) PickerDialog("Merge ${Lookups.accountName(a)} into", all.filter { it.id != a.id && it.kind != AccountKind.CASH }, { Lookups.accountName(it) }, { mergeInto(it); merging = false }, { merging = false })
 }
