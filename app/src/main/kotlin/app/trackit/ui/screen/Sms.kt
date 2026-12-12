@@ -208,7 +208,7 @@ private fun BankTile(name: String, count: Int?, on: Boolean, modifier: Modifier,
     ) {
         Column(Modifier.weight(1f)) {
             Text(name, style = T.bodyM, color = if (on) Ink.text else Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            count?.let { Text("$it messages", style = T.small, color = Ink.textMuted) }
+            count?.let { Text(if (it == 1) "1 message" else "$it messages", style = T.small, color = Ink.textMuted) }
         }
         if (on) Icon(TrackitIcons.Check, null, tint = Ink.wealth, modifier = Modifier.size(18.dp))
     }

@@ -78,7 +78,7 @@ fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, extra: @Composable ()
             SettingsRow(TrackitIcons.Message, "Banks and cards from SMS", "") { go(Routes.SMS_SENDERS) },
             SettingsRow(TrackitIcons.Check, "New from SMS to check", "") { go(Routes.REVIEW) },
             SettingsRow(TrackitIcons.Transfer, "Income, transfers and card bills", "") { go(Routes.LINKS) },
-            SettingsRow(TrackitIcons.Bolt, "Notifications", "") { go(Routes.NOTIFY) },
+            SettingsRow(TrackitIcons.Bell, "Notifications", "") { go(Routes.NOTIFY) },
         ))
         safety()
         SettingsGroup("Your data", listOf(

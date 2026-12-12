@@ -48,4 +48,14 @@ class MonthReportTest {
         assertEquals(r(-3_000), rep.underCap)
         assertEquals(0, rep.keptPct)
     }
+
+    @Test fun investingMoreThanThePayLeftComesFromSavings() {
+        val items = listOf(i(1, 1_00_600, TxnType.INCOME), i(3, 24_600, TxnType.EXPENSE, 1))
+        val rep = MonthReport.of(nov, items, invested = r(1_00_000), cap = r(35_000))
+        assertEquals(r(76_000), rep.kept)
+        assertEquals(76, rep.keptPct)
+        assertEquals(Money.ZERO, rep.leftOver)
+        assertEquals(0, rep.leftPct)
+        assertEquals(r(24_000), rep.fromSavings)
+    }
 }

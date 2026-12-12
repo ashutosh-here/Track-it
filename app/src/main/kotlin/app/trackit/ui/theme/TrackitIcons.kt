@@ -36,6 +36,7 @@ object TrackitIcons {
     val Receipt: ImageVector by lazy { icon("Receipt", "M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z", "M9 8h6M9 12h6") }
     val Trend: ImageVector by lazy { icon("Trend", "M3 17l6-6 4 4 8-8", "M15 7h6v6") }
     val Target: ImageVector by lazy { icon("Target", "M3.0 12.0a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0", "M7.0 12.0a5.0 5.0 0 1 0 10.0 0a5.0 5.0 0 1 0 -10.0 0", "M11.0 12.0a1.0 1.0 0 1 0 2.0 0a1.0 1.0 0 1 0 -2.0 0") }
+    val Bell: ImageVector by lazy { icon("Bell", "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.94 1.94 0 0 0 3.4 0") }
     val Clock: ImageVector by lazy { icon("Clock", "M3.0 12.0a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0", "M12 7v5l3 2") }
     val Bank: ImageVector by lazy { icon("Bank", "M3 10 12 4l9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18") }
     val Note: ImageVector by lazy { icon("Note", "M4 4h16v16H4z", "M8 9h8M8 13h8M8 17h5") }

@@ -28,10 +28,12 @@ data class MonthReport(
     private fun pct(m: Money) = if (income.paise <= 0) 0 else Math.round(m.paise * 100.0 / income.paise).toInt()
     val investedPct get() = pct(invested)
     val spentPct get() = pct(spent)
-    val leftPct get() = if (income.paise <= 0) 0 else 100 - investedPct - spentPct
-    /** What was kept: invested or left in the bank (RP-2). */
-    val kept: Money get() = invested + leftOver
-    val keptPct: Int get() = if (income.paise <= 0) 0 else (investedPct + leftPct).coerceIn(0, 100)
+    val leftPct get() = if (income.paise <= 0 || leftOver.paise <= 0) 0 else (100 - investedPct - spentPct).coerceAtLeast(0)
+    /** What was kept: pay not spent, so invested or left in the bank (RP-2). */
+    val kept: Money get() = (income - spent).let { if (it.paise < 0) Money.ZERO else it }
+    val keptPct: Int get() = if (income.paise <= 0) 0 else (100 - spentPct).coerceIn(0, 100)
+    /** Invested beyond what the month's pay left after spending, so it came from money already saved. */
+    val fromSavings: Money get() = (invested + spent - income).let { if (it.paise < 0 || income.paise <= 0) Money.ZERO else it }
     /** Positive when under the cap, negative when over. */
     val underCap: Money? get() = cap?.let { it - spent }
 

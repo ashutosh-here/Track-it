@@ -238,7 +238,8 @@ fun ReportScreen(s: ReportState, back: () -> Unit, go: (String) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(if (r.income.isZero) "Your month" else "You kept ${r.keptPct}% of your pay", style = T.display, color = Ink.text)
             if (!r.income.isZero) Text(
-                "${Rupees.format(r.kept)} of ${Rupees.format(r.income)} went into investments or stayed in the bank.",
+                "${Rupees.format(r.kept)} of ${Rupees.format(r.income)} went into investments or stayed in the bank." +
+                    if (r.fromSavings.isZero) "" else " You also invested ${Rupees.format(r.fromSavings)} from money you already had.",
                 style = T.body, color = Ink.textSecondary,
             )
         }

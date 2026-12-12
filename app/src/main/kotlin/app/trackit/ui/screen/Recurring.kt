@@ -503,7 +503,7 @@ fun RecurringEditScreen(s: RecurringEditState, vm: RecurringEditVm, back: () -> 
         "day" -> PickerDialog("On which day", (1..31).toList(), { if (it >= 29) "${ordinal(it)} (or the last day)" else ordinal(it) }, { d -> vm.update { it.copy(day = d) }; picker = "" }, { picker = "" })
         "riseMonth" -> PickerDialog("Rises in", Month.entries.toList(), { it.getDisplayName(TextStyle.FULL, Locale.ENGLISH) }, { m -> vm.update { it.copy(riseMonth = m.value) }; picker = "" }, { picker = "" })
         "ends" -> PickerDialog("Ends", listOf(0, -1, 3, 6, 12, 24, 36, 60), {
-            when (it) { 0 -> "Never"; -1 -> "On a date"; else -> "After $it payments" }
+            when (it) { 0 -> "Never"; -1 -> "On a date"; 1 -> "After 1 payment"; else -> "After $it payments" }
         }, { n ->
             when (n) {
                 0 -> { vm.update { it.copy(endDate = null, maxCount = null) }; picker = "" }
