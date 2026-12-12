@@ -30,15 +30,14 @@ data class Lookups(
             when (e.type) {
                 TxnType.TRANSFER -> add("Transfer")
                 TxnType.CARD_PAYMENT -> add("Card payment")
-                TxnType.REFUND -> add(cat?.name?.let { "Refund · $it" } ?: "Refund")
-                else -> add(cat?.name ?: "No category")
+                TxnType.REFUND -> add("Refund")
+                else -> Unit
             }
             when (e.type) {
                 // A move names both ends, so it doesn't read like a spend from one account.
                 TxnType.TRANSFER, TxnType.CARD_PAYMENT -> accountLabel(e.accountId)?.let { add("from $it") }
                 else -> accountLabel(e.accountId)?.let { add(it) }
             }
-            if (e.recurringId != null) add("repeats monthly")
             // Today's items show the time; older ones, as on Home's Recent list, show the day instead.
             if (showTime) clock.today().let { today -> add(if (at.toLocalDate() == today) Fmt.time(at) else Fmt.date(at.toLocalDate(), today)) }
         }
@@ -54,7 +53,8 @@ data class Lookups(
             subtitle = parts.joinToString(" · "),
             amount = Money(e.amountPaise),
             type = e.type,
-            color = cat?.let { colorOf(it.color) } ?: Ink.textSecondary,
+            color = if (e.type.isMove) Ink.textSecondary else cat?.let { colorOf(it.color) } ?: Ink.textSecondary,
+            icon = if (e.type.isMove) "swap" else cat?.icon?.ifBlank { null } ?: "dots",
             tags = t.tags.map { it.name to colorOf(it.color) },
         )
     }
@@ -65,7 +65,7 @@ data class Lookups(
 
         fun accountName(a: AccountEntity): String = when (a.kind) {
             AccountKind.CASH -> a.name
-            else -> if (a.last4 != null && !a.name.contains(a.last4)) "${a.name} ·${a.last4}" else a.name
+            else -> if (a.last4 != null && !a.name.contains(a.last4)) "${a.name} ${a.last4}" else a.name
         }
     }
 }

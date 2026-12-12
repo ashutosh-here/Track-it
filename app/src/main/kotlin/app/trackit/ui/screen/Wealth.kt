@@ -1,5 +1,30 @@
 package app.trackit.ui.screen
 
+import app.trackit.core.insights.PartKind
+import app.trackit.core.insights.PartSource
+import app.trackit.core.wealth.GrowthView
+import app.trackit.data.HideState
+import app.trackit.data.observeHide
+import app.trackit.data.toggleEye
+import app.trackit.data.setHide
+import app.trackit.data.netWorthParts
+import app.trackit.data.emergencyMoney
+import app.trackit.data.growth
+import app.trackit.ui.component.EyeButton
+import app.trackit.ui.component.HeaderButton
+import app.trackit.ui.component.HideSheet
+import app.trackit.ui.component.BankBadge
+import app.trackit.ui.component.bankColor
+import app.trackit.ui.component.moneyText
+import app.trackit.ui.component.Fmt
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.mapLatest
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -102,28 +127,43 @@ object Groups {
     fun monthYear(d: LocalDate): String = d.format(monthYear)
 }
 
+/** A bank's share of the money in accounts (R2-27). */
+data class BankLine(val bank: String, val name: String, val amount: Money, val note: String, val cash: Boolean)
+data class TypeLine(val type: String, val amount: Money, val share: Int)
+
 data class WealthState(
-    val period: Period,
+    val period: Period?,
     val today: LocalDate,
+    val from: LocalDate,
     val view: WealthView,
     val notes: Map<Long, String>,
     val hasHoldings: Boolean,
+    val netWorth: Money,
+    val growth: GrowthView,
+    val banks: List<BankLine>,
+    val types: List<TypeLine>,
+    val growthPct: String?,
 )
 
-/** WL-6, WL-9: net worth over a period, allocation, the emergency fund and every holding. */
+/** Wealth (WL-6, R2-27): all time first, grew / put in / market, worth against put in, by bank, by type, the emergency check and every holding. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class WealthVm(private val repo: Repo) : ViewModel() {
+class WealthVm(val repo: Repo) : ViewModel() {
     private val clock = repo.clock
-    private val period = MutableStateFlow<Period>(Period.LastMonths(12))
+    private val period = MutableStateFlow<Period?>(null)
     private val spend = repo.observeRange(clock.today().withDayOfMonth(1).minusMonths(3), clock.today())
+    val hide: StateFlow<HideState> = repo.observeHide().stateIn(viewModelScope, SharingStarted.Eagerly, HideState(false, true, true, false))
 
     val state: StateFlow<WealthState?> = combine(
         period,
         combine(repo.observeHoldings(), repo.observeAssetTypes(), repo.observeHoldingValues()) { h, t, v -> Triple(h, t, v) },
         repo.observeAccounts(),
         combine(repo.observeSettings(), repo.observeRecurring(), spend) { s, r, sp -> Triple(s, r, sp) },
-    ) { p, (holdings, types, values), accounts, (settings, rec, spendTxns) ->
+    ) { p, hv, accounts, srs -> Quad4(p, hv, accounts, srs) }.mapLatest { (p, hv, accounts, srs) ->
+        val (holdings, types, values) = hv
+        val (settings, rec, spendTxns) = srs
         val today = clock.today()
+        val first = listOfNotNull(values.minOfOrNull { it.date }?.let(LocalDate::parse)).minOrNull() ?: today.minusMonths(1)
+        val range = p?.range(today) ?: app.trackit.core.period.DateRange(first, today)
         val infos = Groups.infos(holdings, types)
         val balances = WealthScreenMath.balances(accounts)
         val byMonth = HashMap<YearMonth, Money>()
@@ -138,7 +178,9 @@ class WealthVm(private val repo: Repo) : ViewModel() {
         }
         val essential = settings[Settings.ESSENTIAL_MONTHLY]?.toLongOrNull()?.let(::Money) ?: WealthView.averageMonthlySpend(byMonth, today)
         val months = settings[Settings.EMERGENCY_MONTHS]?.toIntOrNull() ?: 6
-        val view = WealthView.of(infos, WealthScreenMath.points(values), p.range(today), balances, balances, essential, months)
+        val base = WealthView.of(infos, WealthScreenMath.points(values), range, balances, balances, essential, months)
+        // R2-8: only money marked for emergencies counts.
+        val view = base.copy(emergency = base.emergency.copy(reachable = repo.emergencyMoney() ?: Money.ZERO))
         val sips = rec.map { it.rule }.filter { it.kind == RecurringKind.INVESTMENT && it.holdingId != null && !it.paused }.groupBy { it.holdingId!! }
         val typeOf = types.associateBy { it.id }
         val notes = holdings.associate { h ->
@@ -150,99 +192,160 @@ class WealthVm(private val repo: Repo) : ViewModel() {
             h.maturityDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { parts += (if (it.isBefore(today)) "matured " else "matures ") + Groups.monthYear(it) }
             h.id to parts.joinToString(" · ")
         }
-        WealthState(p, today, view, notes, infos.isNotEmpty())
+        val parts = repo.netWorthParts()
+        val banks = parts.filter { (it.kind == PartKind.ACCOUNT || it.kind == PartKind.CASH) && it.amount != null }.map { pt ->
+            BankLine(
+                pt.bank.ifBlank { pt.name }, pt.name, pt.amount!!,
+                when (pt.source) {
+                    PartSource.SMS -> "Last SMS balance" + (pt.asOf?.let { " · " + Fmt.dayLabel(it, today) } ?: "")
+                    PartSource.HAND -> "Set by you"
+                    PartSource.COMPUTED -> "Set by you, minus cash spends"
+                    else -> ""
+                },
+                pt.kind == PartKind.CASH,
+            )
+        }.sortedByDescending { it.amount.paise }
+        val totalHold = view.lines.fold(Money.ZERO) { a, l -> a + l.end }
+        val typeLines = view.lines.groupBy { it.info.type }.map { (t, l) ->
+            val amt = l.fold(Money.ZERO) { a, x -> a + x.end }
+            TypeLine(t, amt, if (totalHold.paise > 0) Math.round(amt.paise * 100.0 / totalHold.paise).toInt() else 0)
+        }.sortedByDescending { it.amount.paise }
+        val growth = GrowthView.of(infos, WealthScreenMath.points(values), range.from, range.to)
+        val pct = if (view.start.paise > 0) {
+            val x = (view.end.paise - view.start.paise) * 100.0 / view.start.paise
+            (if (x < 0) "−" else "+") + String.format(java.util.Locale.ENGLISH, "%.1f%%", kotlin.math.abs(x))
+        } else repo.growth(183).percentText()
+        WealthState(p, today, range.from, view, notes, infos.isNotEmpty(), Money(parts.sumOf { it.signed.paise }), growth, banks, typeLines, pct)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun period(p: Period) { period.value = p }
+    fun period(p: Period?) { period.value = p }
     fun target(months: Int) = viewModelScope.launch { repo.putSetting(Settings.EMERGENCY_MONTHS, months.toString()) }
 }
 
+private data class Quad4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun WealthRoute(vm: WealthVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
-    s?.let { WealthScreen(it, vm::period, { m -> vm.target(m) }, go, tab) }
+    val h by vm.hide.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var sheet by remember { mutableStateOf(false) }
+    var periods by remember { mutableStateOf(false) }
+    s?.let { WealthScreen(it, h, { m -> vm.target(m) }, go, tab, onEye = { scope.launch { vm.repo.toggleEye() } }, onHideSettings = { sheet = true }, onPeriod = { periods = true }) }
+    if (sheet) HideSheet(h, { w, sp, t -> scope.launch { vm.repo.setHide(w, sp, t) } }) { sheet = false }
+    if (periods && s != null) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { periods = false }, containerColor = Ink.surface) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Show wealth for", style = T.titleS, color = Ink.text)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                app.trackit.ui.component.Chip("All time", s!!.period == null, { vm.period(null); periods = false })
+                for (n in listOf(3, 6, 12, 36)) app.trackit.ui.component.Chip(Period.LastMonths(n).label(), s!!.period == Period.LastMonths(n), { vm.period(Period.LastMonths(n)); periods = false })
+            }
+        }
+    }
 }
 
 @Composable
-fun WealthScreen(s: WealthState, period: (Period) -> Unit, target: (Int) -> Unit, go: (String) -> Unit, tab: (Tab) -> Unit) {
+fun WealthScreen(
+    s: WealthState, h: HideState, target: (Int) -> Unit, go: (String) -> Unit, tab: (Tab) -> Unit,
+    onEye: () -> Unit = {}, onHideSettings: () -> Unit = {}, onPeriod: () -> Unit = {},
+) {
     var pickTarget by remember { mutableStateOf(false) }
     val v = s.view
+    val hidden = h.hideWealth
+    fun m(x: Money) = moneyText(x, hidden)
+    fun signed(x: Money) = if (hidden) "••••" else (if (x.isNegative) "−" + Rupees.format(-x) else "+" + Rupees.format(x))
     ScreenFrame(bottom = { BottomBar(Tab.WEALTH, tab) }) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Wealth", style = T.title, color = Ink.text, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(if (s.period == null) "Since ${Groups.monthYear(s.from)}" else s.period.label(), style = T.label, color = Ink.textSecondary)
+                Text("Wealth", style = T.title, color = Ink.text)
+            }
+            HeaderButton("cal", "Pick period") { onPeriod() }
+            Spacer(Modifier.width(10.dp))
+            EyeButton(h.on, onEye, onHideSettings)
+            Spacer(Modifier.width(10.dp))
             RoundIconButton(TrackitIcons.Plus, "Add to wealth", { go(Routes.ASSET_TYPES) })
         }
-        if (!s.hasHoldings && v.balances.isZero) {
+        if (!s.hasHoldings && s.banks.isEmpty()) {
             EmptyNote("Add your funds, deposits, PF, gold or anything else you own to see your net worth grow.")
             PrimaryButton("Add what you own", { go(Routes.ASSET_TYPES) })
             return@ScreenFrame
         }
-        PeriodChips(s.period, s.today, period, showRange = false)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Net worth", style = T.label, color = Ink.textSecondary)
-            Amount(v.end, T.amountXL)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val up = !v.change.isNegative
-            val since = "${v.range.from.minusDays(1).dayOfMonth} ${Groups.monthYear(v.range.from.minusDays(1))}"
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(if (up) TrackitIcons.ArrowUp else TrackitIcons.ArrowDown, null, tint = if (up) Ink.wealth else Ink.spend, modifier = Modifier.size(16.dp).padding(top = 2.dp))
-                Text(
-                    "${Rupees.format(if (up) v.change else -v.change)} ${if (up) "up" else "down"} in ${s.period.label().lowercase()}, from ${Rupees.format(v.start)} on $since",
-                    style = T.label, color = if (up) Ink.wealth else Ink.spend,
-                )
+        InkCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Net worth · " + (if (s.period == null) "all time" else s.period.label().lowercase()), style = T.label, color = Ink.textSecondary, modifier = Modifier.weight(1f))
+                Text("Where from ›", style = T.labelM, color = Ink.wealth, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { go(Routes.NET_WORTH) }.padding(6.dp))
             }
-            Row(
-                Modifier.clip(RoundedCornerShape(14.dp)).background(Ink.surfaceRaised).clickable(role = Role.Button) { go(Routes.GROWTH) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(TrackitIcons.Trend, null, tint = Ink.text, modifier = Modifier.size(18.dp))
-                Text("Growth", style = T.bodyM, color = Ink.text)
+            Text(if (hidden) (s.growthPct ?: "••••") else Rupees.format(s.netWorth), style = T.amountXL, color = Ink.text, modifier = Modifier.testTag("net-worth"))
+            if (hidden) Text(if (s.growthPct != null) "growth in this period" else "growth shows after a few weeks", style = T.label, color = Ink.textMuted)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Stat3("Grew", signed(v.change), if (v.change.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f))
+                Stat3("Put in", m(v.putIn), Ink.text, Modifier.weight(1f))
+                Stat3("Market", signed(v.market), if (v.market.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f))
             }
-        }
-        if (v.groups.isNotEmpty()) InkCard {
-            SplitBar(v.groups.map { it.value.paise.toDouble() to Groups.color(it.group) }, height = 10.dp)
-            v.groups.chunked(2).forEach { row ->
+            if (s.growth.worth.size >= 2) {
+                GrowthChart(s.growth, Modifier.fillMaxWidth().height(150.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    row.forEach { g ->
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Dot(Groups.color(g.group), 10.dp)
-                            Text(g.group, style = T.label, color = Ink.textSecondary, modifier = Modifier.weight(1f))
-                            Text("${g.share}%", style = T.amountS, color = Ink.text)
+                    Legend("Worth", false); Legend("Put in", true)
+                    Spacer(Modifier.weight(1f))
+                    Text("${Groups.monthYear(s.from)} to ${Groups.monthYear(s.today)}", style = T.small, color = Ink.textMuted)
+                }
+            } else Text("The chart fills in once your investments have a few values over time.", style = T.label, color = Ink.textMuted)
+            Text("Growth from the market only is what changed beyond the money you put in.", style = T.small, color = Ink.textMuted)
+        }
+        if (s.banks.isNotEmpty()) {
+            CapsLabel("By bank · balances from SMS", Modifier.padding(top = 4.dp))
+            InkCard {
+                val max = s.banks.maxOf { it.amount.paise }.coerceAtLeast(1)
+                for (b in s.banks) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (b.cash) app.trackit.ui.component.CategoryIcon("cash", Ink.cashBar, 40.dp) else BankBadge(b.bank, bankColor(b.bank), 40.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (b.cash) "Cash wallet" else b.name, style = T.bodyM, color = Ink.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(m(b.amount), style = T.amount, color = Ink.text)
                         }
+                        Bar((b.amount.paise.toDouble() / max).coerceIn(0.0, 1.0), if (b.cash) Ink.cashBar else bankColor(b.bank))
+                        if (b.note.isNotBlank()) Text(b.note, style = T.small, color = Ink.textMuted)
                     }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
-        EmergencyCard(s, onClick = { pickTarget = true })
+        if (s.types.isNotEmpty()) {
+            CapsLabel("By type", Modifier.padding(top = 4.dp))
+            InkCard {
+                SplitBar(s.types.map { it.amount.paise.toDouble() to holdingColor(it.type) }, height = 10.dp)
+                for (t in s.types) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    app.trackit.ui.component.CategoryIcon(holdingIcon(t.type), holdingColor(t.type), 36.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(t.type, style = T.body, color = Ink.text, modifier = Modifier.weight(1f))
+                    Text("${t.share}%", style = T.amountS, color = Ink.textSecondary)
+                    Spacer(Modifier.width(12.dp))
+                    Text(m(t.amount), style = T.amount, color = Ink.text)
+                }
+            }
+        }
+        EmergencyCard(s, hidden, onClick = { pickTarget = true })
         CapsLabel("Everything you own", Modifier.padding(top = 4.dp))
         for (l in v.lines) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { go(Routes.assetEdit(l.info.id)) }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                app.trackit.ui.component.CategoryIcon(holdingIcon(l.info.type), holdingColor(l.info.type), 40.dp)
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(l.info.name, style = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(s.notes[l.info.id] ?: l.info.type, style = T.small, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Amount(l.end, T.amount)
+                    Text(m(l.end), style = T.amount, color = Ink.text)
                     val c = l.change
-                    Text(
-                        (if (c.isNegative) "−" + Rupees.format(-c) else "+" + Rupees.format(c)) + " · ${l.share}%",
-                        style = T.amountS, color = if (c.isNegative) Ink.spend else Ink.wealth,
-                    )
+                    val pct = if (l.start.paise > 0) " · " + (if (c.isNegative) "−" else "+") + "%.1f%%".format(kotlin.math.abs(c.paise * 100.0 / l.start.paise)) else ""
+                    Text(if (hidden) pct.removePrefix(" · ").ifBlank { "${l.share}%" } else signed(c) + " · ${l.share}%", style = T.amountS, color = if (c.isNegative) Ink.spend else Ink.wealth)
                 }
             }
-        }
-        if (!v.balances.isZero) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Bank balances", style = T.body, color = Ink.text)
-                Text("Accounts you count in net worth", style = T.small, color = Ink.textMuted)
-            }
-            Amount(v.balances, T.amount)
         }
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { go(Routes.ASSET_TYPES) }.padding(vertical = 12.dp),
@@ -259,7 +362,15 @@ fun WealthScreen(s: WealthState, period: (Period) -> Unit, target: (Int) -> Unit
 }
 
 @Composable
-private fun EmergencyCard(s: WealthState, onClick: () -> Unit) {
+private fun Stat3(label: String, value: String, color: Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, style = T.small, color = Ink.textMuted)
+        Text(value, style = T.amountS, color = color, maxLines = 1)
+    }
+}
+
+@Composable
+private fun EmergencyCard(s: WealthState, hidden: Boolean, onClick: () -> Unit) {
     val e = s.view.emergency
     InkCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -278,7 +389,7 @@ private fun EmergencyCard(s: WealthState, onClick: () -> Unit) {
         } else {
             Bar(e.fraction, if (e.covered) Ink.wealth else Ink.spend)
             Text(
-                "${Rupees.format(e.reachable)} you can reach within a day, against a ${Rupees.format(e.target)} target (${e.targetMonths} months of ${Rupees.format(e.monthly)}).",
+                if (hidden) "${(e.fraction * 100).toInt()}% of a ${e.targetMonths} month target, from money you marked for emergencies." else "${Rupees.format(e.reachable)} you marked for emergencies and can reach within a day, against a ${Rupees.format(e.target)} target (${e.targetMonths} months of ${Rupees.format(e.monthly)}).",
                 style = T.label, color = Ink.textSecondary,
             )
         }

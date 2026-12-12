@@ -111,7 +111,7 @@ fun LinksRoute(vm: LinksVm, back: () -> Unit) {
     ScreenFrame(top = { TopBar("Income and transfers", back) }) {
         for (q in st.questions) InkCard(padding = PaddingValues(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Is this a move between your accounts?", style = T.bodyM, color = Ink.text)
+                Text("Is this a transfer between your accounts?", style = T.bodyM, color = Ink.text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${Rupees.format(q.amount)} out of ${q.from}", style = T.body, color = Ink.textSecondary)
@@ -121,15 +121,15 @@ fun LinksRoute(vm: LinksVm, back: () -> Unit) {
                 }
                 Text(q.note, style = T.label, color = Ink.textMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryButton("No, keep both", { vm.answer(q.smsId, false) }, Modifier.weight(1f))
-                    PrimaryButton("Yes, a transfer", { vm.answer(q.smsId, true) }, Modifier.weight(1f))
+                    SecondaryButton("No, keep separate", { vm.answer(q.smsId, false) }, Modifier.weight(1f))
+                    PrimaryButton("Yes, it's a transfer", { vm.answer(q.smsId, true) }, Modifier.weight(1f))
                 }
             }
         }
         CapsLabel("Recognised income")
         if (st.income.isEmpty()) EmptyNote("Pick a category for a credit once, like Salary, and later credits from the same sender into the same account get it too.")
         else Group(st.income.map { Triple(it.category, it.line, null as (() -> Unit)?) })
-        CapsLabel("Your accounts, so moves between them are not counted")
+        CapsLabel("Your accounts, so transfers between them are not counted")
         Group(st.accounts.map { o -> Triple(o.label, o.line, if (o.a.kind == AccountKind.BANK) ({ edit = o.a }) else null) })
         Text("Your answers teach the app, the same way it learns categories.", style = T.label, color = Ink.textMuted)
         Spacer(Modifier.height(16.dp))

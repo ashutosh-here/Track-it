@@ -153,7 +153,7 @@ private fun SplitLine(label: String, value: String, color: androidx.compose.ui.g
 }
 
 @Composable
-private fun Legend(text: String, dashed: Boolean) {
+internal fun Legend(text: String, dashed: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Canvas(Modifier.width(18.dp).height(8.dp)) {
             drawLine(
@@ -166,7 +166,7 @@ private fun Legend(text: String, dashed: Boolean) {
 }
 
 @Composable
-private fun GrowthChart(v: GrowthView, modifier: Modifier) {
+internal fun GrowthChart(v: GrowthView, modifier: Modifier) {
     val worth = v.worth.map { it.second.paise.toDouble() }
     val put = v.putInLine.map { it.second.paise.toDouble() }
     val all = worth + put

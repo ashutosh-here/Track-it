@@ -56,6 +56,10 @@ import app.trackit.core.model.TxnType
 import app.trackit.core.period.Period
 import app.trackit.core.plan.MonthPlan
 import app.trackit.data.AssetGroup
+import app.trackit.core.insights.PartKind
+import app.trackit.core.insights.PartSource
+import app.trackit.data.netWorthParts
+import app.trackit.data.emergencyMoney
 import app.trackit.data.HoldingEntity
 import app.trackit.data.RecurringEntity
 import app.trackit.data.RecurringKind
@@ -359,7 +363,7 @@ class EndToEndTest {
         check("transfer goes HDFC to Kotak", moves12.singleOrNull()?.accountId == hdfc?.id && moves12.singleOrNull()?.toAccountId == kotak?.id, "$moves12 hdfc=${hdfc?.id} kotak=${kotak?.id}")
         ids["transfer"] = moves12.singleOrNull()?.id ?: 0
         val shownTransfer = waitFor(10_000) { notes().firstOrNull { title(it).startsWith("₹12,000 moved") } }
-        check("transfer notification names both accounts", shownTransfer != null && title(shownTransfer) == "₹12,000 moved to Kotak Bank ·6620" && text(shownTransfer).contains("not counted"), allNotes())
+        check("transfer notification names both accounts", shownTransfer != null && title(shownTransfer) == "₹12,000 moved to Kotak 6620" && text(shownTransfer).contains("not counted"), allNotes())
         check("only one notification for the transfer", notes().count { title(it).contains("12,000") } == 1, allNotes())
         ids["transferNote"] = shownTransfer?.id?.toLong() ?: 0
         check("both transfer messages recorded", m5 != null && m6 != null)
@@ -370,7 +374,7 @@ class EndToEndTest {
         val bills = txns().filter { it.amountPaise == 24_310_00L }
         check("card bill is one card payment", bills.size == 1 && bills[0].type == TxnType.CARD_PAYMENT && !bills[0].countsInCap && bills[0].toAccountId == card?.id, "$bills")
         val billNote = waitFor(10_000) { notes().firstOrNull { title(it).contains("bill paid") } }
-        check("card bill notification", billNote != null && title(billNote) == "₹24,310 HDFC Card ·7788 bill paid" && billNote.notification.actions?.map { it.title.toString() } == listOf("Not a card bill", "Looks right"), allNotes())
+        check("card bill notification", billNote != null && title(billNote) == "₹24,310 HDFC Card 7788 bill paid" && billNote.notification.actions?.map { it.title.toString() } == listOf("Not a card bill", "Looks right"), allNotes())
         check("only one notification for the card bill", notes().count { title(it).contains("24,310") } == 1, allNotes())
         ids["billNote"] = billNote?.id?.toLong() ?: 0
 
@@ -514,7 +518,14 @@ class EndToEndTest {
         rule.onNode(hasContentDescription("Amount")).performTextInput("1250")
         rule.onNode(hasContentDescription("Payee")).performTextInput("Vet clinic")
         settle(800)
+        check("Paid from is filled with the last used account", exists("Paid from", substring = true))
+        click("More")
+        settle(500)
+        shot("add-category-picker")
         click("Pets")
+        settle(500)
+        click("More details")
+        settle(500)
         click("Weekend")
         click("Friends")
         rule.onNode(hasContentDescription("Note")).apply { runCatching { performScrollTo() } }.performTextInput("Annual shots")
@@ -578,6 +589,8 @@ class EndToEndTest {
         show(Routes.SPENDS)
         shot("spends-this-month")
         for ((label, p) in listOf("This month" to Period.ThisMonth, "3 months" to Period.LastMonths(3), "6 months" to Period.LastMonths(6), "1 year" to Period.LastMonths(12))) {
+            rule.onNode(hasContentDescription("Pick period")).performClick()
+            settle(600)
             click(label)
             settle(800)
             val s = rs(spent(p)); val i = rs(cameIn(p))
@@ -616,12 +629,18 @@ class EndToEndTest {
         for ((months, v) in listOf(14L to 1_00_000_00L, 8L to 1_10_000_00L, 4L to 1_20_000_00L, 1L to 1_30_000_00L)) c.repo.updateWorth(id, Money(v), today.minusMonths(months))
         c.repo.updateWorth(id, Money(1_40_000_00), today)
         show(Routes.WEALTH)
-        shot("wealth-1-year")
-        for ((label, up) in listOf("This month" to 10_000_00L, "3 months" to 20_000_00L, "6 months" to 30_000_00L, "1 year" to 40_000_00L)) {
+        shot("wealth-all-time")
+        check("Wealth opens on all time", waitText("Net worth · all time"))
+        for ((label, up) in listOf("3 months" to 20_000_00L, "6 months" to 30_000_00L, "1 year" to 40_000_00L)) {
+            rule.onNode(hasContentDescription("Pick period")).performClick()
+            settle(600)
             click(label)
-            val want = "${rs(up)} up in ${label.lowercase()}"
-            check("Wealth $label: $want", waitText(want, substring = true), "expected '$want'")
+            val want = "+${rs(up)}"
+            check("Wealth $label: grew $want", waitText(want), "expected '$want'")
         }
+        rule.onNode(hasContentDescription("Pick period")).performClick()
+        settle(600)
+        click("All time")
         // Every built-in asset type and one of the user's own.
         val art = c.repo.addAssetType("Art", AssetGroup.OTHER)
         var k = 1L
@@ -636,10 +655,18 @@ class EndToEndTest {
         val accounts = c.db.accounts().all().filter { it.includeInNetWorth && !it.archived && it.balancePaise != null }
         val balances = accounts.sumOf { if (it.kind == AccountKind.CREDIT_CARD) -it.balancePaise!! else it.balancePaise!! }
         check("every asset type has a holding (${c.db.wealth().types().size} types, Art included)", c.db.wealth().types().all { t -> holdings.any { it.assetTypeId == t.id } } && art > 0)
+        val parts = c.repo.netWorthParts()
+        val partsTotal = parts.sumOf { it.signed.paise }
+        check("net worth parts hold every holding (${rs(worth)})", parts.filter { it.kind == PartKind.HOLDING }.sumOf { it.amount?.paise ?: 0 } == worth, "$parts")
+        check("no account part without a source", parts.none { it.amount != null && it.source == PartSource.NONE }, "$parts")
         show(Routes.WEALTH)
-        check("net worth ${rs(worth + balances)}", waitText(rs(worth + balances)), "holdings ${rs(worth)} balances ${rs(balances)}")
-        val reach = holdings.filter { it.reachable }.sumOf { h -> values.filter { it.holdingId == h.id }.maxByOrNull { it.date }?.valuePaise ?: 0 } + maxOf(0L, balances)
-        check("emergency fund counts deposits and bank balances (${rs(reach)})", waitText("${rs(reach)} you can reach within a day", substring = true))
+        check("net worth ${rs(partsTotal)} matches its parts", waitText(rs(partsTotal)), "holdings ${rs(worth)} balances ${rs(balances)}")
+        val reach = c.repo.emergencyMoney()?.paise ?: 0L
+        val marked = holdings.filter { it.reachable }.sumOf { h -> values.filter { it.holdingId == h.id }.maxByOrNull { it.date }?.valuePaise ?: 0 }
+        check("emergency money counts only money marked for it (${rs(reach)})", reach >= marked && waitText("${rs(reach)} you marked for emergencies", substring = true))
+        show(Routes.NET_WORTH)
+        check("net worth sources screen shows", waitText("Accounts and cash"))
+        shot("net-worth-sources")
         shot("wealth-all-types")
         swipeUp(); shot("wealth-all-types-2")
         swipeUp(); shot("wealth-all-types-3")
@@ -804,11 +831,13 @@ class EndToEndTest {
             "report" to Routes.report(month), "settings" to Routes.SETTINGS, "notify" to Routes.NOTIFY,
             "senders" to Routes.SMS_SENDERS, "learned" to Routes.LEARNED, "links" to Routes.LINKS, "accounts" to Routes.ACCOUNTS,
             "import" to Routes.IMPORT, "add-income" to Routes.add("INCOME"), "add-transfer" to Routes.add("TRANSFER"),
+            "insights" to Routes.INSIGHTS, "net-worth" to Routes.NET_WORTH, "search" to Routes.SEARCH,
+            "drill" to Routes.drill("cat", c.db.categories().all().firstOrNull { it.name == "Shopping" }?.id ?: 0, Period.LastMonths(12)),
         )
         for ((name, r) in routes) {
             show(r)
             shot("screen-$name")
-            if (name in setOf("home", "spends", "plan", "settings", "report", "categories")) {
+            if (name in setOf("home", "spends", "wealth", "plan", "settings", "report", "categories", "insights")) {
                 swipeUp(); shot("screen-$name-2")
             }
         }

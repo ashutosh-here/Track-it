@@ -96,7 +96,7 @@ class SmsLinkingTest {
         val shown = c.sms.toNotify(second).single()
         val n = c.sms.describe(shown)!!
         assertEquals(NoteKind.TRANSFER, n.kind)
-        assertEquals("Kotak Bank ·6620", n.toAccount)
+        assertEquals("Kotak 6620", n.toAccount)
         assertTrue(shown == first || shown == second)
         assertEquals(setOf(first, second), c.sms.joinedWith(second).toSet())
     }

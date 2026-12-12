@@ -71,6 +71,7 @@ data class TxnRowData(
     val type: TxnType,
     val color: Color,
     val tags: List<Pair<String, Color>>,
+    val icon: String = "",
 )
 
 @Composable
@@ -79,8 +80,8 @@ fun TxnRow(d: TxnRowData, onClick: () -> Unit) {
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LetterAvatar(d.title, d.color)
-        Spacer(Modifier.width(12.dp))
+        if (d.icon.isNotBlank()) CategoryIcon(d.icon, d.color, 44.dp) else LetterAvatar(d.title, d.color)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(d.title, style = T.bodyM.copy(fontSize = T.body.fontSize), color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(d.subtitle, style = T.label, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -92,7 +93,7 @@ fun TxnRow(d: TxnRowData, onClick: () -> Unit) {
             TxnType.TRANSFER, TxnType.CARD_PAYMENT -> "" to Ink.textSecondary
             TxnType.EXPENSE -> "" to Ink.text
         }
-        Text(sign + Rupees.format(d.amount), style = T.amount, color = color)
+        Text(moneyText(d.amount, LocalHide.current.hideTxns, sign), style = T.amount, color = color)
     }
 }
 

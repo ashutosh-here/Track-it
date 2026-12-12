@@ -311,7 +311,7 @@ fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boo
 }
 
 /** Bottom navigation for the four main screens. */
-enum class Tab(val label: String) { HOME("Home"), SPENDS("Spends"), WEALTH("Wealth"), PLAN("Plan") }
+enum class Tab(val label: String) { HOME("Home"), SPENDS("Spends"), WEALTH("Wealth"), INSIGHTS("Insights") }
 
 @Composable
 fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
@@ -328,7 +328,7 @@ fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    val icon = when (t) { Tab.HOME -> TrackitIcons.Home; Tab.SPENDS -> TrackitIcons.Receipt; Tab.WEALTH -> TrackitIcons.Trend; Tab.PLAN -> TrackitIcons.Target }
+                    val icon = when (t) { Tab.HOME -> TrackitIcons.Home; Tab.SPENDS -> TrackitIcons.Receipt; Tab.WEALTH -> TrackitIcons.Trend; Tab.INSIGHTS -> app.trackit.ui.theme.AppIcons.get("pie") }
                     Icon(icon, null, tint = c, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.height(3.dp))
                     Text(t.label, style = T.small.copy(fontWeight = T.labelM.fontWeight), color = c)

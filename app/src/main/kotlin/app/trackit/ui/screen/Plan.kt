@@ -112,16 +112,19 @@ class PlanVm(repo: Repo) : ViewModel() {
 }
 
 @Composable
-fun PlanRoute(vm: PlanVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
+fun PlanRoute(vm: PlanVm, go: (String) -> Unit, back: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
-    s?.let { PlanScreen(it, go, tab) }
+    s?.let { PlanScreen(it, go, back) }
 }
 
 @Composable
-fun PlanScreen(s: PlanState, go: (String) -> Unit, tab: (Tab) -> Unit) {
-    ScreenFrame(bottom = { BottomBar(Tab.PLAN, tab) }) {
+fun PlanScreen(s: PlanState, go: (String) -> Unit, back: () -> Unit) {
+    // Round 2: the budget page behind Home's "Details" (R2-29 moved Plan's tab to Insights).
+    ScreenFrame {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Plan", style = T.title, color = Ink.text, modifier = Modifier.weight(1f))
+            RoundIconButton(TrackitIcons.Back, "Back", back)
+            Spacer(Modifier.width(12.dp))
+            Text("Budget", style = T.title, color = Ink.text, modifier = Modifier.weight(1f))
             RoundIconButton(TrackitIcons.Tag, "Categories and tags", { go(Routes.CATEGORIES) })
             Spacer(Modifier.width(10.dp))
             RoundIconButton(TrackitIcons.Chart, "Monthly report", { go(Routes.report(YearMonth.from(s.today).minusMonths(1).toString())) })

@@ -116,7 +116,7 @@ fun BreakdownScreen(s: BreakdownState, period: (Period) -> Unit, back: () -> Uni
         if (lines.isEmpty()) EmptyNote("No spending in this period.")
         for (l in lines) Line(l)
         Text(
-            "Moves between your own accounts and card bill payments are left out" +
+            "Transfers between your own accounts and card bill payments are left out" +
                 (if (s.b.moved.paise > 0) ", ${Rupees.format(s.b.moved)} in this period." else "."),
             style = T.label, color = Ink.textMuted,
         )

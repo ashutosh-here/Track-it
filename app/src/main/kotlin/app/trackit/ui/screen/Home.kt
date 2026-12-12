@@ -17,54 +17,81 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.trackit.core.format.Rupees
+import app.trackit.core.insights.NetWorth
+import app.trackit.core.insights.PartKind
+import app.trackit.core.insights.SnapshotGrowth
 import app.trackit.core.model.Money
+import app.trackit.core.model.TxnType
 import app.trackit.core.plan.FreeToSpend
 import app.trackit.core.plan.PlanMath
 import app.trackit.core.plan.SpendItem
-import app.trackit.core.model.TxnType
-import app.trackit.core.wealth.WealthMath
+import app.trackit.data.HideState
+import app.trackit.data.RecurringKind
 import app.trackit.data.Repo
+import app.trackit.data.UpcomingRepeat
+import app.trackit.data.growth
+import app.trackit.data.netWorthParts
+import app.trackit.data.observeHide
+import app.trackit.data.setHide
+import app.trackit.data.toggleEye
+import app.trackit.data.upcomingRepeats
 import app.trackit.ui.component.Amount
 import app.trackit.ui.component.Bar
 import app.trackit.ui.component.BottomBar
-import app.trackit.ui.component.EmptyNote
+import app.trackit.ui.component.BudgetRing
+import app.trackit.ui.component.CategoryIcon
+import app.trackit.ui.component.EyeButton
 import app.trackit.ui.component.Fmt
+import app.trackit.ui.component.HeaderButton
+import app.trackit.ui.component.HideSheet
 import app.trackit.ui.component.InkCard
-import app.trackit.ui.component.RoundIconButton
+import app.trackit.ui.component.LocalHide
 import app.trackit.ui.component.ScreenFrame
-import app.trackit.ui.component.Sparkline
 import app.trackit.ui.component.Tab
-import app.trackit.ui.component.TxnRow
-import app.trackit.ui.component.TxnRowData
+import app.trackit.ui.component.moneyText
+import app.trackit.ui.theme.AppIcons
 import app.trackit.ui.theme.Ink
 import app.trackit.ui.theme.T
-import app.trackit.ui.theme.TrackitIcons
+import app.trackit.ui.theme.colorOf
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+
+/** One line of a Home list: a repeating item with its next date and the account it is paid from (R2-28). */
+data class RepeatLine(val id: Long, val name: String, val icon: String, val color: Color, val sub: String, val amount: Money)
+
+data class RepeatGroup(val title: String, val monthly: Money, val lines: List<RepeatLine>)
 
 data class HomeState(
     val today: LocalDate,
     val greeting: String,
     val netWorth: Money?,
-    val netWorthChange: Money,
-    val netWorthSeries: List<Double>,
-    val free: FreeToSpend?,
-    val capSet: Boolean,
+    val growth: SnapshotGrowth,
+    val netWorthNote: String,
+    val budget: BudgetView,
     val pendingSms: Int,
-    val recent: List<TxnRowData>,
+    val groups: List<RepeatGroup>,
 )
 
 /** The numbers the Home and Plan screens share: free to spend this month (PL-2, PL-3). */
@@ -79,103 +106,195 @@ object MonthMath {
     }
 }
 
-class HomeVm(repo: Repo) : ViewModel() {
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeVm(val repo: Repo) : ViewModel() {
     private val clock = repo.clock
     private val month = YearMonth.from(clock.today())
 
-    private val lookups = combine(repo.observeCategories(), repo.observeTags(), repo.observeAccounts()) { c, t, a -> Lookups.of(c, t, a) }
-    private val wealth = combine(repo.db.wealth().observeValues(), repo.db.wealth().observeHoldings(), repo.observeAccounts()) { v, h, a -> Triple(v, h, a) }
+    val hide: StateFlow<HideState> = repo.observeHide().stateIn(viewModelScope, SharingStarted.Eagerly, HideState(false, true, true, false))
 
     val state: StateFlow<HomeState?> = combine(
-        repo.observeRecent(4), repo.observeMonth(month), lookups,
-        combine(repo.observePlans(), repo.observeRecurring(), repo.db.sms().observePending()) { p, r, s -> Triple(p, r, s.size) },
-        wealth,
-    ) { recent, monthTxns, lk, (plans, rec, pending), (values, holdings, accounts) ->
-        val today = clock.today()
-        val plan = PlanMath.planFor(month, plans)
-        val free = plan?.let {
-            val fixed = Repo.fixedBills(rec.map { r -> r.rule }, month)
-            val flex = PlanMath.flexibleSpent(MonthMath.spendItems(monthTxns.map { m -> m.txn }, clock), month)
-            PlanMath.freeToSpend(it.cap, fixed, flex, today)
-        }
-        val live = holdings.map { it.id }.toSet()
-        val points = WealthScreenMath.points(values.filter { it.holdingId in live })
-        val balances = WealthScreenMath.balances(accounts)
-        val nw = if (holdings.isEmpty() && balances.isZero) null else WealthMath.netWorthOn(points, today, balances)
-        val monthStart = month.atDay(1).minusDays(1)
-        val change = if (nw == null) Money.ZERO else nw - WealthMath.netWorthOn(points, monthStart, balances)
-        val series = if (nw == null) emptyList() else WealthMath.series(points, today.minusMonths(11), today).map { it.second.paise.toDouble() }
-        val hour = clock.now().hour
-        HomeState(
-            today = today,
-            greeting = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" },
-            netWorth = nw, netWorthChange = change, netWorthSeries = series,
-            free = free, capSet = plan != null, pendingSms = pending,
-            recent = recent.map { lk.row(it, clock, showTime = true) },
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        repo.observeMonth(month), repo.observePlans(), repo.observeRecurring(), repo.db.sms().observePendingCount(),
+        combine(repo.observeAccounts(), repo.observeCategories(), repo.db.wealth().observeValues()) { a, c, _ -> a to c },
+    ) { monthTxns, plans, _, pending, (accounts, cats) -> Triple(monthTxns, plans, pending) to (accounts to cats) }
+        .mapLatest { (t, ac) ->
+            val (monthTxns, plans, pending) = t
+            val (accounts, cats) = ac
+            val today = clock.today()
+            val parts = repo.netWorthParts()
+            val known = parts.filter { it.amount != null }
+            val nw = if (known.isEmpty()) null else NetWorth.total(parts)
+            val acc = known.count { it.kind == PartKind.ACCOUNT }
+            val inv = known.count { it.kind == PartKind.HOLDING }
+            val hasCash = known.any { it.kind == PartKind.CASH && it.amount!!.paise != 0L }
+            val note = listOfNotNull(
+                acc.takeIf { it > 0 }?.let { "$it ${if (it == 1) "account" else "accounts"}" },
+                "cash".takeIf { hasCash },
+                inv.takeIf { it > 0 }?.let { "$it ${if (it == 1) "investment" else "investments"}" },
+            ).let { l -> if (l.size <= 1) l.joinToString() else l.dropLast(1).joinToString(", ") + " and " + l.last() }
+            val cap = PlanMath.planFor(month, plans)?.cap
+            val budget = BudgetView.of(cap, monthTxns.map { it.txn }, month, today)
+            val catMap = cats.associateBy { it.id }
+            val accMap = accounts.associateBy { it.id }
+            fun line(u: UpcomingRepeat, fallbackIcon: String, fallback: Color): RepeatLine {
+                val cat = u.categoryId?.let { catMap[it] }
+                val date = u.next?.let { (if (u.kind == RecurringKind.BILL && cat?.budgetMode != app.trackit.core.model.BudgetMode.FIXED) "Around " else "Next ") + Fmt.short(it) } ?: "Ended"
+                val sub = listOfNotNull(date, u.accountId?.let { accMap[it] }?.let(Lookups::accountName)).joinToString(" · ")
+                return RepeatLine(u.id, u.name, cat?.icon?.ifBlank { null } ?: fallbackIcon, cat?.let { colorOf(it.color) } ?: fallback, sub, u.amount)
+            }
+            val ups = repo.upcomingRepeats().filter { it.next != null }
+            fun monthly(l: List<UpcomingRepeat>) = Money(l.sumOf { it.amount.paise / it.everyMonths })
+            val subs = ups.filter { it.kind == RecurringKind.SUBSCRIPTION }
+            val invs = ups.filter { it.kind == RecurringKind.INVESTMENT }
+            val bills = ups.filter { it.kind == RecurringKind.BILL }
+            val groups = listOf(
+                RepeatGroup("Subscriptions", monthly(subs), subs.map { line(it, "repeat", Color(0xFF7FA7F5)) }),
+                RepeatGroup("Monthly investments", monthly(invs), invs.map { line(it, "trend", Ink.wealth) }),
+                RepeatGroup("Other repeating spends", monthly(bills), bills.map { line(it, "receipt", Ink.spend) }),
+            ).filter { it.lines.isNotEmpty() }
+            val hour = clock.now().hour
+            HomeState(
+                today = today,
+                greeting = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" },
+                netWorth = nw, growth = repo.growth(183), netWorthNote = note,
+                budget = budget, pendingSms = pending, groups = groups,
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
 @Composable
 fun HomeRoute(vm: HomeVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
-    s?.let { HomeScreen(it, go, tab) }
+    val h by vm.hide.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var sheet by remember { mutableStateOf(false) }
+    s?.let { HomeScreen(it, h, go, tab, onEye = { scope.launch { vm.repo.toggleEye() } }, onHideSettings = { sheet = true }) }
+    if (sheet) HideSheet(h, { w, sp, t -> scope.launch { vm.repo.setHide(w, sp, t) } }) { sheet = false }
 }
 
 @Composable
-fun HomeScreen(s: HomeState, go: (String) -> Unit, tab: (Tab) -> Unit) {
+fun HomeScreen(s: HomeState, h: HideState, go: (String) -> Unit, tab: (Tab) -> Unit, onEye: () -> Unit = {}, onHideSettings: () -> Unit = {}) {
     ScreenFrame(bottom = { BottomBar(Tab.HOME, tab) }) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(Fmt.weekday(s.today), style = T.label, color = Ink.textSecondary)
-                Text(s.greeting, style = T.titleS.copy(fontSize = T.titleS.fontSize * 1.1f), color = Ink.text)
+                Text(Fmt.weekday(s.today).replace(",", ", ").replace(",  ", ", "), style = T.label, color = Ink.textSecondary)
+                Text(s.greeting, style = T.title, color = Ink.text)
             }
-            RoundIconButton(TrackitIcons.Plus, "Add a transaction", { go(Routes.add()) })
+            EyeButton(h.on, onEye, onHideSettings)
             Spacer(Modifier.width(10.dp))
-            RoundIconButton(TrackitIcons.Settings, "Settings", { go(Routes.SETTINGS) })
+            HeaderButton("plus", "Add a transaction") { go(Routes.add()) }
         }
-        if (s.netWorth != null) {
-            InkCard(onClick = { tab(Tab.WEALTH) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Net worth", style = T.label, color = Ink.textSecondary, modifier = Modifier.weight(1f))
-                    Icon(TrackitIcons.ChevronRight, null, tint = Ink.textMuted, modifier = Modifier.size(18.dp))
-                }
-                Amount(s.netWorth, T.hero)
-                val up = !s.netWorthChange.isNegative
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(if (up) TrackitIcons.ArrowUp else TrackitIcons.ArrowDown, null, tint = if (up) Ink.wealth else Ink.warning, modifier = Modifier.size(14.dp))
-                    Text(Rupees.format(Money(kotlin.math.abs(s.netWorthChange.paise))) + " this month", style = T.label, color = if (up) Ink.wealth else Ink.warning)
-                }
-                if (s.netWorthSeries.size > 1) Sparkline(s.netWorthSeries, Ink.wealth, Modifier.fillMaxWidth().height(44.dp))
-            }
-        } else {
-            InkCard(onClick = { tab(Tab.WEALTH) }) {
-                Text("Net worth", style = T.label, color = Ink.textSecondary)
-                Text("Add what you own to see it grow here.", style = T.body, color = Ink.text)
-            }
-        }
-        FreeCard(s.free, s.capSet, s.today, onClick = { tab(Tab.PLAN) })
+        NetWorthCard(s, h.hideWealth) { go(Routes.NET_WORTH) }
+        BudgetCard(s.budget, h.hideSpends, Fmt.monthName(YearMonth.from(s.today)), onDetails = { go(Routes.PLAN) })
         if (s.pendingSms > 0) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(18.dp)).background(Ink.wealthTint)
-                    .clickable(role = Role.Button) { go(Routes.REVIEW) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(22.dp)).background(Ink.wealthTint)
+                    .clickable(role = Role.Button) { go(Routes.REVIEW) }.padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(TrackitIcons.Message, null, tint = Ink.wealth, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(12.dp))
-                Text("${s.pendingSms} new from SMS to check", style = T.bodyM, color = Ink.text, modifier = Modifier.weight(1f))
-                Icon(TrackitIcons.ChevronRight, null, tint = Ink.wealth, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.get("msg"), null, tint = Ink.wealth, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
+                Text("${s.pendingSms} new from SMS to check", style = T.bodyM.copy(fontSize = T.bar.fontSize), color = Ink.text, modifier = Modifier.weight(1f))
+                Icon(AppIcons.get("chev"), null, tint = Ink.wealth, modifier = Modifier.size(18.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Recent", style = T.bar, color = Ink.text, modifier = Modifier.weight(1f))
-            Text("See all", style = T.labelM, color = Ink.wealth, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { tab(Tab.SPENDS) }.padding(8.dp))
-        }
-        if (s.recent.isEmpty()) EmptyNote("Nothing yet. Tap + to add your first spend.")
-        Column {
-            for (r in s.recent) TxnRow(r) { go(Routes.edit(r.id)) }
+        for (g in s.groups) RepeatCard(g, h.hideSpends) { go(Routes.RECURRING) }
+        if (s.groups.isEmpty()) InkCard(onClick = { go(Routes.RECURRING) }) {
+            Text("Repeating spends", style = T.label, color = Ink.textSecondary)
+            Text("Add rent, subscriptions and SIPs once, and they show here with their next date.", style = T.body, color = Ink.text)
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun NetWorthCard(s: HomeState, hidden: Boolean, onClick: () -> Unit) {
+    InkCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Net worth", style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary, modifier = Modifier.weight(1f))
+            Icon(AppIcons.get("chev"), null, tint = Ink.textMuted, modifier = Modifier.size(18.dp))
+        }
+        if (s.netWorth == null) {
+            Text("Add a balance or what you own to see it here.", style = T.body, color = Ink.text)
+            return@InkCard
+        }
+        val g = s.growth
+        Row(verticalAlignment = Alignment.Bottom) {
+            if (hidden) {
+                Text(g.percentText() ?: "Hidden", style = T.hero, color = if (g.enough) Ink.wealth else Ink.text)
+                Spacer(Modifier.width(8.dp))
+                Text(if (g.enough) "in ${g.windowText()}" else "growth shows after a few weeks", style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary, modifier = Modifier.padding(bottom = 6.dp))
+            } else {
+                Amount(s.netWorth, T.hero)
+                Spacer(Modifier.width(8.dp))
+                val ch = g.change
+                Text(
+                    if (g.enough && ch != null) (if (ch.isNegative) "−" else "+") + Rupees.format(Money(kotlin.math.abs(ch.paise))) + " in ${g.windowText()}" else "Growth shows after a few weeks",
+                    style = T.label.copy(fontSize = T.body.fontSize), color = if (g.enough && ch?.isNegative == true) Ink.warning else if (g.enough) Ink.wealth else Ink.textMuted,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
+        }
+        if (s.netWorthNote.isNotBlank()) Text(s.netWorthNote, style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary)
+    }
+}
+
+/** The month's budget: ring, left, per day, days left (R2-28). Hidden spends show percent (R2-25). */
+@Composable
+fun BudgetCard(b: BudgetView, hidden: Boolean, monthName: String, onDetails: () -> Unit) {
+    InkCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$monthName budget", style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary, modifier = Modifier.weight(1f))
+            Text(if (b.cap == null) "Set budget" else "Details", style = T.labelM.copy(fontSize = T.body.fontSize), color = Ink.wealth,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onDetails).padding(6.dp))
+        }
+        if (b.cap == null) {
+            Text("Spent ${moneyText(b.spent, hidden)} so far. Set a monthly budget to see what is left each day.", style = T.body, color = Ink.text)
+            return@InkCard
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BudgetRing(
+                b.fraction,
+                if (hidden) "${b.percentSpent}%" else Rupees.format(b.spent),
+                if (hidden) "spent" else "of ${Rupees.format(b.cap)}",
+                size = 156.dp, topStyle = if (hidden) T.amountL else T.amountM,
+            )
+            Spacer(Modifier.width(24.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val left = b.left!!
+                Stat("Left", if (hidden) "${b.percentLeft}%" else Rupees.format(left), if (left.isNegative) Ink.warning else Ink.wealth)
+                Stat("Per day", if (hidden) b.percentPerDay else Rupees.format(b.perDay ?: Money.ZERO), Ink.text)
+                Stat("Days left", b.daysLeft.toString(), Ink.text)
+            }
+        }
+    }
+}
+
+@Composable
+fun Stat(label: String, value: String, color: Color) {
+    Column {
+        Text(label, style = T.label, color = Ink.textSecondary)
+        Text(value, style = T.amountM, color = color)
+    }
+}
+
+@Composable
+private fun RepeatCard(g: RepeatGroup, hidden: Boolean, onClick: () -> Unit) {
+    InkCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(g.title, style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary, modifier = Modifier.weight(1f))
+            Text(moneyText(g.monthly, hidden) + " / month", style = T.amount, color = Ink.textSecondary)
+        }
+        for (l in g.lines.take(5)) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            CategoryIcon(l.icon, l.color, 44.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(l.name, style = T.bodyM.copy(fontSize = T.bar.fontSize), color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(l.sub, style = T.label, color = Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(moneyText(l.amount, hidden), style = T.amount, color = Ink.text)
+        }
+        if (g.lines.size > 5) Text("${g.lines.size - 5} more", style = T.label, color = Ink.textMuted)
     }
 }
 

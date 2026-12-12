@@ -42,6 +42,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import app.trackit.ui.theme.AppIcons
+import app.trackit.ui.component.CategoryIcon
+import app.trackit.ui.component.BankBadge
+import app.trackit.ui.component.bankColor
+import app.trackit.data.categoryUsage
+import app.trackit.data.lastAccount
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -128,10 +140,20 @@ data class AddState(
     val accounts: List<AccountEntity>,
     val today: LocalDate,
     val error: String? = null,
+    /** Category ids, most used first (R2-21). */
+    val usage: List<Long> = emptyList(),
 ) {
     val isEdit get() = form.id != 0L
     val amount: Money? get() = Money.parsePositive(form.amount)
-    val canSave: Boolean get() = amount != null && (form.type == TxnType.TRANSFER || form.categoryId != null)
+    /** Paid from is required (R2-9); a transfer needs both ends. A missing category becomes Miscellaneous. */
+    val canSave: Boolean get() = amount != null && form.accountId != null && (form.type != TxnType.TRANSFER || form.toAccountId != null)
+
+    /** The six tiles: the picked category first, then the most used (R2-21). */
+    val tiles: List<CategoryEntity> get() {
+        val byId = categories.associateBy { it.id }
+        val ordered = (listOfNotNull(form.categoryId) + usage + categories.map { it.id }).distinct().mapNotNull { byId[it] }.filter { !it.archived }
+        return ordered.take(6)
+    }
 }
 
 /** Add and Edit (TX-2, TX-3, TX-4, CT-6, AC-4). */
@@ -141,10 +163,16 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
         AddForm(type = runCatching { TxnType.valueOf(type) }.getOrDefault(TxnType.EXPENSE), at = clock.now().withSecond(0).withNano(0), repeat = repeat, loaded = id == 0L),
     )
     private val error = MutableStateFlow<String?>(null)
+    private val usage = MutableStateFlow<List<Long>>(emptyList())
     val done = MutableStateFlow(false)
     private var suggestJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            usage.value = repo.categoryUsage()
+            // New items start on the account used last (R2-9).
+            if (id == 0L) repo.lastAccount()?.let { last -> form.update { if (it.accountId == null) it.copy(accountId = last) else it } }
+        }
         if (id != 0L) viewModelScope.launch {
             val t = repo.txn(id)
             if (t == null) { done.value = true; return@launch }
@@ -173,13 +201,13 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
     }
 
     val state: StateFlow<AddState?> = combine(
-        form, repo.observeCategories(), repo.observeTags(), combine(repo.observeTagSuggestions(), repo.observeAccounts()) { s, a -> s to a }, error,
-    ) { f, cats, tags, (sugg, accounts), err ->
+        form, repo.observeCategories(), repo.observeTags(), combine(repo.observeTagSuggestions(), repo.observeAccounts(), usage) { s, a, u -> Triple(s, a, u) }, error,
+    ) { f, cats, tags, (sugg, accounts, use), err ->
         if (!f.loaded) return@combine null
         val kind = if (f.type == TxnType.INCOME) CategoryKind.INCOME else CategoryKind.SPEND
         val suggested = sugg.filter { it.categoryId == f.categoryId }.map { it.tagId }.toSet()
         val orderedTags = tags.sortedWith(compareByDescending<TagEntity> { it.id in suggested })
-        AddState(f, cats.filter { it.kind == kind || it.id == f.categoryId }, orderedTags, suggested, accounts, clock.today(), err)
+        AddState(f, cats.filter { it.kind == kind || it.id == f.categoryId }, orderedTags, suggested, accounts, clock.today(), err, use)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setType(t: TxnType) = form.update {
@@ -195,6 +223,7 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
     fun setCounts(b: Boolean) = form.update { it.copy(countsInCap = b) }
     fun setRepeat(b: Boolean) = form.update { it.copy(repeat = b) }
     fun pickCategory(id: Long) = form.update { it.copy(categoryId = if (it.categoryId == id) null else id, userPicked = true, auto = false) }
+    fun chooseCategory(id: Long) = form.update { it.copy(categoryId = id, userPicked = true, auto = false) }
     fun toggleTag(id: Long) = form.update { it.copy(tagIds = if (id in it.tagIds) it.tagIds - id else it.tagIds + id, userPicked = true, auto = false) }
 
     /** Typing a known payee fills category and tags, unless the user picked them (AC-4). */
@@ -226,7 +255,8 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
     fun save() { viewModelScope.launch {
         val f = form.value
         val amount = Money.parsePositive(f.amount) ?: run { error.value = "Enter an amount above zero."; return@launch }
-        if (f.type != TxnType.TRANSFER && f.categoryId == null) { error.value = "Pick a category."; return@launch }
+        if (f.accountId == null) { error.value = if (f.type == TxnType.INCOME) "Pick the account it came into." else "Pick where it was paid from."; return@launch }
+        if (f.type == TxnType.TRANSFER && f.toAccountId == null) { error.value = "Pick the account it went to."; return@launch }
         var recurringId = f.recurringId
         var due = f.recurringDue
         if (f.repeat && recurringId == null) {
@@ -277,6 +307,8 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
     var pickAccount by rememberSaveable { mutableStateOf(0) }
     var addAccount by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var details by rememberSaveable { mutableStateOf(s.isEdit && (s.form.note.isNotBlank() || s.form.tagIds.isNotEmpty())) }
+    var pickCategory by remember { mutableStateOf(false) }
     val types = if (f.type == TxnType.REFUND) listOf(TxnType.EXPENSE, TxnType.INCOME, TxnType.TRANSFER, TxnType.REFUND) else listOf(TxnType.EXPENSE, TxnType.INCOME, TxnType.TRANSFER)
     val saveLabel = when {
         s.isEdit -> "Save"
@@ -295,99 +327,116 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
                 if (s.isEdit) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryButton("Delete", { confirmDelete = true }, Modifier.weight(1f))
                     PrimaryButton(saveLabel, vm::save, Modifier.weight(1.4f), enabled = s.canSave)
-                } else PrimaryButton(saveLabel, vm::save, enabled = s.canSave)
+                } else PrimaryButton("✓  $saveLabel", vm::save, enabled = s.canSave)
             }
         },
     ) {
         Segmented(types.map { it.label() }, types.indexOf(f.type).coerceAtLeast(0), { vm.setType(types[it]) })
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("₹", style = T.amountXL, color = if (f.amount.isEmpty()) Ink.textMuted else Ink.text)
-                BasicTextField(
-                    value = f.amount, onValueChange = vm::setAmount, singleLine = true,
-                    textStyle = T.amountXL.copy(color = Ink.text, textAlign = TextAlign.Start),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    visualTransformation = IndianGrouping,
-                    cursorBrush = SolidColor(Ink.wealth),
-                    modifier = Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Min).widthIn(min = 32.dp).semantics { contentDescription = "Amount" },
-                    decorationBox = { inner ->
-                        androidx.compose.foundation.layout.Box {
-                            if (f.amount.isEmpty()) Text("0", style = T.amountXL, color = Ink.textMuted)
-                            inner()
-                        }
-                    },
-                )
-            }
+        Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text("₹", style = T.amountL, color = Ink.textMuted)
+            Spacer(Modifier.width(4.dp))
             BasicTextField(
-                value = f.payee, onValueChange = vm::setPayee, singleLine = true,
-                textStyle = T.body.copy(color = Ink.textSecondary, textAlign = TextAlign.Center, fontSize = 17.sp),
+                value = f.amount, onValueChange = vm::setAmount, singleLine = true,
+                textStyle = T.amountXL.copy(color = Ink.text, textAlign = TextAlign.Start, fontSize = 64.sp, lineHeight = 70.sp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = IndianGrouping,
                 cursorBrush = SolidColor(Ink.wealth),
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).semantics { contentDescription = "Payee" },
+                modifier = Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Min).widthIn(min = 32.dp).semantics { contentDescription = "Amount" },
                 decorationBox = { inner ->
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                        if (f.payee.isEmpty()) Text(
-                            when (f.type) { TxnType.INCOME -> "Received from, e.g. salary"; TxnType.TRANSFER -> "What for, e.g. to savings"; else -> "Paid to, e.g. D-Mart" },
-                            style = T.body.copy(fontSize = 17.sp), color = Ink.textMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-                        )
+                    androidx.compose.foundation.layout.Box {
+                        if (f.amount.isEmpty()) Text("0", style = T.amountXL.copy(fontSize = 64.sp, lineHeight = 70.sp), color = Ink.textMuted)
                         inner()
                     }
                 },
             )
         }
-        if (f.type != TxnType.TRANSFER) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CapsLabel("Category", Modifier.weight(1f))
-                if (f.auto) Text("auto", style = T.small, color = Ink.wealth, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Ink.wealthTint).padding(horizontal = 6.dp, vertical = 2.dp))
-            }
-            ChipFlow {
-                for (c in s.categories) Chip(c.name, c.id == f.categoryId, { vm.pickCategory(c.id) }, colorOf(c.color))
-                Chip("+ New", false, { go(Routes.newItem("category")) })
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CapsLabel("Tags", Modifier.weight(1f))
-                Text("Pick any number", style = T.small, color = Ink.textMuted)
-            }
-            ChipFlow {
-                for (t in s.tags) Chip(t.name, t.id in f.tagIds, { vm.toggleTag(t.id) }, colorOf(t.color))
-                Chip("+ New tag", false, { go(Routes.newItem("tag")) })
-            }
-        }
-        InkCard(padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            Column {
-                FieldRow(TrackitIcons.Clock, "When", Fmt.dateTime(f.at, s.today), { pickDate = true })
-                Divider(Modifier.padding(horizontal = 16.dp))
-                val accLabel = s.accounts.firstOrNull { it.id == f.accountId }?.let(Lookups::accountName) ?: "Choose"
-                FieldRow(TrackitIcons.Bank, if (f.type == TxnType.INCOME) "Into" else if (f.type == TxnType.TRANSFER) "From" else "Paid from", accLabel, { pickAccount = 1 },
-                    valueColor = if (f.accountId == null) Ink.textMuted else Ink.text)
-                if (f.type == TxnType.TRANSFER) {
-                    Divider(Modifier.padding(horizontal = 16.dp))
-                    val toLabel = s.accounts.firstOrNull { it.id == f.toAccountId }?.let(Lookups::accountName) ?: "Choose"
-                    FieldRow(TrackitIcons.Transfer, "To", toLabel, { pickAccount = 2 }, valueColor = if (f.toAccountId == null) Ink.textMuted else Ink.text)
-                }
-                Divider(Modifier.padding(horizontal = 16.dp))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.Top) {
-                    Icon(TrackitIcons.Note, null, tint = Ink.textMuted, modifier = Modifier.padding(top = 1.dp).width(20.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text("Note", style = T.body, color = Ink.textSecondary, modifier = Modifier.width(96.dp))
-                    Spacer(Modifier.width(12.dp))
-                    BasicTextField(
-                        value = f.note, onValueChange = vm::setNote, textStyle = T.body.copy(color = Ink.text), cursorBrush = SolidColor(Ink.wealth),
-                        modifier = Modifier.weight(1f).semantics { contentDescription = "Note" },
-                        decorationBox = { inner -> androidx.compose.foundation.layout.Box { if (f.note.isEmpty()) Text("Optional", style = T.body, color = Ink.textMuted); inner() } },
+        Text(if (f.type == TxnType.INCOME) "From" else if (f.type == TxnType.TRANSFER) "What for" else "Payee", style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary)
+        BasicTextField(
+            value = f.payee, onValueChange = vm::setPayee, singleLine = true,
+            textStyle = T.body.copy(color = Ink.text, fontSize = 18.sp),
+            cursorBrush = SolidColor(Ink.wealth),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.surface)
+                .border(1.dp, Ink.outline, RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 18.dp).semantics { contentDescription = "Payee" },
+            decorationBox = { inner ->
+                androidx.compose.foundation.layout.Box {
+                    if (f.payee.isEmpty()) Text(
+                        when (f.type) { TxnType.INCOME -> "e.g. salary"; TxnType.TRANSFER -> "e.g. to savings"; else -> "e.g. D-Mart" },
+                        style = T.body.copy(fontSize = 18.sp), color = Ink.textMuted,
                     )
+                    inner()
+                }
+            },
+        )
+        AccountField(
+            when (f.type) { TxnType.INCOME -> "Into"; TxnType.TRANSFER -> "From"; else -> "Paid from" },
+            s.accounts.firstOrNull { it.id == f.accountId },
+        ) { pickAccount = 1 }
+        if (f.type == TxnType.TRANSFER) AccountField("To", s.accounts.firstOrNull { it.id == f.toAccountId }) { pickAccount = 2 }
+        if (f.type != TxnType.TRANSFER) {
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Category", style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary, modifier = Modifier.weight(1f))
+                if (f.auto) Text("auto", style = T.small, color = Ink.wealth, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Ink.wealthTint).padding(horizontal = 6.dp, vertical = 2.dp))
+                else Text("most used", style = T.label, color = Ink.textMuted)
+            }
+            val tiles = s.tiles
+            for (rowItems in (tiles.map<CategoryEntity, CategoryEntity?> { it } + listOf(null)).chunked(4)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (c in rowItems) {
+                        if (c == null) CategoryTile("More", "dots", Ink.textSecondary, false, Modifier.weight(1f), dashed = true) { pickCategory = true }
+                        else CategoryTile(c.name, c.icon, colorOf(c.color), c.id == f.categoryId, Modifier.weight(1f)) { vm.pickCategory(c.id) }
+                    }
+                    repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
-        if (f.type == TxnType.EXPENSE) ToggleRow("Count in my spending cap", "Turn off for one-off costs", f.countsInCap, vm::setCounts)
-        if (f.recurringId == null) ToggleRow(
-            "Repeat this every month",
-            if (f.repeat) "On the ${ordinal(f.at.dayOfMonth)} of each month, posted by itself" else null,
-            f.repeat, vm::setRepeat,
-        ) else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-            Icon(TrackitIcons.Repeat, null, tint = Ink.textMuted, modifier = Modifier.width(20.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { details = !details }.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(AppIcons.get(if (details) "chevd" else "plus"), null, tint = Ink.textSecondary, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(12.dp))
-            Text("Posted by a repeating item", style = T.body, color = Ink.textSecondary, modifier = Modifier.weight(1f))
-            TextAction("Open", { go(Routes.recurringEdit(id = f.recurringId)) }, Ink.wealth)
+            Text("More details", style = T.body.copy(fontSize = 17.sp), color = Ink.textSecondary, modifier = Modifier.weight(1f))
+            if (!details) Text(if (f.type == TxnType.TRANSFER) "time, note, repeat" else "tags, time, note, repeat", style = T.label, color = Ink.textMuted)
+        }
+        if (details) {
+            if (f.type != TxnType.TRANSFER) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CapsLabel("Tags", Modifier.weight(1f))
+                    Text("Pick any number", style = T.small, color = Ink.textMuted)
+                }
+                ChipFlow {
+                    for (t in s.tags) Chip(t.name, t.id in f.tagIds, { vm.toggleTag(t.id) }, colorOf(t.color))
+                    Chip("+ New tag", false, { go(Routes.newItem("tag")) })
+                }
+            }
+            InkCard(padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                Column {
+                    FieldRow(TrackitIcons.Clock, "When", Fmt.dateTime(f.at, s.today), { pickDate = true })
+                    Divider(Modifier.padding(horizontal = 16.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.Top) {
+                        Icon(TrackitIcons.Note, null, tint = Ink.textMuted, modifier = Modifier.padding(top = 1.dp).width(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text("Note", style = T.body, color = Ink.textSecondary, modifier = Modifier.width(96.dp))
+                        Spacer(Modifier.width(12.dp))
+                        BasicTextField(
+                            value = f.note, onValueChange = vm::setNote, textStyle = T.body.copy(color = Ink.text), cursorBrush = SolidColor(Ink.wealth),
+                            modifier = Modifier.weight(1f).semantics { contentDescription = "Note" },
+                            decorationBox = { inner -> androidx.compose.foundation.layout.Box { if (f.note.isEmpty()) Text("Optional", style = T.body, color = Ink.textMuted); inner() } },
+                        )
+                    }
+                }
+            }
+            if (f.type == TxnType.EXPENSE) ToggleRow("Count in my budget", "Turn off for one-off costs", f.countsInCap, vm::setCounts)
+            if (f.recurringId == null) ToggleRow(
+                "Repeat this every month",
+                if (f.repeat) "On the ${ordinal(f.at.dayOfMonth)} of each month" else null,
+                f.repeat, vm::setRepeat,
+            ) else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+                Icon(TrackitIcons.Repeat, null, tint = Ink.textMuted, modifier = Modifier.width(20.dp))
+                Spacer(Modifier.width(12.dp))
+                Text("Posted by a repeating item", style = T.body, color = Ink.textSecondary, modifier = Modifier.weight(1f))
+                TextAction("Open", { go(Routes.recurringEdit(id = f.recurringId)) }, Ink.wealth)
+            }
         }
         if (f.source != TxnSource.MANUAL) Text(
             when (f.source) { TxnSource.SMS -> "From a bank SMS"; TxnSource.IMPORT -> "Imported from Axio"; TxnSource.RECURRING -> "Posted automatically"; else -> "" },
@@ -429,9 +478,9 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
         }
     }
     if (pickAccount != 0) {
-        val options: List<AccountEntity?> = listOf<AccountEntity?>(null) + s.accounts
+        val options: List<AccountEntity?> = s.accounts.filter { it.id != (if (pickAccount == 2) f.accountId else f.toAccountId) }
         PickerDialog(
-            title = if (pickAccount == 2) "To account" else "Account",
+            title = if (pickAccount == 2) "To account" else if (f.type == TxnType.INCOME) "Into" else "Paid from",
             options = options,
             label = { it?.let(Lookups::accountName) ?: "None" },
             onPick = { if (pickAccount == 2) vm.setToAccount(it?.id) else vm.setAccount(it?.id); pickAccount = 0 },
@@ -441,6 +490,8 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
             },
         )
     }
+    if (pickCategory) CategoryPicker(s.categories.filter { !it.archived }, f.categoryId, onPick = { vm.chooseCategory(it); pickCategory = false },
+        onNew = { pickCategory = false; go(Routes.newItem("category")) }, onDismiss = { pickCategory = false })
     if (addAccount) AddAccountDialog(onDismiss = { addAccount = false }) { n, k, l -> vm.addAccount(n, k, l); addAccount = false }
     if (confirmDelete) ConfirmDialog("Delete this transaction?", "You can undo this for a few seconds.", "Delete", { confirmDelete = false; vm.delete() }, { confirmDelete = false }, danger = true)
 }
@@ -468,3 +519,74 @@ fun AccountKind.label() = when (this) {
     AccountKind.WALLET -> "Wallet"; AccountKind.CASH -> "Cash"; AccountKind.UPI -> "UPI"
 }
 fun ordinal(n: Int): String = n.toString() + when { n % 100 in 11..13 -> "th"; n % 10 == 1 -> "st"; n % 10 == 2 -> "nd"; n % 10 == 3 -> "rd"; else -> "th" }
+
+/** The required account field on Add (R2-9). */
+@Composable
+fun AccountField(label: String, a: AccountEntity?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.surface).border(1.dp, Ink.outline, RoundedCornerShape(18.dp))
+            .clickable(role = Role.Button, onClickLabel = "Choose account", onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp)
+            .semantics { contentDescription = "$label: " + (a?.let(Lookups::accountName) ?: "required, not chosen") },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (a == null) CategoryIcon("bank", Ink.textMuted, 44.dp, round = true)
+        else if (a.kind == AccountKind.CASH) CategoryIcon("cash", Ink.spend, 44.dp, round = true)
+        else BankBadge(a.bank, bankColor(a.bank), 44.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row {
+                Text(label, style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary)
+                Text(" required", style = T.label.copy(fontSize = T.body.fontSize), color = Ink.spend)
+            }
+            Text(a?.let(Lookups::accountName) ?: "Choose", style = T.bodyM.copy(fontSize = 18.sp), color = if (a == null) Ink.textMuted else Ink.text)
+        }
+        Icon(AppIcons.get("chevd"), null, tint = Ink.textSecondary, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+fun CategoryTile(name: String, icon: String, color: androidx.compose.ui.graphics.Color, selected: Boolean, modifier: Modifier = Modifier, dashed: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier.heightIn(min = 104.dp).clip(shape)
+            .background(if (selected) Ink.tint(color, 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
+            .then(if (dashed) Modifier.dashedBorder(Ink.outlineStrong, 18.dp) else Modifier.border(if (selected) 2.dp else 1.dp, if (selected) color else Ink.outline, shape))
+            .clickable(role = Role.RadioButton, onClick = onClick).semantics { this.selected = selected; contentDescription = name }
+            .padding(vertical = 14.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CategoryIcon(icon, color, 46.dp)
+        Text(name, style = T.body, color = Ink.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+}
+
+fun Modifier.dashedBorder(color: androidx.compose.ui.graphics.Color, radius: androidx.compose.ui.unit.Dp): Modifier = drawBehind {
+    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())))
+    drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx()), style = stroke)
+}
+
+/** All categories as a searchable grid of icons (R2-20). */
+@Composable
+fun CategoryPicker(cats: List<CategoryEntity>, selected: Long?, onPick: (Long) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
+    var q by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp)).background(Ink.surfaceRaised).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Pick a category", style = T.titleS, color = Ink.text)
+            InkField(q, { q = it }, "Search categories")
+            val shown = cats.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) }
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (rowItems in (shown.map<CategoryEntity, CategoryEntity?> { it } + listOf(null)).chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (c in rowItems) {
+                        if (c == null) CategoryTile("New", "plus", Ink.wealth, false, Modifier.weight(1f), dashed = true, onClick = onNew)
+                        else CategoryTile(c.name, c.icon, colorOf(c.color), c.id == selected, Modifier.weight(1f)) { onPick(c.id) }
+                    }
+                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}

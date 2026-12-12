@@ -56,12 +56,19 @@ import app.trackit.ui.screen.SettingsScreen
 import app.trackit.ui.screen.SpendsRoute
 import app.trackit.ui.screen.SpendsVm
 import app.trackit.ui.screen.WelcomeScreen
+import app.trackit.ui.screen.*
+import app.trackit.ui.component.LocalHide
+import app.trackit.ui.component.PeriodCode
+import app.trackit.data.HideState
+import app.trackit.data.observeHide
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import app.trackit.ui.theme.Ink
 import app.trackit.ui.theme.T
 import kotlinx.coroutines.launch
 
 fun NavHostController.tab(t: Tab) {
-    val route = when (t) { Tab.HOME -> Routes.HOME; Tab.SPENDS -> Routes.SPENDS; Tab.WEALTH -> Routes.WEALTH; Tab.PLAN -> Routes.PLAN }
+    val route = when (t) { Tab.HOME -> Routes.HOME; Tab.SPENDS -> Routes.SPENDS; Tab.WEALTH -> Routes.WEALTH; Tab.INSIGHTS -> Routes.INSIGHTS }
     navigate(route) {
         popUpTo(Routes.HOME) { saveState = true }
         launchSingleTop = true
@@ -97,13 +104,30 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
         if (r == SnackbarResult.ActionPerformed) scope.launch { n.undo?.invoke() }
     }
 
+    val hide by remember { repo.observeHide() }.collectAsState(HideState(false, true, true, false))
+    CompositionLocalProvider(LocalHide provides hide) {
     Box(Modifier.fillMaxSize().background(Ink.bg)) {
         NavHost(nav, startDestination = s) {
             composable(Routes.WELCOME) { WelcomeScreen(start = { go(Routes.SETUP_SMS) }, restore = { go(Routes.RESTORE) }) }
             setupRoutes(c, nav, go, back)
             composable(Routes.HOME) { HomeRoute(viewModel { HomeVm(repo) }, go, tab) }
             composable(Routes.SPENDS) { SpendsRoute(viewModel { SpendsVm(repo) }, go, tab) }
-            composable(Routes.PLAN) { PlanRoute(viewModel { PlanVm(repo) }, go, tab) }
+            composable(Routes.PLAN) { PlanRoute(viewModel { PlanVm(repo) }, go, back) }
+            composable(Routes.INSIGHTS) { InsightsRoute(viewModel { InsightsVm(repo) }, go, tab) }
+            composable(Routes.NET_WORTH) { NetWorthRoute(viewModel { NetWorthVm(repo) }, go, back) }
+            composable(Routes.SEARCH) { SearchRoute(viewModel { SearchVm(repo) }, go, back) }
+            composable(
+                Routes.DRILL,
+                arguments = listOf(
+                    navArgument("kind") { type = NavType.StringType; defaultValue = "cat" },
+                    navArgument("id") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("p") { type = NavType.StringType; defaultValue = "m" },
+                ),
+            ) { e ->
+                val a = e.arguments!!
+                val p = PeriodCode.parse(a.getString("p"))
+                DrillRoute(viewModel { DrillVm(repo, a.getString("kind") ?: "cat", a.getLong("id"), p) }, go, back)
+            }
             composable(
                 Routes.ADD,
                 arguments = listOf(
@@ -129,6 +153,7 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp)) { d ->
             Snackbar(d, containerColor = Ink.surfaceSelected, contentColor = Ink.text, actionColor = Ink.wealth)
         }
+    }
     }
 }
 

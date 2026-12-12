@@ -161,15 +161,16 @@ fun Repo.netWorthPartsNow(): List<NetWorthPart> {
     fun date(ms: Long?) = ms?.let { clock.dateTime(it).toLocalDate() }
     for (a in db.accounts().all()) {
         if (a.archived || !a.includeInNetWorth) continue
+        val group = if (a.kind == AccountKind.WALLET) "Wallets" else "Savings"
         when {
-            a.id == cash -> parts += NetWorthPart(a.name, PartKind.CASH, cashBalanceNow(), PartSource.COMPUTED, clock.today(), "Cash")
-            a.kind == AccountKind.CREDIT_CARD -> if (a.balancePaise != null && a.balanceSource == "HAND") {
-                parts += NetWorthPart(a.name, PartKind.CARD_DUE, Money(a.balancePaise), PartSource.HAND, date(a.balanceAt), "Card dues")
-            }
-            a.balancePaise == null -> parts += NetWorthPart(a.name, PartKind.ACCOUNT, null, PartSource.NONE, null, if (a.kind == AccountKind.WALLET) "Wallets" else "Savings")
+            a.id == cash -> parts += NetWorthPart(a.name, PartKind.CASH, cashBalanceNow(), PartSource.COMPUTED, clock.today(), "Cash", a.id, "Cash")
+            a.kind == AccountKind.CREDIT_CARD -> parts += if (a.balancePaise != null && a.balanceSource == "HAND") {
+                NetWorthPart(a.name, PartKind.CARD_DUE, Money(a.balancePaise), PartSource.HAND, date(a.balanceAt), "Card dues", a.id, a.bank)
+            } else NetWorthPart(a.name, PartKind.CARD_DUE, null, PartSource.NONE, null, "Card dues", a.id, a.bank)
+            a.balancePaise == null -> parts += NetWorthPart(a.name, PartKind.ACCOUNT, null, PartSource.NONE, null, group, a.id, a.bank)
             else -> parts += NetWorthPart(
                 a.name, PartKind.ACCOUNT, Money(a.balancePaise), if (a.balanceSource == "HAND") PartSource.HAND else PartSource.SMS,
-                date(a.balanceAt), if (a.kind == AccountKind.WALLET) "Wallets" else "Savings",
+                date(a.balanceAt), group, a.id, a.bank,
             )
         }
     }
@@ -179,7 +180,7 @@ fun Repo.netWorthPartsNow(): List<NetWorthPart> {
         if (h.archived) continue
         val last = values[h.id]?.maxByOrNull { it.date } ?: continue
         val type = types[h.assetTypeId]
-        parts += NetWorthPart(h.name, PartKind.HOLDING, Money(last.valuePaise), PartSource.HOLDING, LocalDate.parse(last.date), type?.name ?: groupOfAsset[type?.group] ?: "Other")
+        parts += NetWorthPart(h.name, PartKind.HOLDING, Money(last.valuePaise), PartSource.HOLDING, LocalDate.parse(last.date), type?.name ?: groupOfAsset[type?.group] ?: "Other", h.id)
     }
     return NetWorth.ordered(parts)
 }
@@ -272,7 +273,7 @@ suspend fun Repo.acceptRepeatSuggestion(s: RepeatSuggestion): Long = rtx {
 }
 
 /** Repeating items by kind with their next date and amount, for Home (R2-28). */
-data class UpcomingRepeat(val id: Long, val name: String, val kind: RecurringKind, val next: LocalDate?, val amount: Money, val categoryId: Long?)
+data class UpcomingRepeat(val id: Long, val name: String, val kind: RecurringKind, val next: LocalDate?, val amount: Money, val categoryId: Long?, val accountId: Long?, val everyMonths: Int)
 
 suspend fun Repo.upcomingRepeats(): List<UpcomingRepeat> = rio {
     val today = clock.today()
@@ -280,7 +281,7 @@ suspend fun Repo.upcomingRepeats(): List<UpcomingRepeat> = rio {
         val s = Repo.scheduleOf(r)
         val next = Recurrence.nextDue(s, today.minusDays(1))
         val amount = next?.let { Recurrence.amountOn(Money(r.amountPaise), s.start, Repo.riseOf(r), it) } ?: Money(r.amountPaise)
-        UpcomingRepeat(r.id, r.name, r.kind, next, amount, r.categoryId)
+        UpcomingRepeat(r.id, r.name, r.kind, next, amount, r.categoryId, r.accountId, maxOf(1, r.everyMonths))
     }.sortedBy { it.next ?: LocalDate.MAX }
 }
 
@@ -311,3 +312,17 @@ data class HideState(val on: Boolean, val wealth: Boolean, val spends: Boolean, 
 }
 
 fun Repo.observeHide(): Flow<HideState> = observeSettings().map { HideState.of(it) }
+
+suspend fun Repo.toggleEye() = rio {
+    val on = db.settings().get(Settings.HIDE_ON) == "1"
+    db.settings().put(SettingEntity(Settings.HIDE_ON, if (on) "0" else "1"))
+}
+
+suspend fun Repo.setHide(wealth: Boolean, spends: Boolean, txns: Boolean) = rio {
+    db.settings().put(SettingEntity(Settings.HIDE_WEALTH, if (wealth) "1" else "0"))
+    db.settings().put(SettingEntity(Settings.HIDE_SPENDS, if (spends) "1" else "0"))
+    db.settings().put(SettingEntity(Settings.HIDE_TXNS, if (txns) "1" else "0"))
+}
+
+/** Category ids by how often they were used in the last 90 days (R2-21). */
+suspend fun Repo.categoryUsage(): List<Long> = rio { db.txns().categoriesByUse(clock.nowMillis() - 90L * 24 * 3600 * 1000) }

@@ -186,7 +186,7 @@ fun ExportPdfRoute(vm: ExportVm, back: () -> Unit) {
         if (st.tags.isNotEmpty()) ChipFlow { for ((id, name, color) in st.tags) Chip("#$name", id in st.pickedTags, { vm.tag(id) }, color) }
         ToggleRow("Expenses and refunds", null, st.expenses, vm::expenses)
         ToggleRow("Income", null, st.income, vm::income)
-        ToggleRow("Moves and card bills", "Listed apart, never in totals", st.moves, vm::moves)
+        ToggleRow("Transfers and card bills", "Listed apart, never in totals", st.moves, vm::moves)
         Preview(st.text)
         app.trackit.ui.component.LinkButton("Export everything as CSV instead", { csvFolder.launch(null) })
     }

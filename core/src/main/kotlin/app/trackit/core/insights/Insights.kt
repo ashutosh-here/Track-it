@@ -42,7 +42,7 @@ enum class PartKind { ACCOUNT, CASH, HOLDING, CARD_DUE }
 /** Where a net-worth number came from (R2-6). */
 enum class PartSource { SMS, HAND, HOLDING, COMPUTED, NONE }
 
-data class NetWorthPart(val name: String, val kind: PartKind, val amount: Money?, val source: PartSource, val asOf: LocalDate?, val group: String = "") {
+data class NetWorthPart(val name: String, val kind: PartKind, val amount: Money?, val source: PartSource, val asOf: LocalDate?, val group: String = "", val ref: Long? = null, val bank: String = "") {
     /** Card dues are owed, so they take away. */
     val signed: Money get() = when {
         amount == null -> Money.ZERO
@@ -63,6 +63,23 @@ object NetWorth {
 data class SnapshotGrowth(val enough: Boolean, val from: LocalDate?, val start: Money?, val end: Money?, val series: List<Pair<LocalDate, Money>>) {
     val change: Money? get() = if (enough && start != null && end != null) end - start else null
     val percent: Int? get() = if (!enough || start == null || end == null || start.paise <= 0) null else Math.round((end.paise - start.paise) * 100.0 / start.paise).toInt()
+
+    /** "+4.1%" for hidden wealth (R2-25), or null when there is not enough history. */
+    fun percentText(): String? {
+        if (!enough || start == null || end == null || start.paise <= 0) return null
+        val p = (end.paise - start.paise) * 100.0 / start.paise
+        return (if (p < 0) "−" else "+") + String.format(java.util.Locale.ENGLISH, "%.1f%%", kotlin.math.abs(p))
+    }
+
+    /** How long the history covers: "3 weeks", "6 months". */
+    fun windowText(): String {
+        val a = series.firstOrNull()?.first ?: return ""
+        val b = series.last().first
+        val months = ChronoUnit.MONTHS.between(a, b.plusDays(3))
+        if (months >= 1) return if (months == 1L) "1 month" else "$months months"
+        val weeks = maxOf(1, ChronoUnit.DAYS.between(a, b) / 7)
+        return if (weeks == 1L) "1 week" else "$weeks weeks"
+    }
 
     companion object {
         const val MIN_DAYS = 14L

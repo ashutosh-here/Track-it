@@ -227,6 +227,9 @@ data class ReviewItem(
     val subscription: Boolean,
     /** "Is this a move between your accounts?" (SM-12). */
     val question: Boolean = false,
+    /** The other message of a possible transfer, shown with this one (R2-23). */
+    val pairBody: String? = null,
+    val pairLabel: String? = null,
 )
 
 data class ReviewState(
@@ -258,6 +261,8 @@ class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val 
                     recurringName = r.suggestedRecurringId?.let { id -> rec.firstOrNull { it.rule.id == id }?.rule?.name },
                     subscription = r.instrument == "AUTO_DEBIT" && r.suggestedRecurringId == null,
                     question = r.linkType != null && !r.linkSure,
+                    pairBody = r.pairSmsId?.let { pid -> pending.firstOrNull { it.id == pid }?.body },
+                    pairLabel = r.pairSmsId?.let { pid -> pending.firstOrNull { it.id == pid } }?.let { q -> listOfNotNull(q.bank, q.last4).joinToString(" ") },
                 )
             },
             categories = cats.filter { !it.archived }, tags = tags, loaded = true, due = due,
@@ -329,7 +334,7 @@ fun ReviewRoute(vm: ReviewVm, back: () -> Unit, go: (String) -> Unit) {
     pick?.let { i ->
         val kind = if (i.type == TxnType.INCOME || i.type == TxnType.REFUND) CategoryKind.INCOME else CategoryKind.SPEND
         val options = s.categories.filter { it.kind == kind || i.type == TxnType.REFUND }
-        PickerDialog("Category", listOf<CategoryEntity?>(null) + options, { it?.name ?: "No category" }, { c -> vm.setCategory(i.rec.id, c?.id); pick = null }, { pick = null })
+        PickerDialog("Category", options, { it.name }, { c -> vm.setCategory(i.rec.id, c.id); pick = null }, { pick = null })
     }
 }
 
@@ -376,10 +381,8 @@ private fun ReviewCard(
                 }
                 Text((if (credit) "+" else "") + app.trackit.core.format.Rupees.format(Money(r.amountPaise ?: 0)), style = T.amount, color = if (credit) Ink.wealth else Ink.text)
             }
-            Text(
-                r.body.replace(Regex("\\s+"), " "), style = T.mono, color = Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ink.bg).padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            SmsBody(r.body, if (i.question) i.accountLabel else null)
+            if (i.question && i.pairBody != null) SmsBody(i.pairBody, i.pairLabel ?: i.transferLabel)
             if (i.question) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surfaceRaised).padding(14.dp),
@@ -387,13 +390,13 @@ private fun ReviewCard(
                 ) {
                     val other = i.transferLabel?.let { "your $it" } ?: "another account of yours"
                     Text(
-                        if (i.type == TxnType.EXPENSE) "The same amount reached $other soon after. Was this a move between your accounts?"
-                        else "The same amount left $other just before. Was this a move between your accounts?",
+                        if (i.type == TxnType.EXPENSE) "The same amount reached $other soon after. Is this a transfer between your accounts?"
+                        else "The same amount left $other just before. Is this a transfer between your accounts?",
                         style = T.body, color = Ink.text,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SecondaryButton("No", { answer(false) }, Modifier.weight(1f))
-                        PrimaryButton("Yes, mine", { answer(true) }, Modifier.weight(1f))
+                        SecondaryButton("No, keep separate", { answer(false) }, Modifier.weight(1f))
+                        PrimaryButton("Yes, it's a transfer", { answer(true) }, Modifier.weight(1f))
                     }
                     Text("Your answer is remembered for these two accounts.", style = T.label, color = Ink.textMuted)
                 }
@@ -428,6 +431,25 @@ private fun ReviewCard(
                 TextAction("Not a transaction", dismiss, Ink.textMuted)
             }
         }
+    }
+}
+
+/** The bank's message; tap to see all of it (R2-22). */
+@Composable
+private fun SmsBody(body: String, label: String?) {
+    var open by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ink.bg)
+            .clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the full message") { open = !open }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (label != null) Text(label, style = T.small, color = Ink.textMuted)
+        Text(
+            if (open) body.trim() else body.replace(Regex("\\s+"), " "), style = T.mono, color = Ink.textSecondary,
+            maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+        )
+        if (!open) Text("Tap to see the full message", style = T.small, color = Ink.textMuted)
     }
 }
 
