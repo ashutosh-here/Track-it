@@ -217,3 +217,26 @@ Run after each stage that touches the area. Install the APK from the latest gree
 | WL-* wealth, RP-* report | ✓ | ✓ | | ✓ |
 | SC-*, BK-*, EX-1 | ✓ | ✓ | ✓ | ✓ |
 | NF-* | | | ✓ (screenshots) | ✓ |
+
+## 7. Round 2: tests from realistic messy inputs (R2-*)
+
+These use **made-up rows shaped like a real Axio export and a real SMS inbox** (same columns, same quirks), never real data. The fixtures live in `core/src/test/resources/messy/`.
+
+| Test | Input | Must hold |
+|------|-------|-----------|
+| `BankDirectoryTest.nonBanksAreNotBanks` | Senders `AD-ANGONE`, `JM-JIOFBR`, `VM-SWIGGY`, `AX-FCSLTD`, `JD-JIOHTT`, `VK-DHANHQ` plus real bank headers | Only the bank headers are banks; the others are never listed as banks (R2-1) |
+| `AccountNamesTest.axioStrings` | "HDFC credit 3055", "Union Bank  2991", "SBI credit XXXX", "SBI credit XX42", "AU Bank credit 8474", "Swiggy Money  Unknown", "CASH Spends" | Each parses to the right bank, kind and last 4, or to Cash / wallet (R2-2, R2-4) |
+| `AccountMatcherTest.importAndSmsShareAccounts` | Import with "AU Bank credit 8474", then an SMS from AU Bank card ending 8474 | One account, not two (R2-2) |
+| `AccountMatcherTest.maskedDigits` | "SBI credit XX42" with SBI cards ending 4242 and 1142 | `Fits` with both, so the import asks (R2-2) |
+| `AxioImporterTest.incomeByCategory` | CR rows with INCOME = "No" and categories Salary, Refund, Investment returns, Account transfer, Bill payment | Income, income, income, transfer, card bill (R2-10) |
+| `AxioImporterTest.placeholderPlace` | Rows with PLACE "CASH SPENT" on a bank account and on "CASH Spends" | No payee or learning key "CASH SPENT"; the "CASH Spends" rows land on Cash (R2-5, R2-13) |
+| `AxioImporterTest.categoryPlan` | Categories not in the app | Listed in the plan with a suggested match; nothing saved before Save (R2-11) |
+| `DuplicateGuardTest` | Imported ₹1,429 on a card, then the same SMS a day later; a repeating ₹129 item due today plus its SMS | One row each (R2-14) |
+| `CashWalletTest` | Opening ₹5,000, cash spend ₹300, ATM withdrawal ₹2,000, delete the spend | Balances 4,700 → 6,700 → 7,000 (R2-5) |
+| `NetWorthPartsTest` | Two accounts with SMS balances, one without, cash, a holding | Parts listed with sources; the account without a balance adds 0 and says so (R2-6) |
+| `GrowthTest.noHistory` | Five days of snapshots | "Not enough history", not "₹0 up" (R2-7) |
+| `FixedCostsTest` | Rent paid monthly for 4 months, Netflix monthly, one-off purchases | Rent and Netflix offered as repeating; fixed costs include them (R2-15) |
+| `SearchSpeedTest` (device) | 10,000 generated transactions | Each query returns in under 200 ms (R2-16) |
+| `AddTxnTest.paidFromRequired` (Robolectric) | Expense, income and transfer without an account | Save disabled (R2-9) |
+
+The device e2e run also imports `messy/axio-sample.csv` and sends the messy SMS set through the emulator console, then checks the account list has no duplicates and the screenshots of Spends, Wealth and Insights.

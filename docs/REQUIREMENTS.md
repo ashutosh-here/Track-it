@@ -184,3 +184,46 @@ screen disagree, this document wins and the screen is updated.
 3a. Period filters and breakdown, salary and income recognition, own-account transfers and card bills (SMS and import), transaction notifications, PDF export.
 4. Wealth, growth charts and the monthly report.
 5. App lock, encrypted database, nightly encrypted Google Drive backup and restore, CSV export.
+
+## 14. Round 2: fixes from testing 0.1.39 on a real phone
+
+These come from the owner's first test of 0.1.39 with a real Axio history and a real SMS inbox.
+Where they disagree with an earlier section, this section wins. The corrected screens are on the
+"E · Round 2" page of the design canvas and in [`design/v2/`](../design/v2/README.md).
+
+### 14.1 Data correctness
+
+| ID | Requirement |
+|----|-------------|
+| R2-1 | **Banks are a known list.** SMS setup lists only senders in a curated directory of Indian banks, card issuers and wallets (sender header → bank). Brokers, telecoms, food apps, lenders and shops (for example Angel One, Dhan, Jio, Swiggy) are never shown as banks. Unknown senders that look like money messages go under "Other senders", off by default, labelled by their header only. |
+| R2-2 | **One account per real account.** An account is identified by bank + kind (savings, credit card, wallet, cash) + last 4 digits. Axio account strings ("HDFC credit 3055", "Union Bank  2991", "SBI credit XX42") are normalised to that key before matching, so the import and SMS share accounts. Masked numbers ("XXXX", "XX42") match an account of the same bank and kind whose last digits fit; if more than one fits, the import asks. |
+| R2-3 | **Merge accounts.** Accounts can be merged from the account list: pick two or more, choose which name stays; all transactions, balances and repeating items move to it. The app offers merges it is sure of (same bank, kind and last 4) after import and after SMS setup. |
+| R2-4 | **No fake accounts.** A merchant or wallet name taken from an Axio account column (for example "Swiggy Money Unknown") becomes a wallet only if the user keeps it at import; a "Spends" bucket like "CASH Spends" maps to the Cash wallet (R2-5). |
+| R2-5 | **Cash wallet.** Wealth has one Cash wallet with a balance the user sets. A cash expense lowers it, cash income or an ATM withdrawal raises it, and an edit or delete puts it back. Its balance counts in net worth. |
+| R2-6 | **Net worth shows its sources.** Net worth = account balances counted in net worth + cash + holdings − card dues (when entered). Tapping it lists every part with where the number came from (last SMS balance and its date, entered by hand, or holding value). An account with no known balance shows "No balance yet" and adds nothing. |
+| R2-7 | **Growth needs history.** The app records a net-worth snapshot each day it opens. "Up in 1 year" and the growth chart use these snapshots plus holding history; until there is history the screen says "Growth shows after a few weeks", not "₹0 up". |
+| R2-8 | **Emergency fund is checked against real numbers.** The emergency check uses only savings accounts, cash and liquid holdings the user marks as emergency money, against 6 × fixed monthly costs. It never says "covered" when that total is unknown. |
+| R2-9 | **"Paid from" is required** for expense, income and transfer (both sides for a transfer). Save stays disabled until it is set, and the last used account is preselected. |
+| R2-10 | **Income from Axio.** Axio's INCOME column is not trusted (it is "No" on every row in real exports). A CR row is income when its category is an income category (Salary, Refund, Investment returns, Interest, Cashback, Credit), a transfer when its category is a transfer (Account transfer, Self transfer), and a card bill payment when its category is Bill payment or its account is a card. |
+| R2-11 | **Map categories at import.** Before an Axio import is saved, every Axio category not already known is listed with the suggested match: "Merge into" an existing category (with its icon and colour) or "Create new" (pick icon and colour). Nothing is created as "merge later". |
+| R2-12 | **No "No category".** Every transaction has a category; anything without one goes to **Miscellaneous**, which cannot be deleted. |
+| R2-13 | **No placeholder payees.** An Axio PLACE that is a placeholder ("CASH SPENT", "UPI", "NEFT", blank) is not used as a payee name or a learning key. The payee falls back to the note, then the category name. |
+| R2-14 | **No double rows.** An SMS transaction that matches an imported or auto-posted transaction (same account, same amount, within 2 days) is linked to it, never added again. A repeating item auto-posts only when no matching transaction exists for that due date. |
+| R2-15 | **Fixed costs come from history.** Plan/Insights fixed monthly costs = repeating items + categories marked Fixed (Rent, bills, subscriptions). After import the app suggests repeating items for payments that recur monthly with a similar amount (for example rent), and asks before creating them. |
+| R2-16 | **Search is instant.** Search over 10,000 transactions answers in under 200 ms, using an index over payee, note, category, tag and amount; typing is debounced and runs off the main thread. |
+
+### 14.2 Screens and wording
+
+| ID | Requirement |
+|----|-------------|
+| R2-20 | **Categories have an icon and a colour everywhere** (lists, pickers, Spends, Insights). The category picker is a grid of icon tiles, most used first, with search. |
+| R2-21 | **Add screen order:** type, amount, payee, **Paid from**, category (6 most used tiles plus "More"), then a collapsed "More details" row for tags, time, note and repeat. |
+| R2-22 | **SMS review shows the whole message**: two lines by default, tap to expand to the full text with sender and time. |
+| R2-23 | **Transfer question** shows both messages side by side (bank, account, amount, time, full text) and asks "Is this a transfer between your accounts?" with **Yes, it's a transfer** and **No, keep separate**. |
+| R2-24 | "Moves" is renamed **Transfers** everywhere. |
+| R2-25 | **Hide amounts.** An eye button on Home, Spends and Wealth hides amounts. Settings chooses what it hides: spends, wealth or both. Hidden spends show percentages of the budget (for example 62% spent, 38% left); hidden wealth shows only growth in percent. The choice stays until changed. |
+| R2-26 | **Spends** opens on this month. The period picker is a small calendar icon in the header. A budget ring shows spent, left and per day left, like Axio. Category, tag and account chips open a drill-down with that item's transactions for the period, grouped by month with a month total. |
+| R2-27 | **Wealth** opens on all time; its period picker is a small icon. It shows a growth chart, then breakdowns by bank (each account with bank colour and icon) and by type (savings, cash, mutual funds, stocks, FD, PF and others), each with icon, colour and share. |
+| R2-28 | **Home** shows the month's budget ring, the SMS prompt, and three short lists: subscriptions, monthly investments and other repeating spends, each with next date and amount. |
+| R2-29 | **Plan becomes Insights.** It does not repeat Spends. It shows: spend per category per month over the last 6 months with change versus the previous month; fixed monthly cost per category; biggest increases; and plain-language ideas built from these numbers (for example "AI tools cost ₹3,400 a month now, up from ₹1,700 in July"). An on-device assistant is a later stage. |
+| R2-30 | First run may ask for the monthly investment amount (unchanged). |

@@ -356,3 +356,17 @@ file picker to any folder (including Google Drive via the Files app) as a fallba
 | 3 | SMS detection, review queue, accounts from SMS | SM-*, ON-2, RC-3, RC-7, AC-* (SMS) |
 | 4 | Wealth, asset types, growth, monthly report | WL-*, RP-* |
 | 5 | SQLCipher, app lock, backup and restore, CSV export | SC-*, BK-*, EX-1 |
+
+## 11. Round 2 changes (R2-*)
+
+How the fixes in `REQUIREMENTS.md` §14 are built. Nothing here is coded until the round 2 screens are approved.
+
+- **Bank directory (R2-1).** `core/sms/BankDirectory` becomes the only source of banks: a table of sender headers (`HDFCBK`, `ICICIT`, `SBIUPI`, `AUBANK`, `UNIONB` …) → bank id, name, colour and icon. The 5-letter prefix fallback is removed. A separate deny list (brokers, telecoms, food and shopping apps, lenders) keeps their senders out of "Other senders" too. Unknown senders are listed only by header.
+- **Account key (R2-2 … R2-4).** New `core/accounts/AccountKey(bank, kind, last4?)` with `AccountNames.parse(text)` that understands Axio strings (double spaces, "credit", "Card", "XXXX", "XX42", "Unknown") and SMS fields. Import and SMS both resolve accounts through `AccountMatcher`, which returns `Exact`, `Fits(list)` (masked digits) or `New`. Merging is a Room transaction that rewrites `accountId`/`toAccountId` on transactions, recurring items and SMS records, then deletes the merged rows.
+- **Cash (R2-5).** One account of kind `CASH`, created on first run, `countInNetWorth = true`. Its balance is `opening + Σ credits − Σ debits` computed from transactions, not stored from SMS.
+- **Net worth (R2-6 … R2-8).** `WealthView` returns parts (`NetWorthPart(name, kind, amount, source, asOf)`) instead of one "Cash and deposits" line. A new `networth_snapshot(date, paise)` table gets one row a day (written by the daily worker and on app open). Growth reads snapshots; with fewer than 14 days it reports "not enough history". Emergency money is a flag on accounts and holdings.
+- **Axio import (R2-10 … R2-13).** `AxioImporter` classifies CR rows by category (`IncomeHints.axioCategory`), maps "CASH Spends" to Cash, drops placeholder PLACE values (`PayeeKeys.isPlaceholder`), and produces an `ImportPlan` with unknown categories and account matches. The import screen shows the plan; only "Save" writes to the database.
+- **Duplicates (R2-14).** Before inserting an SMS or a recurring auto-post, `DuplicateGuard` looks for a transaction on the same account with the same amount within ±2 days (`txn` index on `accountId, amountPaise, atMillis`) and links instead of inserting.
+- **Fixed costs (R2-15).** `Insights.fixedCosts` = recurring items + average of the last 3 months of categories flagged `fixed`. `RecurringFinder` scans history for payee/category groups seen in at least 3 of the last 4 months within ±10 % and offers them.
+- **Search (R2-16).** Room FTS4 table `txn_fts(payee, note, category, tags)` kept in sync by triggers; amounts matched by a numeric prefix query. The query runs on `Dispatchers.IO` with a 150 ms debounce.
+- **UI (R2-20 … R2-29).** Categories gain `icon` (a name from a bundled set of ~60 line icons) and `colour`. New shared composables: `BudgetRing`, `CategoryTile`, `IconPickerGrid`, `AmountText(hidden)`, `PeriodIconButton`, `DrillDownList`. `Plan` is renamed `Insights` and rebuilt on `core/insights`. A `HideAmounts` setting (`NONE`, `SPENDS`, `WEALTH`, `BOTH`) is read by `AmountText`.
