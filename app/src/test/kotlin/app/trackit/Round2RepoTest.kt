@@ -6,6 +6,7 @@ import app.trackit.core.insights.PartKind
 import app.trackit.core.insights.PartSource
 import app.trackit.core.model.AccountKind
 import app.trackit.core.model.Money
+import app.trackit.core.model.TxnSource
 import app.trackit.core.model.TxnType
 import app.trackit.data.AccountEntity
 import app.trackit.data.Clock
@@ -74,6 +75,21 @@ class Round2RepoTest {
         spend(100, "Tea", sbi, at = noon.minusHours(3))
         spend(250, "Lunch", card, at = noon)
         assertEquals(card, c.repo.lastAccount())
+    }
+
+    @Test fun paidFromFallsBackToTheLatestSpendWhenNothingWasAddedByHand() = runBlocking {
+        val sbi = account("SBI 6630", "SBI", AccountKind.BANK, "6630")
+        val axis = account("Axis 3310", "Axis", AccountKind.BANK, "3310")
+        for ((acc, at) in listOf(sbi to noon.minusDays(2), axis to noon.minusDays(1))) {
+            c.repo.saveTxn(TxnDraft(type = TxnType.EXPENSE, amount = r(300), at = at, payee = "Sample shop", accountId = acc, categoryId = null, tagIds = emptySet(), note = "", countsInCap = true, source = TxnSource.SMS))
+        }
+        assertEquals(axis, c.repo.lastAccount())
+    }
+
+    @Test fun paidFromIsTheOnlyAccountWhenThereIsOne() = runBlocking {
+        c.db.accounts().all().forEach { c.db.accounts().update(it.copy(archived = true)) }
+        val only = account("Kotak 1188", "Kotak", AccountKind.BANK, "1188")
+        assertEquals(only, c.repo.lastAccount())
     }
 
     @Test fun cashWalletIsSetByHandLessCashSpends() = runBlocking {

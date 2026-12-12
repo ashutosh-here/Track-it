@@ -117,7 +117,11 @@ suspend fun Repo.sureMerges(): List<List<AccountEntity>> = rio {
 
 /** The last account used on the Add screen, if it still exists (R2-9). */
 suspend fun Repo.lastAccount(): Long? = rio {
-    db.settings().get(Settings.LAST_ACCOUNT)?.toLongOrNull()?.takeIf { db.accounts().get(it)?.archived == false }
+    fun live(id: Long?) = id?.takeIf { db.accounts().get(it)?.archived == false }
+    live(db.settings().get(Settings.LAST_ACCOUNT)?.toLongOrNull())
+        // Nothing added by hand yet: the account of the latest spend, or the only account.
+        ?: live(db.txns().lastSpendAccount())
+        ?: db.accounts().all().filter { !it.archived }.singleOrNull()?.id
 }
 
 /** Sets an account's balance by hand (R2-6); for Cash it is the opening balance from now on (R2-5). */

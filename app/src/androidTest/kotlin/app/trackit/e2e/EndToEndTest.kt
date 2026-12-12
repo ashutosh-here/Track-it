@@ -31,6 +31,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -61,6 +62,7 @@ import app.trackit.core.insights.PartKind
 import app.trackit.core.insights.PartSource
 import app.trackit.data.netWorthParts
 import app.trackit.data.emergencyMoney
+import app.trackit.data.lastAccount
 import app.trackit.data.HoldingEntity
 import app.trackit.data.RecurringEntity
 import app.trackit.data.RecurringKind
@@ -293,6 +295,11 @@ class EndToEndTest {
 
     @Before fun content() {
         screen.value = null
+        // Same window setup as MainActivity: edge to edge, and the keyboard resizes the screen.
+        rule.runOnUiThread {
+            rule.activity.enableEdgeToEdge()
+            rule.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         rule.setContent {
             TrackitTheme {
                 Box(Modifier.fillMaxSize().background(Color(0xFF1A1714))) {
@@ -519,7 +526,8 @@ class EndToEndTest {
         rule.onNode(hasContentDescription("Amount")).performTextInput("1250")
         rule.onNode(hasContentDescription("Payee")).performTextInput("Vet clinic")
         settle(800)
-        check("Paid from is filled with the last used account", exists("Paid from", substring = true))
+        val paidFrom = runBlocking { c.repo.lastAccount()?.let { c.db.accounts().get(it)?.name } }
+        check("Paid from is filled with the last used account ($paidFrom)", paidFrom != null && exists(paidFrom, substring = true), "$paidFrom")
         click("More")
         settle(500)
         shot("add-category-picker")

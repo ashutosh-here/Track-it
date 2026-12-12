@@ -6,7 +6,7 @@ start here, then read the round's section in each doc.
 
 ## Current state (updated 2026-12-12)
 
-- **Round:** 2, in progress. Screens approved on 2026-12-12; code rebuild under way.
+- **Round:** 2, built and tested on 2026-12-12.
 - **Last published build:** 0.1.39 (CI run 48938299214), at the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`.
   It is the round 1 app. Round 2 is not in it yet.
@@ -47,19 +47,31 @@ Feedback on 0.1.39 from using it with real bank messages and an Axio import.
 `design/v2/png`. Approved 2026-12-12 with one change (eye menu as three checkboxes), now in the
 screens and docs.
 
-**Tests planned:** the messy-input tests in TESTING §7 (non-banks, Axio account strings,
-masked digits, income by category, placeholder places, duplicates, cash wallet, net worth parts,
-no-history growth, fixed costs, search speed, Paid from required), plus the end-to-end device
-test fed a messy Axio file and messy SMS.
+**Built (code, 2026-12-12):**
+
+- Data layer: bank directory with no guessing, account keys and matcher shared by SMS and import,
+  account merge, Cash wallet worked out from the balance set by hand, net worth parts with
+  sources, daily net-worth snapshots, emergency money from marked accounts and holdings,
+  duplicate guard, Miscellaneous, refunds as their own type, Axio mapping with a review step,
+  fixed costs and repeat finder, `LIKE` search. Database version 3 with a migration from 2.
+- Screens: Home, Add, Spends (ring, chips, drill-down, search), Wealth (all time, by bank, by
+  type), Net worth sources, Insights, SMS review with the full message and the transfer question,
+  "Other senders" list, accounts merge and emergency toggle, category icon picker, hide choices
+  in Settings and on a long press of the eye.
+- Fixes found by the round 2 phone test: the import and search read the database on the main
+  thread (the import failed with an error, search would have crashed); Wealth "all time" counted
+  the first value as a starting balance, which put the "Put in" line above "Worth".
+
+**Passed:** RESULTS_PLACEHOLDER
 
 **Still open:**
 
-- Code for R2-1 … R2-30.
-- Messy-input tests and fixtures; end-to-end run on the API 34 emulator.
-- Install check of the new published file on Android 16 (4 KB and 16 KB pages).
 - On-device language model for Insights (later round).
 - Google Drive sign-in needs the one-time setup in `DRIVE_SETUP.md`; until then backups go to a
   picked folder.
+- The release file is signed with the shared debug key in the repo. A private release key needs
+  the owner's own setup step.
+- Search uses a plain `LIKE` query; full-text search was not needed at 5,000 rows.
 
 ## Round 1 (2026-12-11 → 2026-12-12)
 

@@ -106,6 +106,7 @@ interface TxnDao {
 
     @Query("SELECT * FROM txn_tag") fun allTxnTags(): List<TxnTagEntity>
     @Query("SELECT * FROM txn") fun all(): List<TxnEntity>
+    @Query("SELECT accountId FROM txn WHERE accountId IS NOT NULL AND type = 'EXPENSE' ORDER BY atMillis DESC LIMIT 1") fun lastSpendAccount(): Long?
     @Query("SELECT categoryId FROM txn WHERE categoryId IS NOT NULL AND atMillis >= :since GROUP BY categoryId ORDER BY COUNT(*) DESC") fun categoriesByUse(since: Long): List<Long>
 }
 
