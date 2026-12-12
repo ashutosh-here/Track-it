@@ -17,4 +17,10 @@
 17-Add-wealth.html: ok
 18-Accounts.html: ok
 19-Account-edit.html: ok
-20-Account-delete.html: ok
+20-Account-merge.html: ok
+21-Account-delete.html: ok
+22-Add-transfer.html: ok
+23-Settings.html: ok
+24-Hide.html: ok
+25-Search.html: ok
+26-Networth.html: ok
