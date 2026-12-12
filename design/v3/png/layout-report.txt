@@ -1,8 +1,8 @@
 01-Home.html: ok
 02-Add-sheet.html: ok
-03-Add-expense.html: outside the frame: WhenToday, 1:42 PM
-04-Add-income.html: outside the frame: When1 Dec, 9:00 AM
-05-Repeat.html: text cut off: months
+03-Add-expense.html: ok
+04-Add-income.html: ok
+05-Repeat.html: ok
 06-Review.html: ok
 07-Review-credit.html: ok
 08-Category-sheet.html: ok
