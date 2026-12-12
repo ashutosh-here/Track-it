@@ -92,6 +92,7 @@ data class SendersState(
     val granted: Boolean = false,
     val scanning: Boolean = false,
     val found: List<Pair<String, Int>> = emptyList(),
+    val others: List<Pair<String, Int>> = emptyList(),
     val chosen: Set<String> = emptySet(),
     val autoConfirm: Boolean = false,
     val loaded: Boolean = false,
@@ -114,8 +115,10 @@ class SendersVm(private val repo: Repo, private val inbox: SmsInbox) : ViewModel
         _s.update { it.copy(granted = true, scanning = true) }
         viewModelScope.launch {
             val since = repo.clock.millis(repo.today().minusMonths(6).atStartOfDay())
-            val found = withContext(Dispatchers.IO) { inbox.banksIn(SmsAccess.readInbox(ctx, since).map { it.sender to it.body }) }
-            _s.update { s -> s.copy(scanning = false, found = found, chosen = if (s.chosen.isEmpty()) found.map { it.first }.toSet() else s.chosen) }
+            val msgs = withContext(Dispatchers.IO) { SmsAccess.readInbox(ctx, since).map { it.sender to it.body } }
+            val found = withContext(Dispatchers.Default) { inbox.banksIn(msgs) }
+            val others = withContext(Dispatchers.Default) { inbox.othersIn(msgs) }
+            _s.update { s -> s.copy(scanning = false, found = found, others = others, chosen = if (s.chosen.isEmpty()) found.map { it.first }.toSet() else s.chosen) }
         }
     }
 
@@ -172,7 +175,7 @@ fun SendersRoute(vm: SendersVm, onboarding: Boolean, back: () -> Unit, next: () 
         if (s.granted) {
             CapsLabel(if (s.scanning) "Looking through your messages…" else "Found in your messages", Modifier.padding(top = 8.dp))
             if (!s.scanning && s.found.isEmpty()) EmptyNote("No bank messages found yet. Pick your banks below.")
-            val keys = (s.found.map { it.first } + s.chosen.filter { c -> s.found.none { it.first == c } }).distinct()
+            val keys = (s.found.map { it.first } + s.chosen.filter { c -> s.found.none { it.first == c } && s.others.none { it.first == c } }).distinct()
             keys.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (k in row) BankTile(k, s.found.firstOrNull { it.first == k }?.second, k in s.chosen, Modifier.weight(1f)) { vm.toggle(k) }
@@ -187,6 +190,25 @@ fun SendersRoute(vm: SendersVm, onboarding: Boolean, back: () -> Unit, next: () 
                 Icon(TrackitIcons.Search, null, tint = Ink.textSecondary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("All banks, cards and wallets", style = T.body, color = Ink.textSecondary)
+            }
+            if (s.others.isNotEmpty()) {
+                var showOthers by remember { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { showOthers = !showOthers }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Other senders (${s.others.size})", style = T.bodyM, color = Ink.text)
+                        Text("Not banks, like shops, apps or brokers. Off unless you pick one.", style = T.small, color = Ink.textMuted)
+                    }
+                    Text(if (showOthers) "Hide" else "Show", style = T.labelM, color = Ink.wealth)
+                }
+                if (showOthers) s.others.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for ((k, n) in row) BankTile(k, n, k in s.chosen, Modifier.weight(1f)) { vm.toggle(k) }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
             if (!onboarding) ToggleRow("Confirm known payees by themselves", "Skips review when the category is already learned", s.autoConfirm, vm::setAuto)
         }

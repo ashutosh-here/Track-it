@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -599,6 +600,19 @@ class EndToEndTest {
             check("Spends $label: came in $i", hasUnder("total-Came in", i), "screen shows ${textsUnder("total-Came in")}")
             shot("spends-${label.replace(' ', '-')}")
         }
+        // Search (R2-16) and drill-down (R2-26), typed and read on the screen.
+        show(Routes.SEARCH)
+        settle(600)
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("Vet")
+        check("search finds the vet visit by payee", waitText("Vet clinic", ms = 5_000))
+        check("search says how many it found", waitText("found", substring = true, ms = 3_000))
+        shot("search-typed")
+        rule.onAllNodes(hasSetTextAction())[0].performTextClearance()
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("1250")
+        check("search finds the vet visit by amount", waitText("Vet clinic", ms = 5_000))
+        show(Routes.drill("cat", cat("Pets"), Period.ThisMonth))
+        check("drill-down by category lists its spends", waitText("Vet clinic", ms = 5_000))
+        shot("drill-pets")
         // Custom range: only the month four months back.
         val m4 = YearMonth.from(today.minusMonths(4))
         val custom = Period.custom(m4.atDay(1), m4.atEndOfMonth())!!
@@ -613,8 +627,10 @@ class EndToEndTest {
         check("spent ignores card bill and transfers", txns().filter { it.type.isMove }.none { it.countsInCap })
     }
 
-    private fun textsUnder(tag: String): List<String> = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
-        .flatMap { n -> n.children.flatMap { ch -> ch.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.map { it.text } ?: emptyList() } + (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.map { it.text } ?: emptyList()) }
+    private fun textsOf(n: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+        (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.map { it.text } ?: emptyList()) + n.children.flatMap { textsOf(it) }
+
+    private fun textsUnder(tag: String): List<String> = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().flatMap { textsOf(it) }
 
     private fun hasUnder(tag: String, s: String): Boolean {
         val merged = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes()

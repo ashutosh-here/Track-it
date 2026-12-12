@@ -328,7 +328,7 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
                 if (s.isEdit) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryButton("Delete", { confirmDelete = true }, Modifier.weight(1f))
                     PrimaryButton(saveLabel, vm::save, Modifier.weight(1.4f), enabled = s.canSave)
-                } else PrimaryButton("✓  $saveLabel", vm::save, enabled = s.canSave)
+                } else PrimaryButton(saveLabel, vm::save, enabled = s.canSave)
             }
         },
     ) {

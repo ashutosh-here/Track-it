@@ -163,7 +163,9 @@ fun Repo.netWorthPartsNow(): List<NetWorthPart> {
         if (a.archived || !a.includeInNetWorth) continue
         val group = if (a.kind == AccountKind.WALLET) "Wallets" else "Savings"
         when {
-            a.id == cash -> parts += NetWorthPart(a.name, PartKind.CASH, cashBalanceNow(), PartSource.COMPUTED, clock.today(), "Cash", a.id, "Cash")
+            // Cash counts once the user has set what is in the wallet; until then it is "not counted yet", never ₹0.
+            a.id == cash -> parts += if (a.balanceAt != null) NetWorthPart(a.name, PartKind.CASH, cashBalanceNow(), PartSource.COMPUTED, clock.today(), "Cash", a.id, "Cash")
+            else NetWorthPart(a.name, PartKind.CASH, null, PartSource.NONE, null, "Cash", a.id, "Cash")
             a.kind == AccountKind.CREDIT_CARD -> parts += if (a.balancePaise != null && a.balanceSource == "HAND") {
                 NetWorthPart(a.name, PartKind.CARD_DUE, Money(a.balancePaise), PartSource.HAND, date(a.balanceAt), "Card dues", a.id, a.bank)
             } else NetWorthPart(a.name, PartKind.CARD_DUE, null, PartSource.NONE, null, "Card dues", a.id, a.bank)
@@ -210,7 +212,7 @@ suspend fun Repo.emergencyMoney(): Money? = rio {
     var total = Money.ZERO
     for (a in db.accounts().all()) {
         if (!a.emergency || a.archived) continue
-        val v = if (a.id == cash) cashBalanceNow() else a.balancePaise?.let(::Money)
+        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else a.balancePaise?.let(::Money)
         if (v != null) { known = true; total += v }
     }
     val values = db.wealth().values().groupBy { it.holdingId }

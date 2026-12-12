@@ -125,17 +125,19 @@ class ImportVm(private val repo: Repo) : ViewModel() {
         state.value = ImportState(name, size, reading = true)
         viewModelScope.launch {
             try {
-                val plan = withContext(Dispatchers.Default) {
+                val plan = withContext(Dispatchers.IO) {
                     val file = AxioReader.read(text())
                     val existing = repo.existingCategoryNames()
                     val learned = HashMap<String, String?>()
                     for (r in file.rows) if (r.place !in learned) learned[r.place] = repo.learnedCategoryName(r.place)
                     AxioMapper.plan(file, existing) { learned[it] }
                 }
-                val matches = repo.accountMatches(plan)
-                val accs = repo.db.accounts().all().associateBy { it.id }
-                val ask = matches.mapNotNull { (label, m) -> (m as? app.trackit.core.accounts.AccountMatch.Ask)?.let { a -> label to a.ids.mapNotNull { accs[it] } } }.toMap()
-                val cats = repo.categories().filter { !it.archived }
+                val (ask, cats) = withContext(Dispatchers.IO) {
+                    val matches = repo.accountMatches(plan)
+                    val accs = repo.db.accounts().all().associateBy { it.id }
+                    val ask = matches.mapNotNull { (label, m) -> (m as? app.trackit.core.accounts.AccountMatch.Ask)?.let { a -> label to a.ids.mapNotNull { accs[it] } } }.toMap()
+                    ask to repo.categories().filter { !it.archived }
+                }
                 state.update { it.copy(plan = plan, reading = false, existing = cats, ask = ask) }
             } catch (e: NotAnAxioExport) {
                 state.update { it.copy(reading = false, error = e.message) }
@@ -158,7 +160,7 @@ class ImportVm(private val repo: Repo) : ViewModel() {
                 keepAccounts = st.keep,
                 accountFor = st.answers,
             )
-            val r = repo.importAxio(plan, opts)
+            val r = withContext(Dispatchers.IO) { repo.importAxio(plan, opts) }
             state.update { it.copy(importing = false, result = r) }
         }
     }

@@ -593,6 +593,10 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
     }
 
     /** Banks seen in a list of (sender, body) pairs, with how many transaction messages each sent (setup, ON-2). */
+    /** Senders that are not in the bank list but send money messages (R2-1): shown apart, off by default. */
+    fun othersIn(messages: List<Pair<String, String>>): List<Pair<String, Int>> =
+        messages.mapNotNull { (s, b) -> if (BankDirectory.bankFor(s) == null && SmsReader.read(s, b) is SmsResult.Parsed) senderKey(s) else null }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
+
     fun banksIn(messages: List<Pair<String, String>>): List<Pair<String, Int>> =
         messages.mapNotNull { (s, b) -> if (BankDirectory.bankFor(s) != null && SmsReader.read(s, b) is SmsResult.Parsed) senderKey(s) else null }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
 }

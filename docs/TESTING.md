@@ -25,7 +25,7 @@ Fixture `core/src/test/resources/axio/sample.csv` mirrors the real export's shap
 footer) with made-up rows.
 - Header found after the preamble; footer and blank rows ignored; malformed rows counted as skipped.
 - Each IM-3 mapping case: DR+Yes, DR+No, DR+No in TRANSFER / BILL PAYMENT, CR+Yes, CR REFUND, CR+No.
-- Tags `#Flat, #Online` → two tags; account `HDFC credit 2593` → HDFC, credit card, 2593.
+- Tags `#Flat, #Online` → two tags; account `HDFC credit 4417` → HDFC, credit card, 4417.
 - Category matching ignores case and punctuation (`FOOD & DRINKS` ↔ `Food and drinks`).
 - Importing the same file twice gives the same import keys (IM-7).
 
@@ -220,23 +220,23 @@ Run after each stage that touches the area. Install the APK from the latest gree
 
 ## 7. Round 2: tests from realistic messy inputs (R2-*)
 
-These use **made-up rows shaped like a real Axio export and a real SMS inbox** (same columns, same quirks), never real data. The fixtures live in `core/src/test/resources/messy/`.
+These use **made-up rows shaped like a real Axio export and a real SMS inbox** (same columns, same quirks), never real data. The fixtures live in `core/src/test/resources/messy/` (`axio-sample.csv`, `sms.txt`).
 
 | Test | Input | Must hold |
 |------|-------|-----------|
-| `BankDirectoryTest.nonBanksAreNotBanks` | Senders `AD-ANGONE`, `JM-JIOFBR`, `VM-SWIGGY`, `AX-FCSLTD`, `JD-JIOHTT`, `VK-DHANHQ` plus real bank headers | Only the bank headers are banks; the others are never listed as banks (R2-1) |
-| `AccountNamesTest.axioStrings` | "HDFC credit 3055", "Union Bank  2991", "SBI credit XXXX", "SBI credit XX42", "AU Bank credit 8474", "Swiggy Money  Unknown", "CASH Spends" | Each parses to the right bank, kind and last 4, or to Cash / wallet (R2-2, R2-4) |
-| `AccountMatcherTest.importAndSmsShareAccounts` | Import with "AU Bank credit 8474", then an SMS from AU Bank card ending 8474 | One account, not two (R2-2) |
-| `AccountMatcherTest.maskedDigits` | "SBI credit XX42" with SBI cards ending 4242 and 1142 | `Fits` with both, so the import asks (R2-2) |
-| `AxioImporterTest.incomeByCategory` | CR rows with INCOME = "No" and categories Salary, Refund, Investment returns, Account transfer, Bill payment | Income, income, income, transfer, card bill (R2-10) |
-| `AxioImporterTest.placeholderPlace` | Rows with PLACE "CASH SPENT" on a bank account and on "CASH Spends" | No payee or learning key "CASH SPENT"; the "CASH Spends" rows land on Cash (R2-5, R2-13) |
-| `AxioImporterTest.categoryPlan` | Categories not in the app | Listed in the plan with a suggested match; nothing saved before Save (R2-11) |
-| `DuplicateGuardTest` | Imported ₹1,429 on a card, then the same SMS a day later; a repeating ₹129 item due today plus its SMS | One row each (R2-14) |
-| `CashWalletTest` | Opening ₹5,000, cash spend ₹300, ATM withdrawal ₹2,000, delete the spend | Balances 4,700 → 6,700 → 7,000 (R2-5) |
-| `NetWorthPartsTest` | Two accounts with SMS balances, one without, cash, a holding | Parts listed with sources; the account without a balance adds 0 and says so (R2-6) |
-| `GrowthTest.noHistory` | Five days of snapshots | "Not enough history", not "₹0 up" (R2-7) |
-| `FixedCostsTest` | Rent paid monthly for 4 months, Netflix monthly, one-off purchases | Rent and Netflix offered as repeating; fixed costs include them (R2-15) |
-| `SearchSpeedTest` (device) | 10,000 generated transactions | Each query returns in under 200 ms (R2-16) |
-| `AddTxnTest.paidFromRequired` (Robolectric) | Expense, income and transfer without an account | Save disabled (R2-9) |
-
-The device e2e run also imports `messy/axio-sample.csv` and sends the messy SMS set through the emulator console, then checks the account list has no duplicates and the screenshots of Spends, Wealth and Insights.
+| `BankDirectoryTest.nonBanksAreNotBanks`, `unknownHeadersAreNotGuessed`, `messyInboxOnlyListsBanks` | Brokers, telecoms, food apps, lenders and real bank headers; the messy SMS set | Only directory banks are banks (R2-1) |
+| `AccountsTest.axioStrings`, `labels` | "HDFC credit 4417", "Union Bank  1188", "SBI credit XXXX", "SBI credit XX42", "Swiggy Money  Unknown", "CASH Spends" | Right bank, kind and last 4, or Cash / unknown (R2-2, R2-4) |
+| `AccountsTest.importAndSmsShareAccounts` | Import account then an SMS from the same card | One account (R2-2) |
+| `AccountsTest.maskedDigits` | "SBI credit XX42" with two SBI cards that fit | `Ask` with both (R2-2) |
+| `AccountsTest.sameAccountAmountWithinTwoDays`, `notADuplicate` | Same account and amount a day apart; other account or 3 days apart | Duplicate only in the first case (R2-14) |
+| `AccountsTest.balanceFollowsEveryChange` | Cash set to an amount, spends, withdrawal, edit | Balance follows each change (R2-5) |
+| `AxioImporterTest.incomeByCategory` | CR rows: salary, refund, investment returns, account transfer, bill payment, bare CREDIT | Income, refund, income, transfer, card bill, Miscellaneous (R2-10, R2-12) |
+| `AxioImporterTest.placeholderPlace`, `cashSpendsGoToCash`, `unknownAccountsAreNotBanks`, `categoryPlan` | Placeholder places, "CASH Spends", wallet names, unknown categories | No placeholder payees; Cash rows on Cash; wallets not banks; categories in the plan (R2-4, R2-5, R2-11, R2-13) |
+| `InsightsTest.totalIsTheSumOfItsParts`, `unknownBalanceAddsNothingAndGoesLast` | Accounts with and without balances, cash, a holding | Parts with sources; unknown adds nothing (R2-6) |
+| `InsightsTest.noHistory`, `withHistory` | 5 days, then 6 months of snapshots | "Not enough history" first, growth after (R2-7) |
+| `InsightsTest.repeatsPlusFixedCategories`, `finderSuggestsMonthlyRepeats`, `insightsShowWhatWentUp` | Rent and a subscription monthly, one-off buys | Fixed costs and suggested repeats (R2-15, R2-29) |
+| `MigrationTest` (Robolectric) | A version 2 database | Opens as version 3 with data kept |
+| `Round2RepoTest` (Robolectric) | Real Room database | Miscellaneous fill, Paid from preselected, Cash wallet and emergency money, no ₹0 for unknown balances, sure merges and merge, non-bank SMS makes no account, manual entry plus its SMS counted once, search of 5,000 rows under 200 ms (R2-5, R2-6, R2-8, R2-9, R2-12, R2-14, R2-16) |
+| `SmsLinkingTest` (Robolectric) | Transfers, card bills, salary, notifications | Unchanged from round 1, with round 2 account names |
+| `EndToEndTest` (API 34 emulator) | Bank SMS through the emulator modem, an Axio file, holdings | Adds with Paid from and the category picker, Spends ring per period, Wealth all time and per period, net worth equals its parts, emergency money from marked money only, net worth sources screen, screenshots of every round 2 screen |
+| Install job (API 36, 4 KB and 16 KB pages) | The published APK | Installs and opens on Android 16 |
