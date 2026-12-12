@@ -1,5 +1,12 @@
 package app.trackit.ui.component
 
+import androidx.compose.ui.semantics.getTextLayoutResult
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,8 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -132,27 +137,39 @@ fun MainFrame(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, top: @Composabl
  */
 @Composable
 fun FitText(text: String, style: TextStyle, color: Color = Ink.text, modifier: Modifier = Modifier, short: String? = null, tag: String = Tags.HERO) {
-    // No BoxWithConstraints here: this sits inside rows that use intrinsic heights, which
-    // subcomposition cannot answer. The width is read in layout and the size steps down after
-    // each layout that overflows, hiding the text until it fits.
-    var maxW by remember { mutableIntStateOf(-1) }
-    var step by remember(text, short, style, maxW) { mutableIntStateOf(0) }
-    var over by remember(text, short, style, maxW) { mutableStateOf(false) }
-    val k = 1f - minOf(step, 6) * 0.05f
-    val s = style.copy(fontSize = style.fontSize * k, lineHeight = style.lineHeight * k)
-    val shown = if (step > 6) (short ?: text) else text
-    Text(
-        shown, style = s, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
-        onTextLayout = { r -> over = r.didOverflowWidth && step <= 6; if (over) step++ },
+    // A plain Layout, not BoxWithConstraints: it sits inside rows that ask for intrinsic heights,
+    // which subcomposition cannot answer. The size is chosen during measuring, from the width it
+    // is given, so there is no state to loop on; the chosen layout is only read when drawing.
+    val measurer = rememberTextMeasurer()
+    val shown = remember { mutableStateOf<TextLayoutResult?>(null) }
+    Layout(
+        content = {},
         modifier = modifier
-            .layout { m, c ->
-                if (c.maxWidth != maxW) maxW = c.maxWidth
-                val p = m.measure(c)
-                layout(p.width, p.height) { p.place(0, 0) }
+            .semantics {
+                this.text = AnnotatedString(text)
+                getTextLayoutResult { out -> shown.value?.let { out.add(it) } != null }
             }
-            .drawWithContent { if (!over) drawContent() }
+            .drawBehind { shown.value?.let { drawText(it, color = color) } }
             .testTag(tag),
-    )
+    ) { _, c ->
+        val max = c.maxWidth
+        fun measure(t: String, st: TextStyle, w: Constraints) =
+            measurer.measure(t, st, overflow = TextOverflow.Clip, softWrap = false, maxLines = 1, constraints = w)
+        val free = Constraints(maxWidth = max)
+        var st = style
+        var res = measure(text, style, free)
+        var step = 0
+        while (max != Constraints.Infinity && res.size.width > max && step < 6) {
+            step++
+            st = style.copy(fontSize = style.fontSize * (1f - step * 0.05f), lineHeight = style.lineHeight * (1f - step * 0.05f))
+            res = measure(text, st, free)
+        }
+        if (max != Constraints.Infinity && res.size.width > max && short != null) res = measure(short, st, free)
+        val w = res.size.width.coerceIn(c.minWidth, max)
+        if (w != res.size.width) res = measure(if (res.layoutInput.text.text == text) text else short ?: text, st, Constraints.fixedWidth(w))
+        shown.value = res
+        layout(w, res.size.height.coerceIn(c.minHeight, c.maxHeight)) {}
+    }
 }
 
 /** A label above a group of rows, with an optional link on the right. */

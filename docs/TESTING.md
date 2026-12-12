@@ -241,3 +241,18 @@ These use **made-up rows shaped like a real Axio export and a real SMS inbox** (
 | `EndToEndTest` (API 34 emulator) | Bank SMS through the emulator modem, an Axio file, holdings | Adds with Paid from and the category picker, Spends ring per period, Wealth all time and per period, net worth equals its parts, emergency money from marked money only, net worth sources screen, screenshots of every round 2 screen |
 | `EndToEndTest.a16_hideAmounts` (API 34 emulator) | Eye closed, then the three checkboxes in each mix | Net worth, spend amounts and transaction amounts hidden only when ticked; nothing ticked hides nothing (R2-25) |
 | Install job (API 36, 4 KB and 16 KB pages), `scripts/install_check.sh` | The file that gets published, and the file published before it | Installs and opens; installs over the earlier file keeping its data and opens with no crash |
+
+## 8. Round 3: layout and per-item checks (R3-*)
+
+Round 3 adds two device tests and a script. All use sample data only (`SampleData.seed`: eight
+sample accounts such as "Everyday card" ··4417 and "Salary account" ··2207, eight months of
+imported spends, a sample rent of ₹22,000, a ₹35,000 monthly budget and six sample bank SMS).
+
+| Test | What it does | Checks |
+|---|---|---|
+| `LayoutAuditTest` (run by `scripts/layout_check.sh`) | Opens every round 3 screen and sheet: Home, Add (expense, income, transfer, category sheet, repeat), Review, Spends with the period sheet and its tabs, category detail, new category with the colour picker, Insights, Wealth with the bank sheet, Add to wealth, Accounts, Edit account, Merge, Delete, Settings, Hide, Search, Net worth, Repeating, Categories | A button label never wraps or spills out of its button; the big numbers stay on one line; text never runs outside the thing you tap or off the screen; tabs are not cut off; tiles and swatches tagged as squares or circles are as wide as they are tall (2 px allowed). One report and one screenshot per screen. |
+| `scripts/layout_check.sh` | Runs `LayoutAuditTest` four times on the API 34 phone: 411 dp and 360 dp wide (density 420 and 480 on the 1080 px Pixel 6), each at font scale 1.0 and 1.3 | Fails the device job if any of the four runs reports a problem |
+| `Round3Test` (in the normal device run) | One step per item of the owner's round 3 list (#1 … #32) and R3-45 … R3-50 | Each step writes pass or fail with a screenshot `r3-<item>.png` and a line in `r3-report.txt`; the test fails at the end if any step failed |
+| `EndToEndTest` (updated) | The round 2 run on the round 3 screens: the period sheet with Apply, the note dialog on Add, the Hide sheet, Review header "N to check" | Every round 2 item again (R3-41) |
+
+The screenshots and reports are in the `device-screens` artifact of the Android workflow run.
