@@ -227,3 +227,83 @@ Where they disagree with an earlier section, this section wins. The corrected sc
 | R2-28 | **Home** shows the month's budget ring, the SMS prompt, and three short lists: subscriptions, monthly investments and other repeating spends, each with next date and amount. |
 | R2-29 | **Plan becomes Insights.** It does not repeat Spends. It shows: spend per category per month over the last 6 months with change versus the previous month; fixed monthly cost per category; biggest increases; and plain-language ideas built from these numbers (for example "AI tools cost ₹3,400 a month now, up from ₹1,700 in July"). An on-device assistant is a later stage. |
 | R2-30 | First run may ask for the monthly investment amount (unchanged). |
+
+## 15. Round 3: fixes from testing 0.1.51, and a cleaner look
+
+These come from the owner's test of 0.1.51 on a OnePlus Nord 5 (Android 16) with his real SMS and
+Axio history, plus four screenshots of Axio he likes for how clean it reads. The coordinator's 28-point
+checklist (bugs 1–10, features 11–26, design 27–28) is in [`CHANGELOG.md`](CHANGELOG.md) round 3, with
+each point mapped to the IDs below. Where they disagree
+with an earlier section, this section wins. The screens are on the "F · Round 3" page of the
+design canvas and in [`design/v3/`](../design/v3/README.md). What we took from other money apps
+and design guidance is in [`DESIGN.md` §12](DESIGN.md).
+
+### 15.1 Money in, refunds and card payments
+
+| ID | Requirement |
+|----|-------------|
+| R3-1 | **Every account has a kind**: bank account, credit card, wallet or cash. SMS sets it from the bank's wording ("Card", "Credit Card", "A/c"); the owner can change it in Settings → Accounts. |
+| R3-2 | **A credit to a credit card is never income.** If the SMS says refund or reversal it is a **Refund**; otherwise it is a **Card bill payment**. A bill payment pairs with the matching debit from a bank account (same amount, within 3 days) as a transfer; without one it is recorded as "Card bill paid" and counted nowhere. Neither asks for a category. |
+| R3-3 | **Refunds don't ask for a category.** A refund takes the category of the latest spend at the same merchant on that account (else Miscellaneous) and lowers that category's spending for its month. It is shown with a "Refund" label. |
+| R3-4 | **Income has its own categories**, separate from spending: Salary, Investment income, Interest, Cashback and rewards, Rental income, Gifts received, Other income. Money received into a bank account, in Add → Income and in SMS review, picks only from these. The owner can add more (New category → Kind: Income). |
+
+### 15.2 Accounts
+
+| ID | Requirement |
+|----|-------------|
+| R3-5 | **Settings → Accounts** lists accounts in two groups, Bank accounts and Credit cards (then wallets and cash), each with its bank icon, name, last 4 digits, number of transactions and the date last seen. |
+| R3-6 | **Edit an account**: alias, kind (R3-1), last 4 digits, counts in net worth, counts as emergency money. The **alias is shown everywhere** in the app; the original name (as read from SMS or the import) is shown only on this edit screen. |
+| R3-7 | **Delete an account**: the app says how many transactions, repeating items and balances it holds and asks which account to move them to (or delete them too, with a second confirmation). Nothing is deleted silently. |
+| R3-8 | **Likely duplicates are flagged**: an account of the same bank and kind as another with very few transactions, or one seen only in the import and never in SMS, shows "Maybe the same as …" with Merge. Merge works as R2-3. |
+
+### 15.3 Adding and reviewing
+
+| ID | Requirement |
+|----|-------------|
+| R3-9 | **Floating + button** at the bottom right of Home, Spends, Wealth and Insights. It opens a small sheet: Expense, Income, Transfer. The + in the Home header is removed. |
+| R3-10 | **Category tiles are small squares**: a 44 dp square icon tile with the name under it in one or two lines of 12 sp, five to a row; no tall outlined boxes and no "…" cut-off names for names of up to 14 letters. |
+| R3-11 | **SMS review uses the same picker as Add**: the category icon grid (spending or income, by type) and tag chips with + New tag. |
+| R3-12 | **Tags**: the "Pick any number" note is removed. |
+| R3-13 | **Repeat**: a Repeat row opens a sheet with how often (Daily, Weekly, Monthly, Yearly, Custom: every N days, weeks or months), the first date and time, and when it ends (never, on a date, after N times). It works for expense, income and transfer. |
+| R3-14 | **SMS count after import**: an SMS transaction that matches an imported transaction (same amount, same bank, within 2 days) is linked to it and not counted in "N new from SMS to check". The review screen says how many were skipped as already imported. |
+| R3-14a | **One count everywhere**: Home's "N new from SMS to check" and the review screen's title come from the same query, so they always show the same number (0.1.51 showed 20 on Home and 19 on review). |
+
+### 15.4 Filters, colours and categories
+
+| ID | Requirement |
+|----|-------------|
+| R3-15 | **Period filter** is a sheet with: This month, Last month, Last 3 months, Last 6 months, This year, **All time** (first record to today), and Custom with Start date and End date rows, each opening a one-date calendar. The broken range-calendar header is gone. |
+| R3-16 | **Colour swatches are circles** (32 dp, equal width and height), eight preset pastels and a ninth "custom" circle that opens a colour picker (hue and shade, with a hex field). |
+| R3-17 | **"Fixed" budget** stays, with a plain line: "Same amount every month, like rent. Enter that amount." Fixed categories count in fixed monthly costs. |
+
+### 15.5 Home and Wealth
+
+| ID | Requirement |
+|----|-------------|
+| R3-18 | **Home budget card**: tapping anywhere on it (ring included) opens Spends for this month. |
+| R3-19 | **Wealth header**: "Where from" is replaced by a small arrow on the net worth card; the add-to-wealth action is a small + icon in the top bar, not a row at the bottom. |
+| R3-20 | **Bank balances are editable**: tapping a bank row opens a sheet to set the balance by hand, mark it as emergency money, rename (alias) or remove it from wealth. |
+| R3-21 | **Emergency target uses the set budget**: 6 × the monthly budget the owner set (for example 6 × ₹35,000 = ₹2,10,000). Only when no budget is set does it fall back to average monthly spending, and it says so. |
+| R3-22 | **Add to wealth** type tiles each have an icon and colour, like categories. |
+
+### 15.6 Look and layout (applies to every screen)
+
+| ID | Requirement |
+|----|-------------|
+| R3-30 | **One main number per screen**, in the serif face, shown in whole rupees; paise only on a single transaction's detail. A main number always fits on one line: it shrinks (down to 70%) before it would wrap, and switches to lakh/crore short form (₹24.2 L) only if it still does not fit. |
+| R3-31 | **Compact rows**: lists are rows of 56 dp (icon 36 dp square, name, one sub-line, amount right) separated by hairline dividers inside one card, not a card per item. Touch targets stay at least 48 dp. |
+| R3-32 | **Short top bar**: title on the left (22 sp), up to three 40 dp icon buttons on the right; it sits below the status bar, never under it. |
+| R3-33 | **Buttons never wrap or overflow**: button labels are one line; two buttons side by side use short labels ("Transfer" / "Keep separate") or stack full width when they would not fit. |
+| R3-34 | **Underline tabs** replace chip rows for Spends' Categories, Tags, Accounts and Transfers, and they fit the width (see R3-36). |
+| R3-35 | **Layout is tested at the owner's screen size** (411 dp wide) and at 360 dp, with font scale 1.0 and 1.3: no text is cut off or overflows its box, no button label wraps, and swatches and icon tiles stay square or round (width equals height). See TESTING.md §8. |
+| R3-36 | **Spends tabs never cut off**: the four tabs fit at 411 dp and 360 dp with font 1.0; at larger font sizes the row scrolls sideways and the selected tab is scrolled into view. No tab label is clipped mid-word. |
+
+### 15.7 Round 3 additions (from the owner's follow-up)
+
+| ID | Requirement |
+|---|---|
+| R3-40 | **Date at the top of Add**: amount, then Payee, then "Paid from" and "When" side by side, before the category grid. Tapping When opens the date and time picker. Note, Repeat and "Count in my budget" stay below. Same layout for Income and Transfer. |
+| R3-41 | **Round 2 recheck on real-sized data**: every R2 item is checked again on the device with a sample import of 16 months (Aug 2025 to Dec 2026) and marked pass or fail in the CHANGELOG with a screenshot: merge-or-new per category on import, fast search, month-by-month drill-down for a category, tag and account, Wealth by asset type, Home lists of subscriptions / investments / other repeating items, Insights fixed costs equal to the Fixed budget shown in Spends (Rent), "CASH SPENT" rows going to Cash and not to a card, and the eye menu's three checkboxes. |
+| R3-42 | **Wealth history from the import**: the net worth chart starts at the first month of imported or SMS history, not at the first app open. Each past month's point is rebuilt from balances known at that month end (SMS balance lines, balances set by hand, holdings' recorded values) plus the flow of transactions since. Months with no known balance are left out, not drawn as zero. With fewer than 2 points the chart is hidden and the card says "Your chart starts once 2 months of balances are known". "Grew" and "Put in" are never shown as ₹0 when there is no data; they show "–". |
+| R3-43 | **Home shows what repeats**: below the budget card, one list "Repeating, subscriptions and SIPs" with the next 3 due items (any kind: spend, income, transfer, investment) and an "All" link; it is hidden when there are none, never shown as an empty card. |
+| R3-44 | **Category, tag and account detail**: tapping a row in Spends opens a detail page with this month's total, a 6-month bar chart (tap a bar to switch month), the average, and the transactions newest first. |

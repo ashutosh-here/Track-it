@@ -6,10 +6,13 @@ start here, then read the round's section in each doc.
 
 ## Current state (updated 2026-12-12)
 
-- **Round:** 2, built and tested on 2026-12-12.
+- **Round:** 3, screens redrawn on 2026-12-12 and waiting for the owner's OK; nothing rebuilt yet.
+  Round 2 was built and tested on 2026-12-12.
 - **Last published build:** 0.1.51 (CI run 48961614289, commit 9c3ee42), the round 2 app, at the
   stable link `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`.
 - **Branch:** `main` only. No other branches or pull requests.
+- **What to read for round 3:** REQUIREMENTS §15 (R3-*), DESIGN §12 (research), screens in
+  `design/v3/` (411 dp wide; `README.md` maps screens to R3 ids and list items).
 - **What to read for round 2:** REQUIREMENTS §14 (R2-1 … R2-30), DESIGN §11, TESTING §7,
   screens in `design/v2/` (`README.md` maps each screen to its R2 ids).
 - **Open items:** see "Still open" under round 2 below.
@@ -21,9 +24,57 @@ Each round does all of these before it is called done:
 1. Requirements for the round written as numbered items in `docs/REQUIREMENTS.md`.
 2. Build approach in `docs/DESIGN.md`, matching what was actually built.
 3. Tests listed in `docs/TESTING.md`, matching what CI actually runs.
-4. Screens in `design/` (round 1 in `design/screens`, round 2 in `design/v2/screens`), with PNGs
+4. Screens in `design/` (round 1 in `design/screens`, round 2 in `design/v2/screens`, round 3 in
+   `design/v3/screens`), with PNGs
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 3 (started 2026-12-12)
+
+Feedback on 0.1.51: the app still looks cluttered and too large, plus bugs and missing features.
+The owner shared 15 screenshots of 0.1.51 and 4 of Axio as a reference for a clean feel.
+
+**Requirements:** R3-1 … R3-44 (REQUIREMENTS §15). **Research:** DESIGN §12.
+**Screens:** `design/v3/` (21 screens, 411 dp), on the design canvas page "F · Round 3".
+
+**Status:** screens drawn and sent for approval. The build starts after the owner's OK. Each item
+below is marked pass or fail at the end of the round, with a screenshot from an Android 16
+virtual phone at 411 dp (1170 x 2576 px class) and the R3 id it is checked against.
+
+| # | Item | R3 ids | State |
+|---|------|--------|-------|
+| 1 | Button text spills out ("Yes, it's a transfer" / "No, keep separate") | R3-33 | to do |
+| 2 | Date range picker header text broken | R3-15 | to do |
+| 3 | Colour swatches are stretched ovals, should be circles | R3-16 | to do |
+| 4 | Category tiles on Add are tall ovals, should be small squares | R3-10 | to do |
+| 5 | Money received and refunds ask for a spending category | R3-2, R3-3, R3-4 | to do |
+| 6 | Emergency target uses computed spending, should use the set budget | R3-21 | to do |
+| 7 | "N new from SMS" counts SMS already in the Axio import | R3-14 | to do |
+| 8 | Duplicate or wrong banks and cards still appear | R3-8 | to do |
+| 9 | Home "20 new" vs review "19 new" | R3-14a | to do |
+| 10 | Net worth breaks onto two lines; growth text squeezed on Home | R3-30 | to do |
+| 11 | Income has its own categories | R3-4 | to do |
+| 12 | Card credit is a bill payment or refund, never income; bank vs card type | R3-1, R3-2 | to do |
+| 13 | SMS review picker uses the icon grid, plus tags | R3-11 | to do |
+| 14 | Add to wealth types get icons | R3-22 | to do |
+| 15 | Tap anywhere on the Home budget card opens Spends | R3-18 | to do |
+| 16 | Floating + on every main screen: Expense, Income, Transfer | R3-9 | to do |
+| 17 | "All time" in the date filter | R3-15 | to do |
+| 18 | Custom colour picker | R3-16 | to do |
+| 19 | Remove "Pick any number" from tags | R3-12 | to do |
+| 20 | Repeat daily, weekly, monthly, yearly or custom, with date and time, for all types | R3-13 | to do |
+| 21 | Accounts in Settings: edit, delete, bank or card | R3-5, R3-6 | to do |
+| 22 | Deleting an account shows its count and asks where to move them | R3-7 | to do |
+| 23 | Aliases everywhere; original name only in Settings | R3-6 | to do |
+| 24 | Wealth balances can be edited, deleted, marked emergency | R3-20 | to do |
+| 25 | Wealth: arrow instead of "Where from"; small add icon at the top | R3-19 | to do |
+| 26 | Fixed budget kept, with a one-line explanation | R3-17 | to do |
+| 27 | Full clean, compact redesign (Axio as feel reference) | R3-30 … R3-36 | screens drawn |
+| 28 | Research money, wealth and product apps; patterns with sources | DESIGN §12 | done |
+| 29 | Add: amount, account and date at the top | R3-40 | to do |
+| 30 | Recheck every round 2 item on real-sized data, pass or fail | R3-41 | to do |
+| 31 | Wealth chart flat and starting Nov 2026; build history from the import | R3-42 | to do |
+| 32 | Spends tabs cut off at the edge | R3-34, R3-36 | to do |
 
 ## Round 2 (started 2026-12-12)
 

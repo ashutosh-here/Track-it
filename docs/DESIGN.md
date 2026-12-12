@@ -373,3 +373,49 @@ How the fixes in `REQUIREMENTS.md` §14 are built, as coded in round 2.
 - **Fixed costs (R2-15).** `Insights.fixedCosts` = repeating items + categories with a Fixed budget. `RecurringFinder` scans history for payees seen in at least 3 of the last 4 months within ±10 % and offers them.
 - **Search (R2-16).** A Room `LIKE` query over payee, note, category name, tag names and the amount, newest first, limited to 200 rows, run on `Dispatchers.IO` with a 150 ms debounce. FTS was not needed: `Round2RepoTest.searchFindsByPayeeNoteAndAmountQuickly` keeps 5,000 rows under 200 ms.
 - **UI (R2-20 … R2-29).** Categories have an `icon` from the bundled set (`AppIcons`, `CategoryLooks.guess` for defaults) picked in a grid. Shared composables in `ui/component/R2.kt`: `CategoryIcon`, `BankBadge`, `BudgetRing`, `EyeButton`, `HeaderButton`, `HideChoices`, `HideSheet`, `moneyText`. The hide state (`HideState`: eye on/off plus three independent flags) is stored in settings and provided app-wide as `LocalHide`; `TxnRow` hides transaction amounts, Spends shows percent, Wealth shows growth %. Screens: Home (net worth, budget ring, SMS prompt, subscriptions / investments / other repeating), Add (type, amount, payee, Paid from, 6 tiles + More, More details), Spends (calendar period sheet, ring, Categories / Tags / Accounts / Transfers chips, drill-down by month, search), Wealth (all time, grew / put in / market, worth vs put in chart, by bank, by type, emergency check), Net worth sources, Insights (ideas, fixed every month, per category each month, going up), Budget (the old Plan page). Moves are called Transfers everywhere.
+
+## 12. Round 3 research: what good money apps do, and what Track-it takes
+
+The owner found the round 2 build "cluttered", "very large" and hard to use, and pointed to Axio as an app that feels clean. Round 3 looked at money, wealth and well-known product apps for patterns, compared them against his 32-point list (CHANGELOG round 3), and kept only what answers one of his points. Axio is a reference for feel, not a look to copy.
+
+### 12.1 Sources and the pattern taken from each
+
+| Pattern | Seen in (source) | What Track-it does with it |
+|---|---|---|
+| One centred number with a ring, then a row of 3 small stats split by thin lines (Income · Budget · Safe to spend) | Axio app (owner's screenshots, Dec 2026) | Home and Spends open with one ring and one serif number, then `stats3` (Left · Per day · Days left). R3-30. |
+| Compact transaction rows with hairline dividers inside one card, small round icons | Axio app; Copilot Money review, moneywithkatie.com/blog/copilot-money-review | Every list is 56 dp rows in one card, 36 dp icon, one sub-line, amount right. R3-31. |
+| Underline tabs (Transactions · Categories · Merchants) instead of chip rows | Axio app | Spends uses underline tabs that share the width. R3-34, R3-36. |
+| Filter as a bottom sheet with radio choices and a custom start/end row | Axio app | Period sheet: This month, Last month, Last 3, Last 6, This year, All time, Custom (Start and End rows). R3-15. |
+| Show the period and what is left first; label the period; every chart segment opens its transactions | screensdesign.com, "Budget app dashboard" showcase | The budget card says "Spent in December … of ₹35,000"; tapping the card opens Spends; tapping a category or bar opens its detail. R3-18, R3-44. |
+| One screen answers one question; progressive disclosure; let people name accounts; keep savings and cards apart | theuxda.com, "Top 20 financial UX dos and don'ts" | Aliases everywhere, original name only in Settings; accounts grouped Bank / Credit card / Wallet; extra fields behind rows, not on the first view. R3-5 … R3-8. |
+| Headline takeaways only, plain language, no clutter | eleken.co, "Budget app design" | Captions are short plain sentences ("Same amount every month, like rent"); no jargon such as "Fixed spend". R3-17. |
+| Calm, minimal screen; fewer flashing colours and boxes so people stay composed | Zerodha Kite, Nithin Kamath on tradingqna.com, "Why is Kite built with such a minimal interface" | Dark warm background, colour only for meaning (saffron spending, sage wealth, red only for delete). No coloured box per item. |
+| Order complexity rather than hide features; keep everyday tasks one tap away; let people choose what Home shows | Monzo, monzo.com/blog/how-we-built-the-new-home-screen | Home keeps budget, SMS to check, net worth, repeating items, recent; the eye menu chooses what is hidden. |
+| Number hierarchy, high contrast, speed and feedback on press | cred.club/design | Serif for the one main number, sans for the rest; 4.5:1 contrast for text; buttons show pressed and done states. |
+| One set of design tokens and a small set of components used everywhere | Urban Company design system (obviousinhindsight.substack.com); Uber Base Web (baseweb.design) | `ui/theme` holds spacing 4/8/12/16/20, radii 13/14/20/24, type sizes 11/12/13/15/22/28+; one button, one row, one tile, one sheet component. |
+| Touch targets of 48 dp, spacing on an 8 dp grid | Android accessibility guide, developer.android.com/guide/topics/ui/accessibility | Rows 56 dp, icon buttons 40 dp inside 48 dp touch areas, tiles 44 dp with 76 dp touch height. |
+| One floating action button for the main action, 3 to 5 bottom destinations, secondary actions in the top bar | Material 3 guidance, m3.material.io and developer.android.com layout guides | A + button at the bottom right of Home, Spends, Wealth, Insights and detail pages opens Expense / Income / Transfer. The + is gone from top bars. R3-9. |
+| Quick review with a clear "mark as reviewed", easy category and colour edits | Copilot Money review (moneywithkatie.com) | SMS review cards: icon grid + tags + Confirm / Not a transaction, one card per message. R3-11. |
+| Upcoming recurring payments and subscriptions on the dashboard | Rocket Money review, robberger.com/rocket-money-review; Copilot Money | Home list "Repeating, subscriptions and SIPs" with the next 3 due. R3-43. |
+| Match imported and entered transactions so nothing counts twice | YNAB vs Monarch, ynab.com | SMS already covered by the Axio import are matched and shown as "41 were already in your Axio import", not as new. R3-14, R3-14a. |
+| Net worth = assets by type minus card and loan dues, with history from the start | INDmoney net worth page | Wealth chart starts at the first imported month; by-type list with icons. R3-42, R3-22. |
+| Search that answers spending questions; categories you make yourself | Fi Money review, yourstory.com App Friday; Revolut analytics blog | Fast search stays (R2-16); income and spending categories are your own, each with an icon and colour. |
+| Too many options on one Home page feels daunting | Fi Money review (criticism) | Home has five blocks at most; everything else is one tap away. |
+
+Groww (figma.com customer story, kaarwan.com) and Mobbin's finance gallery were looked at for density and empty states; the articles gave no detail beyond "simple onboarding" and "clean cards", so nothing specific is taken from them.
+
+### 12.2 Rules that follow from the research (round 3 tokens)
+
+- **One hero number per screen**, serif, whole rupees; it shrinks to 70% before it wraps, then switches to lakh short form. Never two lines.
+- **Rows, not cards per item.** One card holds a list; rows are 56 dp with hairlines.
+- **Square or round shapes keep their shape.** Icon tiles are 36 or 44 dp squares with a 28% corner; swatches are 32 dp circles; a shape never stretches with its text.
+- **Labels never wrap inside buttons.** Two buttons side by side use short labels, or stack.
+- **Top bar is short**: 52 dp, below the status bar, title left, at most three 40 dp icon buttons right.
+- **Colour has meaning only**: saffron for spending, sage for money in and wealth, blue for transfers and cards, red for delete. Everything else is warm grey.
+- **Plain words**: "Moved between your accounts, not counted", "Same amount every month, like rent".
+
+### 12.3 What was looked at and not taken
+
+- Bright gradient cards and per-item coloured boxes (seen in several Indian neo-bank apps): they are the clutter the owner complained about.
+- Gamified rewards (Fi coins, Cred coins): not a goal for a personal tracker.
+- Bank-feed style infinite scroll on Home: Home shows the 3 latest and links to Spends instead.

@@ -179,7 +179,7 @@ def grid_tile(name, on=False, icon=None, colour=None, href=None, dashed=False):
     t = tile(i, c, 44, 13) if not dashed else (f'<span style="width: 44px; height: 44px; border-radius: 13px; border: 1px dashed {LINE}; display: flex; align-items: center; justify-content: center">{ic(i, SUB, 20)}</span>')
     ring_ = f'box-shadow: 0 0 0 2px {c}; border-radius: 13px;' if on else ""
     inner = (f'<span style="{ring_} display: flex">{t}</span><span style="font-size: 12px; line-height: 1.2; text-align: center; color: {TXT if on else SUB}; '
-             f'font-weight: {600 if on else 500}; max-width: 72px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">{name}</span>')
+             f'font-weight: {600 if on else 500}; max-width: 74px; hyphens: auto; -webkit-hyphens: auto; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">{name}</span>')
     st = "display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; background: transparent; border: 0; color: inherit; min-height: 76px"
     return f'<a href="{href}" style="{st}">{inner}</a>' if href else f'<button type="button" aria-pressed="{"true" if on else "false"}" style="{st}">{inner}</button>'
 
@@ -326,7 +326,7 @@ def add_expense():
             + seg(["Expense", "Income", "Transfer"], "Expense")
             + f'<div style="display: flex; align-items: baseline; justify-content: center; gap: 4px; padding: 8px 0 2px"><span style="{SERIF}; font-size: 26px; color: {MUTED}">₹</span>{hero("450", 48)}</div>'
             + inputf("Payee", "Swiggy")
-            + f'<div style="display: flex; gap: 8px">{field("Paid from", "Everyday card", btile("", BLUE, 32, "card"))}{field("When", "Today, 1:42 PM", tile("clock", SUB, 32), href="V3-Date-pick.dc.html")}</div>'
+            + f'<div style="display: flex; gap: 8px"><div style="flex: 1; min-width: 0">{field("Paid from", "Everyday card", btile("", BLUE, 32, "card"), "")}</div><div style="flex: 1; min-width: 0">{field("When", "Today, 1:42 PM", tile("clock", SUB, 32), "", href="V3-Date-pick.dc.html")}</div></div>'
             + caption("Category", f'<span style="font-size: 12px; color: {MUTED}">most used</span>') + grid(tiles)
             + tags_row() + detail_rows())
     return page("Add an expense", body, 1130, footer=btn("Save expense"))
@@ -339,7 +339,7 @@ def add_income():
             + seg(["Expense", "Income", "Transfer"], "Income")
             + f'<div style="display: flex; align-items: baseline; justify-content: center; gap: 4px; padding: 8px 0 2px"><span style="{SERIF}; font-size: 26px; color: {MUTED}">₹</span>{hero("1,20,000", 48, SAGE)}</div>'
             + inputf("From", "Acme Pvt Ltd")
-            + f'<div style="display: flex; gap: 8px">{field("Received in", "Salary account", btile("H", BLUE, 32))}{field("When", "1 Dec, 9:00 AM", tile("clock", SUB, 32), href="V3-Date-pick.dc.html")}</div>'
+            + f'<div style="display: flex; gap: 8px"><div style="flex: 1; min-width: 0">{field("Received in", "Salary account", btile("H", BLUE, 32), "")}</div><div style="flex: 1; min-width: 0">{field("When", "1 Dec, 9:00 AM", tile("clock", SUB, 32), "", href="V3-Date-pick.dc.html")}</div></div>'
             + caption("Income category") + grid(tiles)
             + tags_row().replace(chip("Office", True, "#7AA7FF"), chip("Office", False, "#7AA7FF"))
             + detail_rows("Every month on the 1st, 9:00 AM"))
@@ -350,7 +350,7 @@ def repeat():
     freq = f'<div style="display: flex; gap: 8px; flex-wrap: wrap">{"".join(chip(f, f=="Monthly") for f in ["Daily", "Weekly", "Monthly", "Yearly", "Custom"])}</div>'
     custom = (f'<div style="display: flex; align-items: center; gap: 8px; color: {MUTED}; font-size: 13px">Custom: every'
               f'<span style="height: 34px; min-width: 40px; border-radius: 10px; border: 1px solid {LINE}; display: inline-flex; align-items: center; justify-content: center; color: {TXT}">2</span>'
-              f'{seg(["days", "weeks", "months"], "weeks", True).replace("display: flex;", "display: inline-flex;", 1)}</div>')
+              f'<div style="flex: 1; min-width: 0">{seg(["days", "weeks", "months"], "weeks", True)}</div></div>')
     start = card(rows([
         (ic("cal", MUTED, 20), "Sat, 13 Dec 2026", "First date", ic("chev", MUTED, 18)),
         (ic("clock", MUTED, 20), "9:00 AM", "Time", ic("chev", MUTED, 18)),
