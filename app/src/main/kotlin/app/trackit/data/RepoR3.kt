@@ -291,3 +291,39 @@ suspend fun Repo.backfillHistory(): Int = r3io {
     }
     n
 }
+
+// ---------- account details for the round 3 sheets (R3-21, R3-24) ----------
+
+/** The balance the latest bank SMS for this account gave, and its day, for "Last SMS balance … Use it". */
+suspend fun Repo.lastSmsBalance(accountId: Long): Pair<Money, LocalDate>? = r3io {
+    db.sms().all().asSequence()
+        .filter { it.balancePaise != null && it.txnId != null }
+        .sortedByDescending { it.receivedAt }
+        .firstOrNull { r -> db.txns().get(r.txnId!!)?.accountId == accountId }
+        ?.let { Money(it.balancePaise!!) to clock.dateTime(it.receivedAt).toLocalDate() }
+}
+
+/** The day of each account's latest transaction, for "seen 8 Dec" on the Accounts list. */
+suspend fun Repo.accountLastSeen(): Map<Long, LocalDate> = r3io {
+    val m = HashMap<Long, Long>()
+    for (t in db.txns().all()) t.accountId?.let { if ((m[it] ?: 0L) < t.atMillis) m[it] = t.atMillis }
+    m.mapValues { clock.dateTime(it.value).toLocalDate() }
+}
+
+/** How many of an account's transactions came from the import, for "all from the import". */
+suspend fun Repo.importedCounts(): Map<Long, Int> = r3io {
+    val m = HashMap<Long, Int>()
+    for (t in db.txns().all()) if (t.source == TxnSource.IMPORT) t.accountId?.let { m[it] = (m[it] ?: 0) + 1 }
+    m
+}
+
+const val NOT_SAME_KEY = "accounts.notSame"
+
+/** Pairs the owner said are different accounts, so they are not flagged again (R3-8). */
+fun notSamePairs(settings: Map<String, String>): Set<String> = settings[NOT_SAME_KEY].orEmpty().split(';').filter { it.isNotBlank() }.toSet()
+fun pairKey(a: Long, b: Long) = if (a < b) "$a-$b" else "$b-$a"
+
+suspend fun Repo.markNotSame(a: Long, b: Long) {
+    val s = observeSettingsOnce()
+    putSetting(NOT_SAME_KEY, (notSamePairs(s) + pairKey(a, b)).joinToString(";"))
+}

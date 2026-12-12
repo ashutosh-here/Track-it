@@ -158,23 +158,42 @@ private fun PartRow(p: NetWorthPart, hidden: Boolean, today: LocalDate, modifier
     }
 }
 
+/** The icon for an asset type (R3-14): the built-in types each have their own; others are matched by words in the name. */
 fun holdingIcon(type: String): String = type.lowercase().let { t ->
     when {
-        "gold" in t -> "gold"
-        "stock" in t || "share" in t || "equit" in t -> "pie"
-        "pf" in t || "pension" in t || "nps" in t || "retire" in t -> "shield"
-        "fd" in t || "deposit" in t || "rd" in t -> "bank"
-        "crypto" in t -> "spark"
-        "property" in t || "real" in t || "home" in t -> "home"
+        t == "stocks" || "share" in t || "equit" in t || "etf" in t -> "chart"
+        "mutual" in t || "sip" in t -> "trend"
+        "sovereign gold" in t -> "gold"
+        "government bond" in t -> "doc"
+        "bond" in t -> "brief"
+        "savings" in t -> "bank"
+        "cash" in t -> "cash"
+        "fixed" in t || t == "fd" -> "lock"
+        "recurring" in t || t == "rd" -> "repeat"
+        "post office" in t -> "msg"
+        "lent" in t || "loan" in t -> "wallet"
+        "epf" in t || "pf" == t || "pension" in t -> "shield"
+        "ppf" in t -> "gift"
+        "nps" in t || "retire" in t -> "clock"
+        "gold" in t || "silver" in t -> "gold"
+        "property" in t || "real" in t || "home" in t || "land" in t -> "home"
+        "crypto" in t || "bitcoin" in t -> "spark"
+        "insurance" in t -> "heart"
+        "p2p" in t || "lending" in t -> "people"
+        "deposit" in t -> "lock"
         else -> "trend"
     }
 }
 
 fun holdingColor(type: String): androidx.compose.ui.graphics.Color = when (holdingIcon(type)) {
     "gold" -> androidx.compose.ui.graphics.Color(0xFFE9C46A)
-    "pie" -> androidx.compose.ui.graphics.Color(0xFFB79CF2)
-    "shield" -> androidx.compose.ui.graphics.Color(0xFF6FD3B8)
-    "bank" -> androidx.compose.ui.graphics.Color(0xFF7FA7F5)
+    "chart", "bank" -> androidx.compose.ui.graphics.Color(0xFF7FA7F5)
+    "doc", "lock", "cash", "home" -> androidx.compose.ui.graphics.Color(0xFFE3A869)
+    "brief", "clock" -> androidx.compose.ui.graphics.Color(0xFFB79CF2)
+    "shield", "repeat" -> androidx.compose.ui.graphics.Color(0xFF6FD3B8)
+    "msg", "spark" -> androidx.compose.ui.graphics.Color(0xFFF08A6C)
+    "gift", "heart" -> androidx.compose.ui.graphics.Color(0xFFF29CC0)
+    "wallet", "people" -> androidx.compose.ui.graphics.Color(0xFFA8D672)
     else -> Ink.wealth
 }
 

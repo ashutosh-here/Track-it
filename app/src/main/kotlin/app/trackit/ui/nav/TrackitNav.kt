@@ -123,7 +123,10 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
             composable(Routes.PLAN) { PlanRoute(viewModel { PlanVm(repo) }, go, back) }
             composable(Routes.INSIGHTS) { InsightsRoute(viewModel { InsightsVm(repo) }, go, tab) }
             composable(Routes.NET_WORTH) { NetWorthRoute(viewModel { NetWorthVm(repo) }, go, back) }
-            composable(Routes.SEARCH) { SearchRoute(viewModel { SearchVm(repo) }, go, back) }
+            composable(Routes.SEARCH, arguments = listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" })) { e ->
+                val q = e.arguments?.getString("q").orEmpty()
+                SearchRoute(viewModel { SearchVm(repo, q) }, go, back)
+            }
             composable(
                 Routes.DRILL,
                 arguments = listOf(
@@ -154,7 +157,10 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
             ) { e -> ItemRoute(viewModel { ItemVm(repo, c.bus, e.arguments!!.getString("kind") ?: "tag", e.arguments!!.getLong("id")) }, back) }
             composable(Routes.SETTINGS) { SettingsRoute(c, go, back) }
             composable(Routes.LEARNED) { LearnedRoute(viewModel { LearnedVm(repo) }, back) }
-            composable(Routes.ACCOUNTS) { AccountsRoute(viewModel { AccountsVm(repo) }, back) }
+            composable(Routes.ACCOUNTS) { AccountsRoute(viewModel { AccountsVm(repo) }, go, back) }
+            composable(Routes.ACCOUNT_EDIT, arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = 0L })) { e ->
+                AccountEditRoute(repo, e.arguments!!.getLong("id"), back)
+            }
             composable(Routes.IMPORT) { ImportRoute(viewModel { ImportVm(repo) }, onboarding = false, back = back, next = back) }
             laterRoutes(c, nav, go, back, tab)
         }

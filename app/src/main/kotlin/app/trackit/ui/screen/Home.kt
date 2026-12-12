@@ -185,7 +185,7 @@ fun HomeScreen(s: HomeState, h: HideState, go: (String) -> Unit, tab: (Tab) -> U
                 FitText(s.greeting, T.titleS.copy(fontFamily = T.bar.fontFamily, fontSize = 24.sp, lineHeight = 29.sp), tag = "greeting")
             }
             EyeButton(h.on, onEye, onHideSettings)
-            IconBtn("search", "Search", { go(Routes.SEARCH) })
+            IconBtn("search", "Search", { go(Routes.search()) })
             GearBtn { go(Routes.SETTINGS) }
         }
     }) {

@@ -209,7 +209,7 @@ fun SpendsScreen(
                 Text(if (s.period == Period.ThisMonth) Fmt.month(YearMonth.from(s.today)) else s.period.range(s.today).label(), style = T.small, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 FitText("Spends", T.titleS.copy(fontFamily = T.bar.fontFamily, fontSize = 24.sp, lineHeight = 29.sp), tag = "title")
             }
-            IconBtn("search", "Search", { go(Routes.SEARCH) })
+            IconBtn("search", "Search", { go(Routes.search()) })
             IconBtn("cal", "Pick period", onPeriod, Modifier.testTag("period_button"))
             EyeButton(h.on, onEye, onHideSettings)
             GearBtn { go(Routes.SETTINGS) }
@@ -359,18 +359,40 @@ fun DrillRoute(vm: DrillVm, go: (String) -> Unit, back: () -> Unit) {
     }
 }
 
-// ---------- search (R2-16) ----------
+// ---------- search (R3-49, design 25) ----------
+
+data class SearchState(val rows: List<TxnRowData>, val total: Money, val count: Int, val more: Boolean)
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class SearchVm(private val repo: Repo) : ViewModel() {
-    val query = MutableStateFlow("")
+class SearchVm(private val repo: Repo, start: String = "") : ViewModel() {
+    val query = MutableStateFlow(start)
+    /** null is every kind; else "spends", "income" or "moves". */
+    val kind = MutableStateFlow<String?>(null)
+    val period = MutableStateFlow<Period>(Period.AllTime)
+    val today: LocalDate get() = repo.today()
     private val lookups = combine(repo.observeCategories(), repo.observeTags(), repo.observeAccounts()) { c, t, a -> Lookups.of(c, t, a) }
-    val results: StateFlow<List<TxnRowData>?> = combine(query.debounce(150), lookups) { q, lk -> q to lk }.mapLatest { (q, lk) ->
+    val results: StateFlow<SearchState?> = combine(query.debounce(150), kind, period, lookups) { q, k, p, lk -> listOf(q, k, p, lk) }.mapLatest { (q0, k0, p0, lk0) ->
+        val q = q0 as String; val k = k0 as String?; val p = p0 as Period; val lk = lk0 as Lookups
         if (q.isBlank()) null else {
-            val found = repo.search(q)
+            val r = p.range(repo.today())
+            val lo = if (p == Period.AllTime) Long.MIN_VALUE else repo.clock.millis(r.from.atStartOfDay())
+            val hi = if (p == Period.AllTime) Long.MAX_VALUE else repo.clock.millis(r.to.plusDays(1).atStartOfDay())
+            val found = repo.search(q, 2000).filter { t ->
+                t.atMillis in lo until hi && when (k) {
+                    "spends" -> t.type == TxnType.EXPENSE || t.type == TxnType.REFUND
+                    "income" -> t.type == TxnType.INCOME
+                    "moves" -> t.type.isMove
+                    else -> true
+                }
+            }.sortedByDescending { it.atMillis }
+            val total = when (k) {
+                "income", "moves" -> found.sumOf { it.amountPaise }
+                else -> found.sumOf { when (it.type) { TxnType.EXPENSE -> it.amountPaise; TxnType.REFUND -> -it.amountPaise; else -> 0L } }
+            }
             val tags = repo.db.tags().all().associateBy { it.id }
             val links = repo.db.txns().allTxnTags().groupBy { it.txnId }
-            found.map { t -> lk.row(TxnWithTags(t, links[t.id].orEmpty().mapNotNull { tags[it.tagId] }), repo.clock, showTime = true) }
+            val shown = found.take(300)
+            SearchState(shown.map { t -> lk.row(TxnWithTags(t, links[t.id].orEmpty().mapNotNull { tags[it.tagId] }), repo.clock, showTime = true) }, Money(total), found.size, found.size > shown.size)
         }
     }.flowOn(kotlinx.coroutines.Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
@@ -378,23 +400,38 @@ class SearchVm(private val repo: Repo) : ViewModel() {
 @Composable
 fun SearchRoute(vm: SearchVm, go: (String) -> Unit, back: () -> Unit) {
     val q by vm.query.collectAsStateWithLifecycle()
+    val k by vm.kind.collectAsStateWithLifecycle()
+    val p by vm.period.collectAsStateWithLifecycle()
     val r by vm.results.collectAsStateWithLifecycle()
+    val h = app.trackit.ui.component.LocalHide.current
+    var periods by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    ScreenFrame {
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundIconButton(TrackitIcons.Back, "Back", back)
-            Spacer(Modifier.width(12.dp))
-            InkField(q, { vm.query.value = it }, "Payee, note, category, tag or amount", Modifier.weight(1f).focusRequester(focus))
+    LaunchedEffect(Unit) { if (q.isEmpty()) runCatching { focus.requestFocus() } }
+    ScreenFrame(top = { Bar3("Search", back) }) {
+        SearchField(q, { vm.query.value = it }, "Payee, note, category, tag or amount", fieldModifier = Modifier.focusRequester(focus))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip(p.sheetLabel(), true, { periods = true }, modifier = Modifier.testTag("search_period"))
+            for ((key, label) in listOf("spends" to "Spends", "income" to "Income", "moves" to "Transfers")) {
+                Chip(label, k == key, { vm.kind.value = if (k == key) null else key })
+            }
         }
+        val res = r
         when {
-            r == null -> Text("Search every transaction, in all months.", style = T.label, color = Ink.textMuted)
-            r!!.isEmpty() -> EmptyNote("Nothing matches.")
+            res == null -> Text("Search every transaction, in all months.", style = T.label, color = Ink.textMuted)
+            res.count == 0 -> EmptyNote("Nothing matches.")
             else -> {
-                Text("${r!!.size}${if (r!!.size >= 200) "+" else ""} found", style = T.label, color = Ink.textMuted)
-                for (row in r!!) TxnRow(row) { go(Routes.edit(row.id)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        (if (res.count == 1) "1 result" else "${res.count} results") + " · " + moneyText(res.total, h.hideTxns) + " in all",
+                        style = T.labelM, color = Ink.textSecondary, modifier = Modifier.weight(1f).testTag("search_total"), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("newest first", style = T.small, color = Ink.textMuted)
+                }
+                RowsCard { RowsOf(res.rows) { row -> TxnRow3(row) { go(Routes.edit(row.id)) } } }
+                if (res.more) Text("Showing the newest 300. Type more to narrow it down.", style = T.small, color = Ink.textMuted)
             }
         }
         Spacer(Modifier.height(8.dp))
     }
+    if (periods) PeriodSheet("Search in", p, vm.today, onApply = { vm.period.value = it; periods = false }, onDismiss = { periods = false })
 }

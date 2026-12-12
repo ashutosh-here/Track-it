@@ -612,7 +612,7 @@ class EndToEndTest {
             shot("spends-${label.replace(' ', '-')}")
         }
         // Search (R2-16) and drill-down (R2-26), typed and read on the screen.
-        show(Routes.SEARCH)
+        show(Routes.search())
         settle(600)
         rule.onAllNodes(hasSetTextAction())[0].performTextInput("Vet")
         check("search finds the vet visit by payee", waitText("Vet clinic", ms = 5_000))
@@ -863,7 +863,7 @@ class EndToEndTest {
             "report" to Routes.report(month), "settings" to Routes.SETTINGS, "notify" to Routes.NOTIFY,
             "senders" to Routes.SMS_SENDERS, "learned" to Routes.LEARNED, "links" to Routes.LINKS, "accounts" to Routes.ACCOUNTS,
             "import" to Routes.IMPORT, "add-income" to Routes.add("INCOME"), "add-transfer" to Routes.add("TRANSFER"),
-            "insights" to Routes.INSIGHTS, "net-worth" to Routes.NET_WORTH, "search" to Routes.SEARCH,
+            "insights" to Routes.INSIGHTS, "net-worth" to Routes.NET_WORTH, "search" to Routes.search(),
             "drill" to Routes.drill("cat", c.db.categories().all().firstOrNull { it.name == "Shopping" }?.id ?: 0, Period.LastMonths(12)),
         )
         for ((name, r) in routes) {
@@ -899,7 +899,7 @@ class EndToEndTest {
         check("wealth unticked: net worth shows with the eye closed", waitText(worth))
         show(Routes.SPENDS)
         check("spends ticked: the spent amount is hidden", waitFor(4_000) { if (!exists(spentNow) && exists("%", substring = true)) true else null } == true)
-        show(Routes.SEARCH)
+        show(Routes.search())
         rule.onAllNodes(hasSetTextAction())[0].performTextInput("Vet")
         check("transactions ticked: the vet visit's amount is hidden", waitText("Vet clinic", ms = 5_000) && !exists(vet))
         shot("search-hidden")

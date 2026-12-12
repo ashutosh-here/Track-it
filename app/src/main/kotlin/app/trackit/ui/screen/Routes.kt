@@ -11,7 +11,7 @@ object Routes {
     const val PLAN = "plan"
     const val INSIGHTS = "insights"
     const val NET_WORTH = "networth"
-    const val SEARCH = "search"
+    const val SEARCH = "search?q={q}"
     const val DRILL = "spends/drill?kind={kind}&id={id}&p={p}"
     const val MERGE = "accounts/merge"
     const val REVIEW = "review"
@@ -30,6 +30,7 @@ object Routes {
     const val IMPORT = "import"
     const val LEARNED = "learned"
     const val ACCOUNTS = "accounts"
+    const val ACCOUNT_EDIT = "accounts/edit?id={id}"
     const val SMS_SENDERS = "sms/senders"
     const val BREAKDOWN = "spends/breakdown?p={p}"
     const val EXPORT_PDF = "export/pdf"
@@ -42,6 +43,8 @@ object Routes {
     fun newItem(kind: String, id: Long = 0) = "new?kind=$kind&id=$id"
     fun recurringEdit(id: Long = 0, fromTxn: Long = 0, fromSms: Long = 0) = "recurring/edit?id=$id&fromTxn=$fromTxn&fromSms=$fromSms"
     fun assetEdit(id: Long = 0, type: Long = 0) = "asset/edit?id=$id&type=$type"
+    fun search(q: String = "") = "search?q=" + android.net.Uri.encode(q)
+    fun accountEdit(id: Long) = "accounts/edit?id=$id"
     fun report(month: String) = "report?month=$month"
     fun breakdown(p: app.trackit.core.period.Period) = "spends/breakdown?p=${app.trackit.ui.component.PeriodCode.of(p)}"
 }

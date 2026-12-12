@@ -268,7 +268,7 @@ fun AssetEditScreen(s: AssetEditState, vm: AssetEditVm, back: () -> Unit) {
         s.maturityValue?.let { Text("About ${Rupees.format(it)} at maturity, at ${f.rate}% compounded every quarter.", style = T.label, color = Ink.wealth) }
         InkCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
             Column {
-                ToggleRow("Reachable within a day", "Counts towards your emergency fund", f.reachable, { r -> vm.update { it.copy(reachable = r) } })
+                ToggleRow("Emergency money", "You can reach it within a day; counts toward your emergency fund", f.reachable, { r -> vm.update { it.copy(reachable = r) } })
                 Divider()
                 ToggleRow("Remind me to update the value", "On the 1st of each month", s.reminder, { vm.reminder(it) })
             }

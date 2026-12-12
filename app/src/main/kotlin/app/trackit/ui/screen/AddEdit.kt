@@ -515,8 +515,8 @@ private fun WideField(label: String, value: String, icon: @Composable () -> Unit
 
 /** A switch row inside a [RowsCard]. */
 @Composable
-fun ToggleRow3(title: String, sub: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row3(title, sub, lead = { Icon(AppIcons.get("pie"), null, tint = Ink.textSecondary, modifier = Modifier.size(22.dp)) }, onClick = { onChange(!checked) }) {
+fun ToggleRow3(title: String, sub: String?, checked: Boolean, onChange: (Boolean) -> Unit, icon: String = "pie", tint: Color = Ink.textSecondary) {
+    Row3(title, sub, lead = { Icon(AppIcons.get(icon), null, tint = tint, modifier = Modifier.size(22.dp)) }, onClick = { onChange(!checked) }) {
         androidx.compose.material3.Switch(
             checked, onChange,
             colors = androidx.compose.material3.SwitchDefaults.colors(checkedThumbColor = Ink.onWealth, checkedTrackColor = Ink.wealth, uncheckedThumbColor = Ink.textMuted, uncheckedTrackColor = Ink.surfaceRaised, uncheckedBorderColor = Ink.outline),
@@ -645,7 +645,7 @@ fun CategorySheet(
                 Text("Category", style = T.titleS, color = Ink.text, modifier = Modifier.weight(1f))
                 IconBtn("x", "Close", onDismiss, bg = Color.Transparent)
             }
-            InkField(q, { q = it }, "Search categories")
+            SearchField(q, { q = it }, "Search categories")
             val shown = cats.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) }
             val cells = shown.map<CategoryEntity, CategoryEntity?> { it } + listOf(null)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

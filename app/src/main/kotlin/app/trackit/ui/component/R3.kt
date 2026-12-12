@@ -178,6 +178,7 @@ fun Row3(
     lead: @Composable (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     subColor: Color = Ink.textMuted,
+    subRich: androidx.compose.ui.text.AnnotatedString? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -189,7 +190,8 @@ fun Row3(
         if (lead != null) { lead(); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(title, style = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!sub.isNullOrBlank()) Text(sub, style = T.small, color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subRich != null) Text(subRich, style = T.small, color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else if (!sub.isNullOrBlank()) Text(sub, style = T.small, color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         trailing()
@@ -285,5 +287,26 @@ fun ButtonPair(second: String, onSecond: () -> Unit, first: String, onFirst: () 
             PrimaryButton(first, onFirst, color = firstColor, textColor = firstText)
             SecondaryButton(second, onSecond)
         }
+    }
+}
+
+/** A search box with a magnifier on the left and a clear button once something is typed. */
+@Composable
+fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, fieldModifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(Ink.surface).border(1.dp, Ink.outline, shape).padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(AppIcons.get("search"), null, tint = Ink.textMuted, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(placeholder, style = T.body, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            androidx.compose.foundation.text.BasicTextField(
+                value, onChange, singleLine = true, textStyle = T.body.copy(color = Ink.text),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Ink.wealth), modifier = fieldModifier.fillMaxWidth().testTag("search_field"),
+            )
+        }
+        if (value.isNotEmpty()) IconBtn("x", "Clear", { onChange("") }, bg = Color.Transparent) else Spacer(Modifier.width(10.dp))
     }
 }
