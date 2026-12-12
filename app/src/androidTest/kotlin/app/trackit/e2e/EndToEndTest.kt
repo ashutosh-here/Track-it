@@ -34,6 +34,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -63,6 +65,7 @@ import app.trackit.core.insights.PartSource
 import app.trackit.data.netWorthParts
 import app.trackit.data.emergencyMoney
 import app.trackit.data.lastAccount
+import app.trackit.data.setHide
 import app.trackit.data.HoldingEntity
 import app.trackit.data.RecurringEntity
 import app.trackit.data.RecurringKind
@@ -870,6 +873,43 @@ class EndToEndTest {
                 swipeUp(); shot("screen-$name-2")
             }
         }
+    }
+
+    /** R2-25: the eye hides any mix of wealth, spend and transaction amounts, chosen with three checkboxes. */
+    @Test fun a16_hideAmounts() {
+        val worth = rs(runBlocking { c.repo.netWorthParts() }.sumOf { it.signed.paise })
+        val spentNow = rs(spent(Period.ThisMonth))
+        val vet = rs(txns().first { it.payee == "Vet clinic" }.amountPaise)
+        fun setting(k: String) = runBlocking { c.repo.observeSettings().first()[k] }
+        show(Routes.HOME)
+        check("home shows net worth with the eye open", waitText(worth))
+        rule.onNode(hasContentDescription("Hide amounts")).performClick()
+        check("eye closed: net worth hidden by default", waitFor(4_000) { if (!exists(worth)) true else null } == true)
+        shot("home-hidden")
+        rule.onNode(hasContentDescription("Show amounts")).performTouchInput { longClick() }
+        check("long press on the eye opens what to hide", waitText("When the eye is closed, hide"))
+        shot("hide-sheet")
+        click("Wealth amounts")
+        click("Transaction amounts")
+        settle(500)
+        check("checkboxes saved: wealth off, spends on, transactions on", setting(Settings.HIDE_WEALTH) == "0" && setting(Settings.HIDE_SPENDS) == "1" && setting(Settings.HIDE_TXNS) == "1",
+            "${setting(Settings.HIDE_WEALTH)} ${setting(Settings.HIDE_SPENDS)} ${setting(Settings.HIDE_TXNS)}")
+        click("Done")
+        settle(600)
+        check("wealth unticked: net worth shows with the eye closed", waitText(worth))
+        show(Routes.SPENDS)
+        check("spends ticked: the spent amount is hidden", waitFor(4_000) { if (!exists(spentNow) && exists("%", substring = true)) true else null } == true)
+        show(Routes.SEARCH)
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("Vet")
+        check("transactions ticked: the vet visit's amount is hidden", waitText("Vet clinic", ms = 5_000) && !exists(vet))
+        shot("search-hidden")
+        runBlocking { c.repo.setHide(false, false, false) }
+        show(Routes.SPENDS)
+        check("nothing ticked: closing the eye hides nothing", waitText(spentNow))
+        rule.onNode(hasContentDescription("Show amounts")).performClick()
+        settle(400)
+        check("eye opens again", setting(Settings.HIDE_ON) == "0")
+        runBlocking { c.repo.setHide(true, true, false) }
     }
 
     @Test fun z99_allChecksPassed() {
