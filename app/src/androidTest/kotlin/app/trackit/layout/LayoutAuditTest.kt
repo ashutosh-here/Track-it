@@ -70,8 +70,8 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class LayoutAuditTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-    private val app = ApplicationProvider.getApplicationContext<TrackitApp>()
-    private val c get() = app.container
+    private val tapp = ApplicationProvider.getApplicationContext<TrackitApp>()
+    private val c get() = tapp.container
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val cfg: String? = InstrumentationRegistry.getArguments().getString("cfg")
     private val today = LocalDate.now()
@@ -168,68 +168,13 @@ class LayoutAuditTest {
         shot(where)
     }
 
-    // ---------- sample data ----------
-
-    private fun seed() = runBlocking {
-        c.db.clearAllTables()
-        c.repo.seedIfEmpty()
-        c.repo.putSetting(Settings.ONBOARDED, "1")
-        c.repo.putSetting(Settings.ESSENTIAL_MONTHLY, "3500000")
-        c.repo.savePlan(MonthPlan(java.time.YearMonth.from(today), Money(1_20_000_00), Money(35_000_00), 50, 30, 20))
-        val now = System.currentTimeMillis()
-        fun acct(name: String, bank: String, kind: AccountKind, last4: String?, bal: Long?, orig: String? = null) = runBlocking {
-            c.repo.saveAccount(AccountEntity(name = name, bank = bank, kind = kind, last4 = last4, balancePaise = bal, balanceAt = bal?.let { now }, balanceSource = bal?.let { "SMS" }, origName = orig))
-        }
-        val salary = acct("Salary account", "HDFC", AccountKind.BANK, "2207", 2_31_500_00, "HDFC Bank 2207")
-        val rentAcc = acct("Rent account", "KOTAK", AccountKind.BANK, "1188", 1_20_000_00, "Kotak Bank 1188")
-        acct("SBI 6630", "SBI", AccountKind.BANK, "6630", null)
-        acct("Axis 3310", "AXIS", AccountKind.BANK, "3310", 48_250_00)
-        val card = acct("Everyday card", "HDFC", AccountKind.CREDIT_CARD, "4417", null, "HDFC Card 4417")
-        val icici = acct("ICICI Card 9021", "ICICI", AccountKind.CREDIT_CARD, "9021", null)
-        acct("HDFC Card 7731", "HDFC", AccountKind.CREDIT_CARD, "7731", null)
-        acct("AU Card 5562", "AU", AccountKind.CREDIT_CARD, "5562", null)
-        val cats = c.db.categories().all().associateBy { it.name }
-        fun cat(n: String) = cats[n]?.id ?: cats.values.first().id
-        val food = cat("Food"); val shop = cat("Shopping"); val bills = cat("Bills"); val travel = cat("Travel")
-        val tagTrip = c.repo.saveTag(TagEntity(name = "goa-trip", color = 0xFF7FA7F5), emptyList())
-        val tagWork = c.repo.saveTag(TagEntity(name = "work", color = 0xFFE9B45A), emptyList())
-        val payees = listOf("Swiggy" to food, "Zomato" to food, "Third Wave Coffee" to food, "Amazon" to shop, "Myntra" to shop, "Electricity board" to bills, "Uber" to travel, "IRCTC" to travel)
-        val income = c.db.categories().all().firstOrNull { it.kind == app.trackit.core.model.CategoryKind.INCOME }?.id
-        for (m in 0L..7L) {
-            val base = today.minusMonths(m)
-            for ((i, p) in payees.withIndex()) {
-                val d = base.withDayOfMonth(1 + (i * 3) % 27).let { if (it.isAfter(today)) today else it }
-                c.repo.saveTxn(TxnDraft(type = TxnType.EXPENSE, amount = Money((300 + i * 410 + m * 37) * 100), at = d.atTime(LocalTime.of(12 + i % 8, 10)),
-                    payee = p.first, accountId = if (i % 2 == 0) card else icici, categoryId = p.second, tagIds = if (i == 6) setOf(tagTrip) else if (i == 3) setOf(tagWork) else emptySet(),
-                    note = "", countsInCap = true, source = TxnSource.IMPORT))
-            }
-            val pay = base.withDayOfMonth(1).let { if (it.isAfter(today)) today else it }
-            c.repo.saveTxn(TxnDraft(type = TxnType.INCOME, amount = Money(85_000_00), at = pay.atTime(9, 0), payee = "Sample Employer Pvt Ltd", accountId = salary, categoryId = income, tagIds = emptySet(), note = "", countsInCap = false, source = TxnSource.IMPORT))
-            c.repo.saveTxn(TxnDraft(type = TxnType.EXPENSE, amount = Money(22_000_00), at = pay.atTime(10, 0), payee = "Rent", accountId = rentAcc, categoryId = cat("Rent").takeIf { cats.containsKey("Rent") } ?: bills, tagIds = emptySet(), note = "", countsInCap = true, source = TxnSource.IMPORT))
-            c.repo.saveTxn(TxnDraft(type = TxnType.TRANSFER, amount = Money(30_000_00), at = pay.atTime(11, 0), payee = "Transfer", accountId = salary, toAccountId = rentAcc, categoryId = null, tagIds = emptySet(), note = "", countsInCap = false, source = TxnSource.IMPORT))
-        }
-        // A long payee name, to check rows shorten it with an ellipsis.
-        c.repo.saveTxn(TxnDraft(type = TxnType.EXPENSE, amount = Money(1_23_456_00), at = today.atTime(13, 42), payee = "A very long sample merchant name that will not fit on one line", accountId = card, categoryId = shop, tagIds = setOf(tagWork), note = "", countsInCap = true))
-        c.repo.saveTxn(TxnDraft(type = TxnType.REFUND, amount = Money(540_00), at = today.atTime(9, 5), payee = "Amazon", accountId = card, categoryId = shop, tagIds = emptySet(), note = "", countsInCap = false))
-        c.repo.setBalance(card, Money(18_240_00))
-        val types = c.db.wealth().types()
-        var k = 1L
-        for (t in types.take(8)) {
-            c.repo.saveHolding(HoldingEntity(assetTypeId = t.id, name = "Sample ${t.name}", investedPaise = k * 25_000_00, reachable = k % 3 == 0L), Money(k * 27_500_00))
-            k++
-        }
-        c.repo.saveRecurring(RecurringEntity(name = "Gym", kind = RecurringKind.SUBSCRIPTION, amountPaise = 1_500_00, categoryId = cat("Health"), dayOfMonth = 5, startDate = today.minusMonths(3).withDayOfMonth(5).toString(), autoPost = false), emptyList())
-        c.repo.recordSnapshot()
-        c.repo.backfillHistory()
-    }
-
     // ---------- the run ----------
 
     @Test fun everyScreen() {
         assumeTrue("Runs only with a cfg argument, set by CI for each size", cfg != null)
-        val dm = app.resources.displayMetrics
-        report.appendLine("Layout check $cfg: ${(dm.widthPixels / dm.density).toInt()} dp wide, font ${app.resources.configuration.fontScale}")
-        seed()
+        val dm = tapp.resources.displayMetrics
+        report.appendLine("Layout check $cfg: ${(dm.widthPixels / dm.density).toInt()} dp wide, font ${tapp.resources.configuration.fontScale}")
+        SampleData.seed(c)
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
         rule.setContent {
             TrackitTheme { Box(Modifier.fillMaxSize().background(Color(0xFF1A1714))) { key(generation.intValue) { screen.value?.invoke() } } }
@@ -270,7 +215,7 @@ class LayoutAuditTest {
         show(Routes.RECURRING); audit("recurring")
         show(Routes.CATEGORIES); audit("categories")
 
-        val out = File(app.getExternalFilesDir(null), "layout-$cfg.txt")
+        val out = File(tapp.getExternalFilesDir(null), "layout-$cfg.txt")
         out.writeText(report.toString())
         sh("mkdir -p /sdcard/Download/trackit-shots")
         sh("cp ${out.absolutePath} /sdcard/Download/trackit-shots/layout-$cfg.txt")
