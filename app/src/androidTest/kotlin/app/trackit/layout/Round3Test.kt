@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -123,7 +124,7 @@ class Round3Test {
         val m = when { tag != null -> hasTestTag(tag); desc != null -> hasContentDescription(desc); else -> hasText(text!!, substring = !exact) }
         val nodes = rule.onAllNodes(m, useUnmergedTree = true)
         if (nodes.fetchSemanticsNodes().isEmpty()) return false
-        nodes[0].performClick(); settle(1_000); true
+        nodes[0].apply { runCatching { performScrollTo() } }.performClick(); settle(1_000); true
     }.getOrDefault(false)
 
     private fun back() { runCatching { ins.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK) }; settle(900) }

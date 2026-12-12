@@ -371,7 +371,7 @@ fun ReviewRoute(vm: ReviewVm, back: () -> Unit, go: (String) -> Unit) {
     var pick by remember { mutableStateOf<ReviewItem?>(null) }
     val n = s.items.size + s.due.size
     ScreenFrame(top = {
-        Bar3(when (n) { 0 -> "All checked"; else -> "$n to check" }, back, over = if (s.alreadyImported > 0) "${s.alreadyImported} already in your import, skipped" else null) {
+        Bar3(when (n) { 0 -> "All checked"; else -> "$n to check" }, back, over = if (s.alreadyImported > 0) "${s.alreadyImported} already imported" else null) {
             if (s.items.size > 1) TextAction("Confirm all", vm::confirmAll, Ink.wealth)
         }
     }) {

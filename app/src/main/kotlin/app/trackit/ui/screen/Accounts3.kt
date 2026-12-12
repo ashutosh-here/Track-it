@@ -224,7 +224,7 @@ fun AccountEditRoute(repo: Repo, id: Long, back: () -> Unit) {
         InkField(name, { name = it }, "Name, e.g. Salary account", Modifier.testTag("alias"))
         if (!isCash) {
             Text("Kind", style = T.label, color = Ink.textSecondary)
-            Segmented(listOf("Bank", "Credit card", "Wallet"), kinds.indexOf(kind).coerceAtLeast(0), { kind = kinds[it] }, Modifier.testTag("kind"))
+            Segmented(listOf("Bank", "Card", "Wallet"), kinds.indexOf(kind).coerceAtLeast(0), { kind = kinds[it] }, Modifier.testTag("kind"))
             Text(
                 when (kind) {
                     AccountKind.CREDIT_CARD -> "Money paid into a credit card is a bill payment or a refund, never income."
