@@ -81,7 +81,7 @@ class LinksVm(private val repo: Repo, private val inbox: SmsInbox, private val b
             income = rules.filter { it.matchKind == MatchKind.SOURCE.name }.mapNotNull { r ->
                 val who = r.matchKey.substringBeforeLast('|')
                 val acc = name(r.matchKey.substringAfterLast('|').toLongOrNull()) ?: return@mapNotNull null
-                IncomeSource(catName[r.categoryId] ?: "Income", "From ${who.uppercase()} into $acc · seen ${r.uses} ${if (r.uses == 1) "time" else "times"}")
+                IncomeSource(catName[r.categoryId] ?: "Income", "From ${inbox.pretty(who.uppercase())} into $acc · seen ${r.uses} ${if (r.uses == 1) "time" else "times"}")
             },
             accounts = accs.filter { !it.archived && it.kind != AccountKind.CASH }.map { a ->
                 OwnAccount(a, Lookups.accountName(a), when (a.kind) {

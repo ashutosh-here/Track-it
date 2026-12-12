@@ -320,7 +320,7 @@ fun ReviewRoute(vm: ReviewVm, back: () -> Unit, go: (String) -> Unit) {
     var pick by remember { mutableStateOf<ReviewItem?>(null) }
     ScreenFrame(top = { TopBar("", back) { if (s.items.size > 1) TextAction("Confirm all", vm::confirmAll, Ink.wealth) } }) {
         val n = s.items.size + s.due.size
-        Text(if (n == 1) "1 new transaction" else "$n new transactions", style = T.display, color = Ink.text)
+        Text(when (n) { 0 -> "All checked"; 1 -> "1 new transaction"; else -> "$n new transactions" }, style = T.display, color = Ink.text)
         Text(if (n == 0) "Nothing to check. New bank SMS show up here." else if (s.items.isEmpty()) "Repeating items waiting for a look." else "From your bank SMS. Confirm or fix each.", style = T.body, color = Ink.textSecondary)
         for (d in s.due) DueCard(d, { vm.postDue(d) }, { vm.skipDue(d) })
         for (i in s.items) ReviewCard(i, s.categories, s, { pick = i }, { vm.confirm(i) }, { vm.confirm(i, asTransfer = true) }, { vm.trackMonthly(i, go) }, { vm.dismiss(i) }, { yes -> vm.answer(i, yes) })

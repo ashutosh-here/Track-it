@@ -109,7 +109,13 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
             ?: all.firstOrNull { last4 == null && it.bank.equals(bank, true) && it.kind == kind }
         if (found != null) return found.id
         val label = when (kind) { AccountKind.CREDIT_CARD -> "Card"; AccountKind.DEBIT_CARD -> "Debit card"; AccountKind.WALLET -> "Wallet"; else -> "Bank" }
-        return db.accounts().insert(AccountEntity(name = if (kind == AccountKind.WALLET) bank else "$bank $label", bank = bank, kind = kind, last4 = last4))
+        // "Union Bank" + "Bank" would read "Union Bank Bank".
+        val name = when {
+            kind == AccountKind.WALLET -> bank
+            label == "Bank" && bank.endsWith("Bank", ignoreCase = true) -> bank
+            else -> "$bank $label"
+        }
+        return db.accounts().insert(AccountEntity(name = name, bank = bank, kind = kind, last4 = last4))
     }
 
     /** Payee as shown: all-caps names become Title Case; UPI IDs stay as they are. */

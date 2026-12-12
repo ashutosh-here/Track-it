@@ -33,14 +33,24 @@ data class Lookups(
                 TxnType.REFUND -> add(cat?.name?.let { "Refund · $it" } ?: "Refund")
                 else -> add(cat?.name ?: "No category")
             }
-            accountLabel(e.accountId)?.let { add(it) }
+            when (e.type) {
+                // A move names both ends, so it doesn't read like a spend from one account.
+                TxnType.TRANSFER, TxnType.CARD_PAYMENT -> accountLabel(e.accountId)?.let { add("from $it") }
+                else -> accountLabel(e.accountId)?.let { add(it) }
+            }
             if (e.recurringId != null) add("repeats monthly")
             // Today's items show the time; older ones, as on Home's Recent list, show the day instead.
             if (showTime) clock.today().let { today -> add(if (at.toLocalDate() == today) Fmt.time(at) else Fmt.date(at.toLocalDate(), today)) }
         }
         return TxnRowData(
             id = e.id,
-            title = e.payee.ifBlank { cat?.name ?: "Transaction" },
+            title = when {
+                e.type == TxnType.TRANSFER && (e.payee.isBlank() || e.payee == "Transfer") ->
+                    accountLabel(e.toAccountId)?.let { "To $it" } ?: "Transfer"
+                e.type == TxnType.CARD_PAYMENT && (e.payee.isBlank() || e.payee == "Credit card bill") ->
+                    accountLabel(e.toAccountId)?.let { "$it bill" } ?: "Credit card bill"
+                else -> e.payee.ifBlank { cat?.name ?: "Transaction" }
+            },
             subtitle = parts.joinToString(" · "),
             amount = Money(e.amountPaise),
             type = e.type,
