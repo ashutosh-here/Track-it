@@ -260,7 +260,7 @@ and design guidance is in [`DESIGN.md` §12](DESIGN.md).
 
 | ID | Requirement |
 |----|-------------|
-| R3-9 | **Floating + button** at the bottom right of Home, Spends, Wealth and Insights. It opens a small sheet: Expense, Income, Transfer. The + in the Home header is removed. |
+| R3-9 | **Floating + button** at the bottom right of Home, Spends, Wealth and Insights. It opens the Add screen straight away on Expense; the Expense / Income / Transfer tabs on that screen do the switching, with no menu in between. The + in the Home header is removed. |
 | R3-10 | **Category tiles are small squares**: a 44 dp square icon tile with the name under it in one or two lines of 12 sp, five to a row; no tall outlined boxes and no "…" cut-off names for names of up to 14 letters. |
 | R3-11 | **SMS review uses the same picker as Add**: the category icon grid (spending or income, by type) and tag chips with + New tag. |
 | R3-12 | **Tags**: the "Pick any number" note is removed. |

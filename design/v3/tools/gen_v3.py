@@ -210,7 +210,7 @@ def nav(active):
         out.append(f'<a href="{href}"{cur} style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: {col}; font-size: 11px; font-weight: {600 if name==active else 500}">{svg}<span>{name}</span></a>')
     return (f'<nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 64px; display: flex; background: #161310; border-top: 1px solid {LINE}">{"".join(out)}</nav>')
 
-def fab(href="V3-Add-sheet.dc.html"):
+def fab(href="V3-Add-expense.dc.html"):
     return (f'<a href="{href}" aria-label="Add expense, income or transfer" style="position: absolute; right: 16px; bottom: 80px; width: 56px; height: 56px; border-radius: 18px; '
             f'background: {SAGE}; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(0,0,0,0.45)">{ic("plus", "#10201A", 26, 2.4)}</a>')
 
@@ -296,8 +296,7 @@ def home_body():
 def home():
     return page("Home", home_body(), 1240, navtab="Home", fab_on=True)
 
-@screen("V3-Add-sheet.dc.html", "The + button: expense, income or transfer")
-def add_sheet():
+def add_sheet():  # dropped in round 3 at the owner's request: + opens Add directly
     opts = [("up", SAFF, "Expense", "Money you spent", "V3-Add-expense.dc.html"),
             ("down", SAGE, "Income", "Salary, interest, money received", "V3-Add-income.dc.html"),
             ("swap", BLUE, "Transfer", "Between your own accounts, or a card bill", "#")]
@@ -696,7 +695,7 @@ def insights():
             + caption("Top payees", link("All")) + pay)
     return page("Insights", body, 1180, navtab="Insights", fab_on=True)
 
-ORDER = ["V3-Home", "V3-Add-sheet", "V3-Add-expense", "V3-Add-income", "V3-Repeat", "V3-Review", "V3-Review-credit",
+ORDER = ["V3-Home", "V3-Add-expense", "V3-Add-income", "V3-Repeat", "V3-Review", "V3-Review-credit",
          "V3-Category-sheet", "V3-Spends", "V3-Period", "V3-Date-pick", "V3-New-category", "V3-Colour-picker",
          "V3-Category-detail", "V3-Insights", "V3-Wealth", "V3-Bank-sheet", "V3-Add-wealth", "V3-Accounts", "V3-Account-edit", "V3-Account-delete"]
 

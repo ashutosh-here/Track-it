@@ -35,9 +35,10 @@ Feedback on 0.1.51: the app still looks cluttered and too large, plus bugs and m
 The owner shared 15 screenshots of 0.1.51 and 4 of Axio as a reference for a clean feel.
 
 **Requirements:** R3-1 … R3-44 (REQUIREMENTS §15). **Research:** DESIGN §12.
-**Screens:** `design/v3/` (21 screens, 411 dp), on the design canvas page "F · Round 3".
+**Screens:** `design/v3/` (20 screens, 411 dp), on the design canvas page "F · Round 3".
 Owner's note on the screens (12 Dec): Income showed "Count in my budget"; removed from Income
-and Transfer, since the budget counts spending only (R3-40).
+and Transfer, since the budget counts spending only (R3-40). The menu after + was dropped: + opens
+Add directly and its tabs switch type (R3-9).
 
 **Status:** screens drawn and sent for approval. The build starts after the owner's OK. Each item
 below is marked pass or fail at the end of the round, with a screenshot from an Android 16
@@ -60,7 +61,7 @@ virtual phone at 411 dp (1170 x 2576 px class) and the R3 id it is checked again
 | 13 | SMS review picker uses the icon grid, plus tags | R3-11 | to do |
 | 14 | Add to wealth types get icons | R3-22 | to do |
 | 15 | Tap anywhere on the Home budget card opens Spends | R3-18 | to do |
-| 16 | Floating + on every main screen: Expense, Income, Transfer | R3-9 | to do |
+| 16 | Floating + on every main screen, opening Add (tabs switch Expense, Income, Transfer) | R3-9 | to do |
 | 17 | "All time" in the date filter | R3-15 | to do |
 | 18 | Custom colour picker | R3-16 | to do |
 | 19 | Remove "Pick any number" from tags | R3-12 | to do |
