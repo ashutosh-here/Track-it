@@ -89,7 +89,7 @@ class InsightsVm(val repo: Repo) : ViewModel() {
     val state: StateFlow<InsightsState?> = period.flatMapLatest { p ->
         val today = repo.today()
         val r = p.range(today)
-        combine(repo.observeRange(r.from, r.to), repo.observeCategories(), repo.observeRecurring(), repo.observeSettings()) { t, c, rec, s -> Quad(t, c, rec, s) }
+        combine(repo.observeRange(r.from, r.to), repo.observeCategories(), repo.observeRecurring(), repo.observeSettings()) { t, c, rec, s -> InsQuad(t, c, rec, s) }
             .mapLatest { (txns, cats, rec, settings) ->
                 val items = txns.map { MoneyItem(repo.clock.dateTime(it.txn.atMillis).toLocalDate(), Money(it.txn.amountPaise), it.txn.type, it.txn.payee, it.txn.categoryId) }
                 val sum = MonthSummary.of(items, r.from, today)
@@ -124,7 +124,7 @@ class InsightsVm(val repo: Repo) : ViewModel() {
     fun period(p: Period) { period.value = p }
 }
 
-private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+private data class InsQuad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
 @Composable
 fun InsightsRoute(vm: InsightsVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
@@ -214,7 +214,7 @@ private fun VLine2() { Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical
 
 /** One bar a month; the month under way is bright, months over budget are tinted (R3-27). */
 @Composable
-private fun MonthBars(bars: List<Pair<YearMonth, Money>>, budget: Money, cur: YearMonth, modifier: Modifier) {
+internal fun MonthBars(bars: List<Pair<YearMonth, Money>>, budget: Money, cur: YearMonth, modifier: Modifier) {
     val max = (bars.maxOfOrNull { it.second.paise } ?: 0L).coerceAtLeast(budget.paise).coerceAtLeast(1L)
     Column(modifier.semantics { contentDescription = "Spent each month: " + bars.joinToString { mon.format(it.first) + " " + Rupees.format(it.second) } }) {
         Canvas(Modifier.fillMaxWidth().weight(1f)) {

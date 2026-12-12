@@ -1,90 +1,76 @@
 package app.trackit.ui.screen
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Icon
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import app.trackit.ui.component.CapsLabel
-import app.trackit.ui.component.Divider
-import app.trackit.ui.component.InkCard
+import app.trackit.ui.component.Bar3
+import app.trackit.ui.component.Caption
+import app.trackit.ui.component.Chev
+import app.trackit.ui.component.Row3
+import app.trackit.ui.component.RowsCard
+import app.trackit.ui.component.RowsOf
 import app.trackit.ui.component.ScreenFrame
-import app.trackit.ui.component.TopBar
+import app.trackit.ui.component.Tile
 import app.trackit.ui.theme.Ink
 import app.trackit.ui.theme.T
-import app.trackit.ui.theme.TrackitIcons
 
-/** One row in a settings group: what it opens, and a short state such as "Off" or "2:00 AM" on the right. */
-data class SettingsRow(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val value: String, val onClick: () -> Unit)
+/** One row in a settings group (design 23): a coloured square icon, its name, and one line on what it holds now. */
+data class SettingsRow(val icon: String, val label: String, val sub: String, val color: Color = Ink.textSecondary, val onClick: () -> Unit)
 
-@Composable
-private fun SettingsLine(r: SettingsRow) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = r.onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(r.icon, null, tint = Ink.textMuted, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(14.dp))
-        Text(r.label, style = T.body, color = Ink.text, modifier = Modifier.weight(1f))
-        if (r.value.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
-            Text(r.value, style = T.label, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
-        }
-        Spacer(Modifier.width(8.dp))
-        Icon(TrackitIcons.ChevronRight, null, tint = Ink.textMuted, modifier = Modifier.size(18.dp))
-    }
+object SetColors {
+    val blue = Color(0xFF7FA7F5)
+    val amber = Color(0xFFE9B45A)
+    val green = Color(0xFF8FD3A8)
+    val teal = Color(0xFF6FD3B8)
+    val coral = Color(0xFFF08A6C)
+    val purple = Color(0xFFB79CF2)
+    val sky = Color(0xFF7CC4F0)
 }
 
 @Composable
 fun SettingsGroup(title: String, rows: List<SettingsRow>) {
-    CapsLabel(title, Modifier.padding(top = 6.dp))
-    InkCard(padding = PaddingValues(0.dp)) {
-        Column {
-            rows.forEachIndexed { i, r ->
-                if (i > 0) Divider(Modifier.padding(horizontal = 16.dp))
-                SettingsLine(r)
-            }
-        }
+    Caption(title)
+    RowsCard(Modifier.testTag("settings_" + title.lowercase().replace(' ', '_'))) {
+        RowsOf(rows) { r -> Row3(r.label, r.sub.ifBlank { null }, lead = { Tile(r.icon, r.color) }, onClick = r.onClick, trailing = { Chev() }) }
     }
 }
 
+/** What the Settings list shows on each row, worked out by its route. */
+data class SettingsFacts(val budget: String, val sms: String, val backup: String, val hide: String)
+
 @Composable
-fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, extra: @Composable () -> Unit = {}, safety: @Composable () -> Unit = {}) {
-    ScreenFrame(top = { TopBar("Settings", back) }) {
-        extra()
-        SettingsGroup("Money", listOf(
-            SettingsRow(TrackitIcons.Tag, "Categories and tags", "") { go(Routes.CATEGORIES) },
-            SettingsRow(TrackitIcons.Bank, "Accounts and cards", "") { go(Routes.ACCOUNTS) },
-            SettingsRow(TrackitIcons.Bolt, "Remembered categories", "") { go(Routes.LEARNED) },
-            SettingsRow(TrackitIcons.Repeat, "Repeating payments", "") { go(Routes.RECURRING) },
-            SettingsRow(TrackitIcons.File, "Import from Axio", "") { go(Routes.IMPORT) },
+fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, facts: SettingsFacts, onHide: () -> Unit, safety: @Composable () -> Unit = {}) {
+    ScreenFrame(top = { Bar3("Settings", back) }) {
+        SettingsGroup("Your money", listOf(
+            SettingsRow("bank", "Accounts", "Banks, cards, cash · names, merge, delete", SetColors.blue) { go(Routes.ACCOUNTS) },
+            SettingsRow("pie", "Categories and tags", "Spending and income categories, your tags", SetColors.amber) { go(Routes.CATEGORIES) },
+            SettingsRow("sliders", "Budget", facts.budget, SetColors.green) { go(Routes.PLAN) },
+            SettingsRow("repeat", "Repeating items", "Rent, subscriptions, SIPs, salary", SetColors.teal) { go(Routes.RECURRING) },
+            SettingsRow("bolt", "Remembered categories", "Payees the app files for you", SetColors.amber) { go(Routes.LEARNED) },
         ))
         SettingsGroup("Bank SMS", listOf(
-            SettingsRow(TrackitIcons.Message, "Banks and cards from SMS", "") { go(Routes.SMS_SENDERS) },
-            SettingsRow(TrackitIcons.Check, "New from SMS to check", "") { go(Routes.REVIEW) },
-            SettingsRow(TrackitIcons.Transfer, "Income, transfers and card bills", "") { go(Routes.LINKS) },
-            SettingsRow(TrackitIcons.Bell, "Notifications", "") { go(Routes.NOTIFY) },
+            SettingsRow("msg", "Bank SMS", facts.sms, SetColors.coral) { go(Routes.SMS_SENDERS) },
+            SettingsRow("check", "New from SMS to check", "Confirm or change what came in", SetColors.coral) { go(Routes.REVIEW) },
+            SettingsRow("swap", "Income, transfers and card bills", "How money moving between your accounts is read", SetColors.blue) { go(Routes.LINKS) },
+            SettingsRow("info", "Notifications", "When the app tells you about a new spend", Ink.textSecondary) { go(Routes.NOTIFY) },
+        ))
+        SettingsGroup("Data", listOf(
+            SettingsRow("upload", "Import from Axio", "Bring in your history from a CSV export", SetColors.purple) { go(Routes.IMPORT) },
+            SettingsRow("cloud", "Backup to Google Drive", facts.backup, SetColors.sky) { go(Routes.BACKUP) },
+            SettingsRow("clock", "Restore from a backup", "Bring back an encrypted backup", SetColors.sky) { go(Routes.RESTORE) },
+            SettingsRow("doc", "Export as PDF or CSV", "A month's report or all your rows", Ink.textSecondary) { go(Routes.EXPORT_PDF) },
         ))
         safety()
-        SettingsGroup("Your data", listOf(
-            SettingsRow(TrackitIcons.Download, "Export as PDF or CSV", "") { go(Routes.EXPORT_PDF) },
+        SettingsGroup("App", listOf(
+            SettingsRow("eye", "Hide amounts", facts.hide, Ink.textSecondary, onHide),
         ))
-        Text("Track-it ${app.trackit.BuildConfig.VERSION_NAME} · open source · no account, no servers.", style = T.small, color = Ink.textMuted, modifier = Modifier.padding(top = 12.dp))
+        Text("Track-it ${app.trackit.BuildConfig.VERSION_NAME} · open source · no account, no servers.", style = T.small, color = Ink.textMuted, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(16.dp))
     }
 }

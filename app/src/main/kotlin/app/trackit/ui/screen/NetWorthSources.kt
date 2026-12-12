@@ -42,7 +42,8 @@ import app.trackit.data.netWorthParts
 import app.trackit.data.observeHide
 import app.trackit.data.recordSnapshot
 import app.trackit.data.setBalance
-import app.trackit.ui.component.BankBadge
+import app.trackit.ui.component.*
+import androidx.compose.ui.platform.testTag
 import app.trackit.ui.component.CategoryIcon
 import app.trackit.ui.component.Fmt
 import app.trackit.ui.component.InkCard
@@ -83,79 +84,87 @@ class NetWorthVm(val repo: Repo) : ViewModel() {
 fun NetWorthRoute(vm: NetWorthVm, go: (String) -> Unit, back: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<NetWorthPart?>(null) }
-    s?.let { NetWorthScreen(it, back, onSet = { p -> if (p.kind == PartKind.HOLDING) go(Routes.assetEdit(id = p.ref ?: 0)) else editing = p }) }
+    s?.let { NetWorthScreen(it, back, onSet = { p -> if (p.kind == PartKind.HOLDING) go(Routes.assetEdit(id = p.ref ?: 0)) else editing = p }, onGroup = { go(Routes.WEALTH) }) }
     editing?.let { p ->
         BalanceDialog(p, onDismiss = { editing = null }) { m -> p.ref?.let { vm.set(it, m) }; editing = null }
     }
 }
 
-private fun sourceLine(p: NetWorthPart, today: LocalDate): String = when (p.source) {
-    PartSource.SMS -> "Last SMS balance" + (p.asOf?.let { " · " + Fmt.short(it) } ?: "")
-    PartSource.HAND -> (if (p.kind == PartKind.CARD_DUE) "Card dues entered by you" else "Entered by you") + (p.asOf?.let { " · " + Fmt.short(it) } ?: "")
-    PartSource.HOLDING -> "Value updated" + (p.asOf?.let { " " + Fmt.short(it) } ?: "")
-    PartSource.COMPUTED -> "Set by you, less cash spends"
-    PartSource.NONE -> if (p.kind == PartKind.CARD_DUE) "Card dues not entered · adds ₹0" else "No balance yet · adds ₹0"
+private fun sourceLine(p: NetWorthPart): String {
+    val kind = when (p.kind) { PartKind.CARD_DUE -> "Card"; PartKind.CASH -> "Cash"; else -> "Bank" }
+    val date = p.asOf?.let { ", " + Fmt.short(it) } ?: ""
+    return when (p.source) {
+        PartSource.SMS -> "$kind · SMS$date"
+        PartSource.HAND -> "$kind · set by you$date"
+        PartSource.HOLDING -> "Value you added$date"
+        PartSource.COMPUTED -> "Cash · set by you, less cash spends"
+        PartSource.NONE -> if (p.kind == PartKind.CARD_DUE) "No dues known yet · tap to set" else "No balance yet · tap to set"
+    }
+}
+
+/** One line of the page: a single account, or all holdings of one type together. */
+private data class NwLine(val key: String, val name: String, val sub: String, val amount: Money?, val due: Boolean, val part: NetWorthPart?, val group: String?, val bank: String?, val cash: Boolean)
+
+private fun lines(parts: List<NetWorthPart>): Pair<List<NwLine>, List<NwLine>> {
+    val known = parts.filter { it.amount != null }
+    val counted = buildList {
+        for (p in known.filter { it.kind != PartKind.HOLDING && it.kind != PartKind.CARD_DUE })
+            add(NwLine("p${p.ref}${p.name}", if (p.kind == PartKind.CASH) "Cash wallet" else p.name, sourceLine(p), p.amount, false, p, null, p.bank.ifBlank { p.name }, p.kind == PartKind.CASH))
+        for ((g, l) in known.filter { it.kind == PartKind.HOLDING }.groupBy { it.group.ifBlank { "Other" } }) {
+            val sub = if (l.size == 1) (l[0].name.takeIf { it != g } ?: "Value you added") + (l[0].asOf?.let { " · " + Fmt.short(it) } ?: "") else "${l.size} holdings · values you added"
+            add(NwLine("g$g", g, sub, NetWorth.total(l), false, if (l.size == 1) l[0] else null, g, null, false))
+        }
+        for (p in known.filter { it.kind == PartKind.CARD_DUE })
+            add(NwLine("d${p.ref}${p.name}", p.name + " dues", sourceLine(p), p.amount, true, p, null, p.bank.ifBlank { p.name }, false))
+    }.sortedWith(compareBy<NwLine> { it.due }.thenByDescending { it.amount?.paise ?: 0L })
+    val missing = parts.filter { it.amount == null }.map { p -> NwLine("m${p.ref}${p.name}", if (p.kind == PartKind.CASH) "Cash wallet" else p.name, sourceLine(p), null, p.kind == PartKind.CARD_DUE, p, null, p.bank.ifBlank { p.name }, p.kind == PartKind.CASH) }
+    return counted to missing
 }
 
 @Composable
-fun NetWorthScreen(s: NetWorthState, back: () -> Unit, onSet: (NetWorthPart) -> Unit) {
+fun NetWorthScreen(s: NetWorthState, back: () -> Unit, onSet: (NetWorthPart) -> Unit, onGroup: (String) -> Unit = {}) {
     val hidden = s.hide.hideWealth
-    ScreenFrame {
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundIconButton(TrackitIcons.Back, "Back", back)
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(if (hidden) "Today" else Rupees.format(s.total) + " today", style = T.label, color = Ink.textSecondary)
-                Text("Net worth", style = T.title, color = Ink.text)
+    val (counted, missing) = lines(s.parts)
+    ScreenFrame(top = { Bar3("Net worth", back, "Where the number comes from") }) {
+        RowsCard(Modifier.testTag("net_worth_card")) {
+            Column(Modifier.padding(16.dp)) {
+                FitText(moneyText(s.total, hidden), T.amountXL, tag = "net_worth_total")
+                Spacer(Modifier.height(6.dp))
+                Text("Everything you own, minus card dues. Each line says where its number came from.", style = T.label, color = Ink.textSecondary)
             }
         }
-        val known = s.parts.filter { it.amount != null }
-        val accounts = known.filter { it.kind != PartKind.HOLDING }
-        val holdings = known.filter { it.kind == PartKind.HOLDING }
-        val missing = s.parts.filter { it.amount == null }
-        Group("Accounts and cash", accounts, hidden, s.today, onSet)
-        Group("Investments", holdings, hidden, s.today, onSet)
-        if (missing.isNotEmpty()) InkCard {
-            Text("Not counted yet", style = T.bar, color = Ink.text)
-            for (p in missing) PartRow(p, hidden, s.today) {
-                Text("Set", style = T.bodyM, color = Ink.text, modifier = Modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, Ink.outlineStrong, RoundedCornerShape(14.dp))
-                    .clickable(role = Role.Button, onClickLabel = "Set ${p.name}") { onSet(p) }.padding(horizontal = 18.dp, vertical = 12.dp))
-            }
+        if (counted.isNotEmpty()) {
+            Caption("Counted")
+            RowsCard(Modifier.testTag("counted_rows")) { RowsOf(counted) { l -> NwRow(l, hidden, onSet, onGroup) } }
         }
-        Text("Growth needs a few weeks of history. Until then the app says so instead of showing ₹0.", style = T.label, color = Ink.textSecondary)
+        if (missing.isNotEmpty()) {
+            Caption("Not counted yet")
+            RowsCard(Modifier.testTag("missing_rows")) { RowsOf(missing) { l -> NwRow(l, hidden, onSet, onGroup) } }
+        }
         Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun Group(title: String, parts: List<NetWorthPart>, hidden: Boolean, today: LocalDate, onSet: (NetWorthPart) -> Unit) {
-    if (parts.isEmpty()) return
-    InkCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = T.bar, color = Ink.text, modifier = Modifier.weight(1f))
-            Text(moneyText(NetWorth.total(parts), hidden), style = T.amount, color = Ink.textSecondary)
-        }
-        for (p in parts) PartRow(p, hidden, today, Modifier.clickable(role = Role.Button, onClickLabel = "Change ${p.name}") { onSet(p) }) {
-            Text(moneyText(p.amount!!, hidden, if (p.kind == PartKind.CARD_DUE) "−" else ""), style = T.amountM, color = if (p.kind == PartKind.CARD_DUE) Ink.warning else Ink.text)
-        }
-    }
-}
-
-@Composable
-private fun PartRow(p: NetWorthPart, hidden: Boolean, today: LocalDate, modifier: Modifier = Modifier, end: @Composable () -> Unit) {
-    Row(modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        when (p.kind) {
-            PartKind.CASH -> CategoryIcon("cash", Ink.spend, 48.dp, round = true)
-            PartKind.HOLDING -> CategoryIcon(holdingIcon(p.group), holdingColor(p.group), 48.dp, round = true)
-            else -> BankBadge(p.bank.ifBlank { p.name }, bankColor(p.bank), 48.dp)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(if (p.kind == PartKind.CASH) "Cash wallet" else p.name, style = T.bodyM.copy(fontSize = T.bar.fontSize), color = Ink.text, maxLines = 1)
-            Text(sourceLine(p, today), style = T.label, color = Ink.textSecondary, maxLines = 1)
-        }
-        end()
-    }
+private fun NwRow(l: NwLine, hidden: Boolean, onSet: (NetWorthPart) -> Unit, onGroup: (String) -> Unit) {
+    Row3(
+        l.name, l.sub,
+        lead = {
+            when {
+                l.cash -> Tile("cash", Ink.spend)
+                l.group != null -> Tile(holdingIcon(l.group), holdingColor(l.group))
+                l.due -> Tile("card", bankColor(l.bank ?: ""))
+                else -> BankBadge(l.bank ?: l.name, bankColor(l.bank ?: ""), 36.dp)
+            }
+        },
+        onClick = { if (l.part != null) onSet(l.part) else if (l.group != null) onGroup(l.group) },
+        trailing = {
+            if (l.amount == null) Chev()
+            else Text(
+                moneyText(l.amount, hidden, if (l.due) "−" else ""), style = T.amount, color = if (l.due) Ink.spend else Ink.text, maxLines = 1,
+            )
+        },
+    )
 }
 
 /** The icon for an asset type (R3-14): the built-in types each have their own; others are matched by words in the name. */

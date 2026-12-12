@@ -46,8 +46,8 @@ fun SafetyGroups(c: AppContainer, go: (String) -> Unit) {
     val on = s[Settings.LOCK_ENABLED] == "1"
     val after = s[Settings.LOCK_AFTER_MIN]?.toIntOrNull() ?: 1
 
-    CapsLabel("Security", Modifier.padding(top = 6.dp))
-    InkCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+    app.trackit.ui.component.Caption("Security")
+    app.trackit.ui.component.RowsCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column {
             ToggleRow("App lock", "Fingerprint or screen lock to open Track-it", on, onChange = { want: Boolean ->
                 val a = ctx as? FragmentActivity
@@ -67,25 +67,25 @@ fun SafetyGroups(c: AppContainer, go: (String) -> Unit) {
     }
     problem?.let { Text(it, style = T.label, color = Ink.warning) }
 
-    val lastOk = s[Settings.BACKUP_LAST_OK]?.toLongOrNull()
-    val backupValue = when {
-        !c.vault.hasBackupKey -> "Not set up"
-        s[Settings.BACKUP_LAST_ERROR] != null && (s[Settings.BACKUP_FAILED_NIGHTS]?.toIntOrNull() ?: 0) > 0 -> "Last one failed"
-        lastOk != null -> {
-            val d = Instant.ofEpochMilli(lastOk).atZone(ZoneId.systemDefault()).toLocalDate()
-            if (d == LocalDate.now()) "Today" else if (d == LocalDate.now().minusDays(1)) "Last night" else Fmt0.date(d)
-        }
-        s[Settings.BACKUP_ON] == "1" -> "Nightly at " + timeText(s[Settings.BACKUP_TIME]?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.of(2, 0))
-        else -> "Off"
-    }
-    SettingsGroup("Backup", listOf(
-        SettingsRow(TrackitIcons.Cloud, "Encrypted backup", backupValue) { go(Routes.BACKUP) },
-        SettingsRow(TrackitIcons.Upload, "Restore from a backup", "") { go(Routes.RESTORE) },
-    ))
-
     if (pickAfter) PickerDialog("Lock Track-it", listOf(0, 1, 5, 15), ::lockAfterText, {
         pickAfter = false; scope.launch { c.repo.putSetting(Settings.LOCK_AFTER_MIN, it.toString()) }
     }, { pickAfter = false })
 }
 
 private object Fmt0 { fun date(d: LocalDate) = app.trackit.ui.component.Fmt.date(d, LocalDate.now()) }
+
+/** The Backup row's line in Settings: when the last one ran, or that it is off. */
+fun backupLine(c: AppContainer, s: Map<String, String>): String {
+    val lastOk = s[Settings.BACKUP_LAST_OK]?.toLongOrNull()
+    val time = timeText(s[Settings.BACKUP_TIME]?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.of(2, 0))
+    return when {
+        !c.vault.hasBackupKey -> "Not set up yet"
+        s[Settings.BACKUP_LAST_ERROR] != null && (s[Settings.BACKUP_FAILED_NIGHTS]?.toIntOrNull() ?: 0) > 0 -> "The last backup failed · tap to see why"
+        s[Settings.BACKUP_ON] == "1" && lastOk != null -> {
+            val d = Instant.ofEpochMilli(lastOk).atZone(ZoneId.systemDefault()).toLocalDate()
+            "Every night at $time · last " + (if (d == LocalDate.now()) "today" else if (d == LocalDate.now().minusDays(1)) "last night" else Fmt0.date(d))
+        }
+        s[Settings.BACKUP_ON] == "1" -> "Every night at $time · encrypted"
+        else -> "Off"
+    }
+}

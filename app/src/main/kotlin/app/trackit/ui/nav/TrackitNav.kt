@@ -137,7 +137,7 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
             ) { e ->
                 val a = e.arguments!!
                 val p = PeriodCode.parse(a.getString("p"))
-                DrillRoute(viewModel { DrillVm(repo, a.getString("kind") ?: "cat", a.getLong("id"), p) }, go, back)
+                DrillRoute(viewModel { DrillVm(repo, a.getString("kind") ?: "cat", a.getLong("id"), p) }, go, back, tab)
             }
             composable(
                 Routes.ADD,

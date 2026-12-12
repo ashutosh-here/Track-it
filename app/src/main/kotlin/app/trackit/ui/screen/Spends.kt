@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -292,34 +293,67 @@ fun BreakRow3(l: SpendLine, hidden: Boolean, total: Money, onClick: () -> Unit) 
 
 // ---------- drill-down (R2-26) ----------
 
-data class MonthGroup(val month: YearMonth, val total: Money, val rows: List<TxnRowData>)
-data class DrillState(val title: String, val icon: String, val color: Color, val bank: String?, val period: Period, val today: LocalDate, val total: Money, val months: List<MonthGroup>)
+data class DrillGroup(val key: String, val name: String, val count: Int, val total: Money, val color: Color)
+data class DrillState(
+    val kind: String, val id: Long, val title: String, val icon: String, val color: Color, val bank: String?,
+    val period: Period, val today: LocalDate, val total: Money, val average: Money?,
+    val bars: List<Pair<YearMonth, Money>>, val rows: List<TxnRowData>, val payees: List<DrillGroup>, val tags: List<DrillGroup>,
+)
 
-/** One category, tag or account's transactions for the period, grouped by month with a month total. */
-class DrillVm(repo: Repo, kind: String, id: Long, period: Period) : ViewModel() {
+/** One category, tag or account (design 13): total for the period, six months of bars, and its spends, payees and tags. */
+class DrillVm(repo: Repo, val kind: String, val id: Long, start: Period) : ViewModel() {
     private val clock = repo.clock
-    private val r = period.range(clock.today())
-    val state: StateFlow<DrillState?> = combine(
-        repo.observeRange(r.from, r.to), combine(repo.observeCategories(), repo.observeTags(), repo.observeAccounts()) { c, t, a -> Lookups.of(c, t, a) },
-    ) { txns, lk ->
-        val mine = txns.filter { t ->
-            when (kind) {
-                "cat" -> !t.txn.type.isMove && (t.txn.categoryId ?: 0L) == id && t.txn.type != TxnType.INCOME
-                "tag" -> t.tags.any { it.id == id } && !t.txn.type.isMove
-                "acct" -> (t.txn.accountId ?: 0L) == id && (t.txn.type == TxnType.EXPENSE || t.txn.type == TxnType.REFUND)
-                else -> false
-            }
+    val period = MutableStateFlow(start)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val state: StateFlow<DrillState?> = period.flatMapLatest { p ->
+        val today = clock.today()
+        val r = p.range(today)
+        val barsTo = YearMonth.from(r.to)
+        val barsFrom = barsTo.minusMonths(5)
+        val from = minOf(r.from, barsFrom.atDay(1))
+        combine(repo.observeRange(from, r.to), combine(repo.observeCategories(), repo.observeTags(), repo.observeAccounts()) { c, t, a -> Lookups.of(c, t, a) }) { txns, lk ->
+            build(p, today, r.from, barsFrom, barsTo, txns, lk)
         }
-        fun net(l: List<TxnWithTags>) = Money(l.sumOf { if (it.txn.type == TxnType.REFUND || it.txn.type == TxnType.INCOME) -it.txn.amountPaise else it.txn.amountPaise })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private fun mine(t: TxnWithTags): Boolean = when (kind) {
+        "cat" -> !t.txn.type.isMove && (t.txn.categoryId ?: 0L) == id
+        "tag" -> t.tags.any { it.id == id } && !t.txn.type.isMove
+        "acct" -> (t.txn.accountId ?: 0L) == id && (t.txn.type == TxnType.EXPENSE || t.txn.type == TxnType.REFUND)
+        else -> false
+    }
+
+    private fun build(p: Period, today: LocalDate, start: LocalDate, barsFrom: YearMonth, barsTo: YearMonth, txns: List<TxnWithTags>, lk: Lookups): DrillState {
+        val all = txns.filter(::mine)
+        val income = kind == "cat" && all.isNotEmpty() && all.all { it.txn.type == TxnType.INCOME }
+        fun net(l: List<TxnWithTags>) = Money(l.sumOf {
+            when (it.txn.type) {
+                TxnType.EXPENSE -> it.txn.amountPaise
+                TxnType.REFUND -> -it.txn.amountPaise
+                TxnType.INCOME -> if (income) it.txn.amountPaise else 0L
+                else -> 0L
+            }
+        })
+        val startMs = clock.millis(start.atStartOfDay())
+        val inPeriod = all.filter { it.txn.atMillis >= startMs }.sortedByDescending { it.txn.atMillis }
+        val byMonth = all.groupBy { YearMonth.from(clock.dateTime(it.txn.atMillis)) }
+        val bars = generateSequence(barsFrom) { it.plusMonths(1) }.takeWhile { it <= barsTo }.map { m -> m to net(byMonth[m].orEmpty()) }.toList()
+        val cur = YearMonth.from(today)
+        val full = bars.filter { it.first != cur && byMonth.keys.any { k -> k <= it.first } }
+        val average = if (full.isEmpty()) null else Money(full.sumOf { it.second.paise } / full.size)
         val (title, icon, color, bank) = when (kind) {
             "cat" -> lk.categories[id].let { c -> Quad(c?.name ?: "Miscellaneous", c?.icon?.ifBlank { null } ?: "dots", c?.let { colorOf(it.color) } ?: Ink.textSecondary, null) }
             "tag" -> lk.tags[id].let { t -> Quad("#" + (t?.name ?: "tag"), "tag", t?.let { colorOf(it.color) } ?: Ink.textSecondary, null) }
             else -> lk.accounts[id].let { a -> Quad(a?.let(Lookups::accountName) ?: "No account", "bank", a?.let { bankColor(it.bank) } ?: Ink.textSecondary, a?.bank) }
         }
-        val months = mine.groupBy { YearMonth.from(clock.dateTime(it.txn.atMillis)) }.toSortedMap(compareByDescending { it })
-            .map { (m, l) -> MonthGroup(m, net(l), l.sortedByDescending { it.txn.atMillis }.map { lk.row(it, clock, showTime = true) }) }
-        DrillState(title, icon, color, bank, period, clock.today(), net(mine), months)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        val payees = inPeriod.groupBy { app.trackit.core.categorise.PayeeKeys.normaliseName(it.txn.payee)?.ifBlank { null } ?: it.txn.payee.ifBlank { "Unknown" } }
+            .map { (k, l) -> DrillGroup(k, l.first().txn.payee.ifBlank { "Unknown" }, l.size, net(l), color) }
+            .sortedByDescending { it.total.paise }
+        val tags = inPeriod.flatMap { t -> t.tags.map { it to t } }.groupBy { it.first.id }
+            .map { (tid, l) -> DrillGroup(tid.toString(), "#" + l.first().first.name, l.size, net(l.map { it.second }), colorOf(l.first().first.color)) }
+            .sortedByDescending { it.total.paise }
+        return DrillState(kind, id, title, icon, color, bank, p, today, net(inPeriod), average, bars, inPeriod.map { lk.row(it, clock, showTime = true) }, payees, tags)
+    }
 }
 
 private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
@@ -329,34 +363,76 @@ private operator fun <A, B, C, D> Quad<A, B, C, D>.component3() = c
 private operator fun <A, B, C, D> Quad<A, B, C, D>.component4() = d
 
 @Composable
-fun DrillRoute(vm: DrillVm, go: (String) -> Unit, back: () -> Unit) {
+fun DrillRoute(vm: DrillVm, go: (String) -> Unit, back: () -> Unit, tab: (Tab) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val h = app.trackit.ui.component.LocalHide.current
+    var periods by remember { mutableStateOf(false) }
+    var view by rememberSaveable { mutableStateOf(0) }
     val st = s ?: return
-    ScreenFrame {
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundIconButton(TrackitIcons.Back, "Back", back)
-            Spacer(Modifier.width(14.dp))
-            if (st.bank != null) BankBadge(st.bank, st.color, 44.dp) else CategoryIcon(st.icon, st.color, 44.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(st.period.range(st.today).label(), style = T.label, color = Ink.textSecondary)
-                Text(st.title, style = T.titleS, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val over = when (st.kind) { "cat" -> "Category"; "tag" -> "Tag"; else -> "Account" }
+    MainFrame(Tab.SPENDS, tab, onAdd = { go(Routes.add()) }, top = {
+        Bar3(st.title, back, over) {
+            when (st.kind) {
+                "cat" -> IconBtn("edit", "Edit category", { go(Routes.newItem("cat", st.id)) }, Modifier.testTag("drill_edit"))
+                "tag" -> IconBtn("edit", "Edit tag", { go(Routes.newItem("tag", st.id)) }, Modifier.testTag("drill_edit"))
+                else -> IconBtn("edit", "Edit account", { go(Routes.accountEdit(st.id)) }, Modifier.testTag("drill_edit"))
             }
-            Text(moneyText(st.total, h.hideSpends), style = T.amountM, color = Ink.text)
+            IconBtn("cal", "Change period", { periods = true }, Modifier.testTag("period_button"))
         }
-        if (st.months.isEmpty()) EmptyNote("Nothing here in this period.")
-        val max = st.months.maxOfOrNull { it.total.paise }?.coerceAtLeast(1) ?: 1
-        for (m in st.months) InkCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Fmt.month(m.month), style = T.bar, color = Ink.text, modifier = Modifier.weight(1f))
-                Text(moneyText(m.total, h.hideSpends), style = T.amountM, color = Ink.text)
+    }) {
+        RowsCard(Modifier.testTag("drill_card")) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (st.bank != null) BankBadge(st.bank, st.color, 44.dp) else Tile(st.icon, st.color, 44.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(periodWords(st.period, st.today), style = T.label, color = Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FitText(moneyText(st.total, h.hideSpends), T.amountL, tag = "drill_total")
+                    }
+                    if (st.average != null) Column(horizontalAlignment = Alignment.End) {
+                        Text("Average", style = T.small, color = Ink.textMuted, maxLines = 1)
+                        Text(moneyText(st.average, h.hideSpends), style = T.amountS, color = Ink.text, maxLines = 1)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                MonthBars(st.bars, Money(0), YearMonth.from(st.period.range(st.today).to), Modifier.fillMaxWidth().height(140.dp).testTag("drill_bars"))
             }
-            Bar((m.total.paise.toDouble() / max).coerceIn(0.0, 1.0), st.color)
-            for (r in m.rows) TxnRow(r) { go(Routes.edit(r.id)) }
         }
-        Spacer(Modifier.height(8.dp))
+        UnderlineTabs(listOf("Spends", "Payees", "Tags"), view, { view = it }, Modifier.testTag(Tags.TABS))
+        when (view) {
+            0 -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(countWords(st.rows.size, "spend"), style = T.labelM, color = Ink.textSecondary, modifier = Modifier.weight(1f))
+                    Text("newest first", style = T.small, color = Ink.textMuted)
+                }
+                if (st.rows.isEmpty()) EmptyNote("Nothing here in this period.")
+                else RowsCard(Modifier.testTag("drill_rows")) { RowsOf(st.rows.take(200)) { r -> TxnRow3(r) { go(Routes.edit(r.id)) } } }
+            }
+            else -> {
+                val list = if (view == 1) st.payees else st.tags
+                Text(countWords(list.size, if (view == 1) "payee" else "tag") + ", biggest first", style = T.labelM, color = Ink.textSecondary)
+                if (list.isEmpty()) EmptyNote(if (view == 1) "Nothing here in this period." else "No tags on these spends.")
+                else RowsCard {
+                    RowsOf(list) { g ->
+                        Row3(
+                            g.name, countWords(g.count, "spend"),
+                            lead = { if (view == 1) LetterAvatar(g.name, Ink.textSecondary, 36.dp) else Tile("tag", g.color) },
+                            onClick = { go(if (view == 1) Routes.search(g.name) else Routes.drill("tag", g.key.toLong(), st.period)) },
+                            trailing = { Text(moneyText(g.total, h.hideSpends), style = T.amount, color = Ink.text, maxLines = 1) },
+                        )
+                    }
+                }
+            }
+        }
     }
+    if (periods) PeriodSheet("Show $over".lowercase().replaceFirstChar { it.uppercase() } + " for", st.period, st.today, { vm.period.value = it; periods = false }, { periods = false })
+}
+
+private fun countWords(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+
+private fun periodWords(p: Period, today: LocalDate): String = when (p) {
+    Period.ThisMonth -> today.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) + " so far"
+    else -> p.range(today).label()
 }
 
 // ---------- search (R3-49, design 25) ----------
