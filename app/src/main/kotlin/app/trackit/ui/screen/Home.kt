@@ -143,7 +143,7 @@ class HomeVm(val repo: Repo) : ViewModel() {
                 return RepeatLine(u.id, u.name, cat?.icon?.ifBlank { null } ?: fallbackIcon, cat?.let { colorOf(it.color) } ?: fallback, sub, u.amount)
             }
             val ups = repo.upcomingRepeats().filter { it.next != null }
-            fun monthly(l: List<UpcomingRepeat>) = Money(l.sumOf { it.amount.paise / it.everyMonths })
+            fun monthly(l: List<UpcomingRepeat>) = Money(l.sumOf { Math.round(it.amount.paise * it.perMonth) })
             val subs = ups.filter { it.kind == RecurringKind.SUBSCRIPTION }
             val invs = ups.filter { it.kind == RecurringKind.INVESTMENT }
             val bills = ups.filter { it.kind == RecurringKind.BILL }

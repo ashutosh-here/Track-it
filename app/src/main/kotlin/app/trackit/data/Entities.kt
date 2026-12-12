@@ -28,6 +28,10 @@ data class AccountEntity(
     @ColumnInfo(defaultValue = "0") val emergency: Boolean = false,
     /** Where [balancePaise] came from: "SMS" or "HAND" (R2-6). For Cash it is the opening balance set by hand. */
     val balanceSource: String? = null,
+    /** The name as read from SMS or the import, kept when the owner gives an alias (R3-6). */
+    val origName: String? = null,
+    /** Keys of accounts merged into this one ("BANK|KIND|last4;…"), so their SMS still land here (R3-45). */
+    @ColumnInfo(defaultValue = "") val aliasKeys: String = "",
 )
 
 @Entity(tableName = "category", indices = [Index("name")])
@@ -178,7 +182,7 @@ data class PlanMonthEntity(
     val keepPct: Int,
 )
 
-enum class RecurringKind { BILL, SUBSCRIPTION, INVESTMENT, INCOME }
+enum class RecurringKind { BILL, SUBSCRIPTION, INVESTMENT, INCOME, TRANSFER }
 
 @Entity(tableName = "recurring")
 data class RecurringEntity(
@@ -203,6 +207,13 @@ data class RecurringEntity(
     val note: String = "",
     /** Lower-case words that identify this item in an SMS (RC-3), e.g. "netflix". */
     val matchText: String = "",
+    /** How often (R3-13): DAY, WEEK, MONTH or YEAR, every [step]. MONTH uses [everyMonths]. */
+    @ColumnInfo(defaultValue = "MONTH") val unit: String = "MONTH",
+    @ColumnInfo(defaultValue = "1") val step: Int = 1,
+    /** Minutes after midnight that it is posted at, or null for the start of the day. */
+    val timeMinutes: Int? = null,
+    /** A repeating transfer's destination (R3-13: repeat works for transfers too). */
+    val toAccountId: Long? = null,
 )
 
 @Entity(

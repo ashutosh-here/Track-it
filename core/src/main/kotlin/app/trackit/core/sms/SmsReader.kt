@@ -88,7 +88,10 @@ object SmsReader {
         if (bank == null && !looksLikeAlert(t)) return SmsResult.Ignored(IgnoreReason.NOT_BANK)
         // Bank footers often say "never share your OTP", so an OTP only counts when nothing was actually moved.
         if (otp.containsMatchIn(t) && !doneVerb.containsMatchIn(t)) return SmsResult.Ignored(IgnoreReason.OTP)
-        if (failed.containsMatchIn(t)) return SmsResult.Ignored(IgnoreReason.FAILED)
+        // "Reversal credited to your card" is money back (a refund), not a failed payment (R3-2).
+        val reversalCredit = Regex("""(?i)\brevers(al|ed)\b""").containsMatchIn(t) && Regex("""(?i)\b(credited|refunded)\b""").containsMatchIn(t) &&
+            !Regex("""(?i)\b(declined|failed|unsuccessful|rejected)\b""").containsMatchIn(t)
+        if (failed.containsMatchIn(t) && !reversalCredit) return SmsResult.Ignored(IgnoreReason.FAILED)
 
         val cardPay = cardPaymentRx.containsMatchIn(t)
         if (due.containsMatchIn(t) && !cardPay) return SmsResult.Ignored(IgnoreReason.DUE)
@@ -107,7 +110,7 @@ object SmsReader {
 
         val amount = amount(t) ?: return SmsResult.Ignored(IgnoreReason.NO_TXN)
         val lower = t.lowercase()
-        val refund = dir == Direction.CREDIT && "refund" in lower
+        var refund = dir == Direction.CREDIT && Regex("""\brefund|\brevers(al|ed)\b|\bchargeback\b""").containsMatchIn(lower)
         val vpa = PayeeKeys.findVpa(t)
         val cardBill = dir == Direction.DEBIT && !cardPay && cardBillRx.containsMatchIn(t) && Regex("""(?i)\b(a/?c|acct|account|upi|neft|imps)\b|a/c""").containsMatchIn(t)
         val instrument = when {
@@ -121,8 +124,11 @@ object SmsReader {
             Regex("""(?i)\bcard\b""").containsMatchIn(t) && !Regex("""(?i)\b(a/?c|acct|account)\b""").containsMatchIn(t) -> Instrument.CREDIT_CARD
             else -> Instrument.BANK
         }
+        // A credit to a credit card is never income (R3-2): a refund or reversal, or else a bill payment.
+        val cardCredit = dir == Direction.CREDIT && instrument == Instrument.CREDIT_CARD
+        val cardPayment = cardPay || (cardCredit && !refund)
         val payee = when {
-            cardPay || cardBill -> "Credit card bill"
+            cardPayment || cardBill -> "Credit card bill"
             instrument == Instrument.ATM -> "ATM cash"
             else -> payee(t, dir, vpa)
         }
@@ -130,7 +136,7 @@ object SmsReader {
             ParsedSms(
                 bank = bank, direction = dir, amount = amount, last4 = last4(t), payee = payee, instrument = instrument,
                 balance = balance(t), ref = refRx.find(t)?.groupValues?.get(1), date = date(t, received),
-                refund = refund, cardPayment = cardPay, cardBill = cardBill,
+                refund = refund, cardPayment = cardPayment, cardBill = cardBill,
                 ownTransfer = ownRx.containsMatchIn(t), otherLast4 = otherLast4(t, cardBill),
             ),
         )

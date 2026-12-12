@@ -7,17 +7,37 @@ import java.time.LocalDate
 import java.time.Month
 import java.time.YearMonth
 
-/** The schedule part of a repeating item (RC-1). */
+/** How often a repeating item comes round (R3-13). */
+enum class Every { DAY, WEEK, MONTH, YEAR }
+
+/**
+ * The schedule part of a repeating item (RC-1, R3-13). Monthly and yearly items fall on [dayOfMonth];
+ * daily and weekly ones count from [start]. [everyMonths] is the step for monthly items, [step] for the others.
+ */
 data class Schedule(
     val start: LocalDate,
     val dayOfMonth: Int,
     val everyMonths: Int = 1,
     val end: LocalDate? = null,
     val maxCount: Int? = null,
+    val unit: Every = Every.MONTH,
+    val step: Int = 1,
 ) {
     init {
         require(dayOfMonth in 1..31) { "day of month must be 1 to 31" }
         require(everyMonths >= 1) { "must repeat at least every month" }
+        require(step >= 1) { "must repeat at least every 1" }
+    }
+
+    /** Months between dates for monthly and yearly items. */
+    val monthStep: Int get() = when (unit) { Every.YEAR -> 12 * step; else -> everyMonths }
+
+    /** About how many times a month it comes round, for monthly totals. */
+    fun perMonth(): Double = when (unit) {
+        Every.DAY -> 30.4375 / step
+        Every.WEEK -> 30.4375 / (7.0 * step)
+        Every.MONTH -> 1.0 / everyMonths
+        Every.YEAR -> 1.0 / (12.0 * step)
     }
 }
 
@@ -29,11 +49,30 @@ object Recurrence {
 
     /** Every due date in [from]..[to], inclusive, in order. Day 31 falls on the last day of shorter months. */
     fun dueDates(s: Schedule, from: LocalDate, to: LocalDate): List<LocalDate> {
+        if (s.unit == Every.DAY || s.unit == Every.WEEK) {
+            val days = if (s.unit == Every.DAY) s.step.toLong() else 7L * s.step
+            val out = mutableListOf<LocalDate>()
+            var d = s.start
+            var n = 0
+            // Skip ahead to near [from] without walking every day of a long history.
+            if (from > d) {
+                val k = java.time.temporal.ChronoUnit.DAYS.between(d, from) / days
+                if (s.maxCount == null || k < s.maxCount) { d = d.plusDays(k * days); n = k.toInt() }
+            }
+            while (d <= to) {
+                if (s.end != null && d > s.end) break
+                n++
+                if (s.maxCount != null && n > s.maxCount) break
+                if (d >= from) out += d
+                d = d.plusDays(days)
+            }
+            return out
+        }
         val out = mutableListOf<LocalDate>()
         var ym = YearMonth.from(s.start)
         var n = 0
         // First occurrence is in the start month if the day has not passed, else the next step.
-        if (dateIn(ym, s.dayOfMonth) < s.start) ym = ym.plusMonths(s.everyMonths.toLong())
+        if (dateIn(ym, s.dayOfMonth) < s.start) ym = ym.plusMonths(s.monthStep.toLong())
         while (true) {
             val d = dateIn(ym, s.dayOfMonth)
             if (d > to) break
@@ -41,7 +80,7 @@ object Recurrence {
             n++
             if (s.maxCount != null && n > s.maxCount) break
             if (d >= from) out += d
-            ym = ym.plusMonths(s.everyMonths.toLong())
+            ym = ym.plusMonths(s.monthStep.toLong())
         }
         return out
     }

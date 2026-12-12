@@ -225,6 +225,8 @@ interface SmsDao {
     fun pendingWithAmount(amount: Long, from: Long, to: Long): List<SmsRecordEntity>
     @Query("SELECT * FROM sms_record WHERE txnId = :txnId") fun forTxn(txnId: Long): List<SmsRecordEntity>
     @Query("UPDATE sms_record SET suggestedTransferAccountId = :to WHERE suggestedTransferAccountId = :from") fun moveAccount(from: Long, to: Long)
+    @Query("UPDATE sms_record SET suggestedTransferAccountId = NULL WHERE suggestedTransferAccountId = :id") fun clearAccount(id: Long)
+    @Query("SELECT COUNT(*) FROM sms_record s JOIN txn t ON s.txnId = t.id WHERE t.source = 'IMPORT'") fun observeImportedCount(): Flow<Int>
     @Query("SELECT * FROM sms_record WHERE status = 'PENDING' AND linkType IS NOT NULL AND linkSure = 0 ORDER BY receivedAt DESC")
     fun observeQuestions(): Flow<List<SmsRecordEntity>>
 }

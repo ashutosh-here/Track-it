@@ -237,8 +237,8 @@ private fun Repo.spendPoints(): List<SpendPoint> = db.txns().all().filter { it.t
 
 /** Each active repeating item's cost per month. */
 private fun Repo.repeatCosts(): List<RepeatCost> = db.recurring().all().map { it.rule }
-    .filter { !it.paused && it.kind != RecurringKind.INCOME && it.kind != RecurringKind.INVESTMENT }
-    .map { RepeatCost(it.name, it.categoryId, Money(it.amountPaise).div(maxOf(1, it.everyMonths))) }
+    .filter { !it.paused && it.kind != RecurringKind.INCOME && it.kind != RecurringKind.INVESTMENT && it.kind != RecurringKind.TRANSFER }
+    .map { RepeatCost(it.name, it.categoryId, Money(Math.round(it.amountPaise * Repo.scheduleOf(it).perMonth()))) }
 
 suspend fun Repo.fixedCosts(): FixedCosts = rio {
     val fixedCats = db.categories().all().filter { it.budgetMode == BudgetMode.FIXED }.map { it.id }.toSet()
@@ -279,7 +279,7 @@ suspend fun Repo.acceptRepeatSuggestion(s: RepeatSuggestion): Long = rtx {
 }
 
 /** Repeating items by kind with their next date and amount, for Home (R2-28). */
-data class UpcomingRepeat(val id: Long, val name: String, val kind: RecurringKind, val next: LocalDate?, val amount: Money, val categoryId: Long?, val accountId: Long?, val everyMonths: Int)
+data class UpcomingRepeat(val id: Long, val name: String, val kind: RecurringKind, val next: LocalDate?, val amount: Money, val categoryId: Long?, val accountId: Long?, val everyMonths: Int, val perMonth: Double = 1.0 / everyMonths)
 
 suspend fun Repo.upcomingRepeats(): List<UpcomingRepeat> = rio {
     val today = clock.today()
@@ -287,7 +287,7 @@ suspend fun Repo.upcomingRepeats(): List<UpcomingRepeat> = rio {
         val s = Repo.scheduleOf(r)
         val next = Recurrence.nextDue(s, today.minusDays(1))
         val amount = next?.let { Recurrence.amountOn(Money(r.amountPaise), s.start, Repo.riseOf(r), it) } ?: Money(r.amountPaise)
-        UpcomingRepeat(r.id, r.name, r.kind, next, amount, r.categoryId, r.accountId, maxOf(1, r.everyMonths))
+        UpcomingRepeat(r.id, r.name, r.kind, next, amount, r.categoryId, r.accountId, maxOf(1, r.everyMonths), Repo.scheduleOf(r).perMonth())
     }.sortedBy { it.next ?: LocalDate.MAX }
 }
 

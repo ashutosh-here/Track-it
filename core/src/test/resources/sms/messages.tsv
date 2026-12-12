@@ -77,3 +77,5 @@ JD-ICICIB	ICICI Bank Acct XX1102 debited for Rs 8,900.00 on 08-Dec-26; CC paymen
 VM-KOTAKB	Rs.12,000.00 credited to A/c XX6620 on 05-12-26 by NEFT from own HDFC A/c XX4410. Avl Bal Rs.80,000.00	dir=CREDIT;amt=12000.00;last4=6620;own=true;other=4410;cardbill=false
 AD-HDFCBK	Rs.12,000.00 debited from A/c XX4410 on 05-12-26 to A/c XX6620 (self transfer) IMPS Ref 434599990001	dir=DEBIT;amt=12000.00;last4=4410;own=true;other=6620;cardbill=false
 VM-HDFCBK	Spent Rs.2,150 On HDFC Bank Card 7788 At CROMA On 2026-12-06:18:02:11.Not You? Call 18002323232	dir=DEBIT;amt=2150.00;last4=7788;inst=CREDIT_CARD;cardbill=false;own=false
+VM-HDFCBK	Rs.15,000.00 credited to your HDFC Bank Credit Card XX4417 on 08-12-26. Avl Limit: Rs 1,20,000.00	dir=CREDIT;amt=15000.00;last4=4417;inst=CREDIT_CARD;card=true;refund=false;payee=Credit card bill
+VK-ICICIB	INR 799.00 reversal credited to ICICI Bank Credit Card XX9021 on 07-Dec-26 for MYNTRA.	dir=CREDIT;amt=799.00;last4=9021;inst=CREDIT_CARD;card=false;refund=true

@@ -111,13 +111,22 @@ data class RecurringState(
 )
 
 object RecurringText {
-    fun schedule(r: RecurringEntity): String {
-        val day = ordinal(r.dayOfMonth)
-        return when (r.everyMonths) {
-            1 -> "Every month on the $day"
-            12 -> "Every year on the $day of ${Month.from(LocalDate.parse(r.startDate)).getDisplayName(TextStyle.FULL, Locale.ENGLISH)}"
-            else -> "Every ${r.everyMonths} months on the $day"
+    fun schedule(r: RecurringEntity): String = describe(r.unit, r.step, r.everyMonths, r.dayOfMonth, LocalDate.parse(r.startDate), r.timeMinutes)
+
+    /** "Every month on the 5th, 10:00 AM", "Every 2 weeks on Monday", "Every day" (R3-13). */
+    fun describe(unit: String, step: Int, everyMonths: Int, dayOfMonth: Int, start: LocalDate, timeMinutes: Int?): String {
+        val day = ordinal(dayOfMonth)
+        val base = when (unit) {
+            "DAY" -> if (step == 1) "Every day" else "Every $step days"
+            "WEEK" -> (if (step == 1) "Every week" else "Every $step weeks") + " on " + start.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+            "YEAR" -> (if (step == 1) "Every year" else "Every $step years") + " on the $day of " + Month.from(start).getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+            else -> when (everyMonths) {
+                1 -> "Every month on the $day"
+                12 -> "Every year on the $day of ${Month.from(start).getDisplayName(TextStyle.FULL, Locale.ENGLISH)}"
+                else -> "Every $everyMonths months on the $day"
+            }
         }
+        return if (timeMinutes == null) base else base + ", " + app.trackit.ui.component.Fmt.time(java.time.LocalDateTime.of(start, java.time.LocalTime.of(timeMinutes / 60, timeMinutes % 60)))
     }
 
     fun rise(r: RecurringEntity): String? = Repo.riseOf(r)?.let { "rises ${Money(it.percentBp.toLong()).toBigDecimal().stripTrailingZeros().toPlainString()}% in ${it.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}" }
@@ -128,7 +137,7 @@ object RecurringText {
         val amount = Recurrence.amountOn(Money(r.amountPaise), s.start, Repo.riseOf(r), next ?: today)
         val acc = accounts.firstOrNull { it.id == r.accountId }?.let(Lookups::accountName)
         val parts = buildList {
-            add(if (r.everyMonths == 1) ordinal(r.dayOfMonth) else schedule(r).replaceFirstChar { it.lowercase() })
+            add(if (r.unit == "MONTH" && r.everyMonths == 1 && r.timeMinutes == null) ordinal(r.dayOfMonth) else schedule(r).replaceFirstChar { it.lowercase() })
             acc?.let(::add)
             rise(r)?.let(::add)
             if (r.paused) add("paused") else if (next == null) add("ended")
@@ -170,10 +179,10 @@ fun RecurringRoute(vm: RecurringVm, back: () -> Unit, go: (String) -> Unit) {
     RecurringScreen(s, vm::setFilter, back, go)
 }
 
-private val kindOrder = listOf(RecurringKind.BILL, RecurringKind.SUBSCRIPTION, RecurringKind.INVESTMENT, RecurringKind.INCOME)
+private val kindOrder = listOf(RecurringKind.BILL, RecurringKind.SUBSCRIPTION, RecurringKind.INVESTMENT, RecurringKind.INCOME, RecurringKind.TRANSFER)
 
 fun RecurringKind.title() = when (this) {
-    RecurringKind.BILL -> "Bills"; RecurringKind.SUBSCRIPTION -> "Subscriptions"; RecurringKind.INVESTMENT -> "Investments"; RecurringKind.INCOME -> "Income"
+    RecurringKind.BILL -> "Bills"; RecurringKind.SUBSCRIPTION -> "Subscriptions"; RecurringKind.INVESTMENT -> "Investments"; RecurringKind.INCOME -> "Income"; RecurringKind.TRANSFER -> "Transfers"
 }
 
 fun RecurringKind.color() = when (this) {
@@ -181,6 +190,7 @@ fun RecurringKind.color() = when (this) {
     RecurringKind.SUBSCRIPTION -> androidx.compose.ui.graphics.Color(0xFF8FB4F2)
     RecurringKind.INVESTMENT -> Ink.wealth
     RecurringKind.INCOME -> Ink.wealth
+    RecurringKind.TRANSFER -> Ink.textSecondary
 }
 
 @Composable

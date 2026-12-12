@@ -1,5 +1,8 @@
 package app.trackit.ui.screen
 
+import app.trackit.data.monthlyBase
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import app.trackit.core.insights.PartKind
 import app.trackit.core.insights.PartSource
 import app.trackit.core.wealth.GrowthView
@@ -177,7 +180,8 @@ class WealthVm(val repo: Repo) : ViewModel() {
                 else -> Unit
             }
         }
-        val essential = settings[Settings.ESSENTIAL_MONTHLY]?.toLongOrNull()?.let(::Money) ?: WealthView.averageMonthlySpend(byMonth, today)
+        // R3-21: the target is built on the budget the owner set, not on an average.
+        val essential = withContext(Dispatchers.IO) { repo.monthlyBase(settings, today, WealthView.averageMonthlySpend(byMonth, today)) }
         val months = settings[Settings.EMERGENCY_MONTHS]?.toIntOrNull() ?: 6
         val base = WealthView.of(infos, WealthScreenMath.points(values), range, balances, balances, essential, months)
         // R2-8: only money marked for emergencies counts.

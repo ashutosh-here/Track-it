@@ -131,7 +131,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
             .background(if (enabled) color else Ink.surfaceRaised)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = T.button, color = if (enabled) textColor else Ink.textMuted) }
+    ) { FitText(text, T.button, if (enabled) textColor else Ink.textMuted, Modifier.padding(horizontal = 14.dp), tag = Tags.BUTTON) }
 }
 
 @Composable
@@ -140,7 +140,7 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         modifier.fillMaxWidth().height(54.dp).clip(CardShape).background(Ink.surface).border(1.dp, Ink.outline, CardShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = T.button, color = color) }
+    ) { FitText(text, T.button, color, Modifier.padding(horizontal = 14.dp), tag = Tags.BUTTON) }
 }
 
 @Composable

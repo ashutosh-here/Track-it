@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AssetTypeEntity::class, HoldingEntity::class, HoldingValueEntity::class, SettingEntity::class, LinkRuleEntity::class,
         NetWorthSnapshotEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class TrackitDb : RoomDatabase() {
@@ -31,6 +31,18 @@ abstract class TrackitDb : RoomDatabase() {
     abstract fun snapshots(): SnapshotDao
 
     companion object {
+        /** Round 3 (R3-6, R3-13, R3-45). Only adds; nothing is dropped. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `account` ADD COLUMN `origName` TEXT")
+                db.execSQL("ALTER TABLE `account` ADD COLUMN `aliasKeys` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `recurring` ADD COLUMN `unit` TEXT NOT NULL DEFAULT 'MONTH'")
+                db.execSQL("ALTER TABLE `recurring` ADD COLUMN `step` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `recurring` ADD COLUMN `timeMinutes` INTEGER")
+                db.execSQL("ALTER TABLE `recurring` ADD COLUMN `toAccountId` INTEGER")
+            }
+        }
+
         /** Round 2 (R2-6, R2-7, R2-8, R2-14, R2-20). Only adds; nothing is dropped. */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {

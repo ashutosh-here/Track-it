@@ -51,7 +51,7 @@ object Notifier {
 
     suspend fun newReview(ctx: Context, inbox: SmsInbox) {
         if (!allowed(ctx)) return
-        val n = inbox.observePendingCount().first()
+        val n = app.trackit.data.toCheckCount(inbox.observePending().first())
         if (n == 0) return
         val note = NotificationCompat.Builder(ctx, REVIEW)
             .setSmallIcon(R.drawable.ic_notification)

@@ -47,4 +47,15 @@ class RecurrenceTest {
     @Test fun noRiseInStartMonth() {
         assertEquals(0, Recurrence.risesBy(d(2027, 1, 1), Rise(1000, Month.JANUARY), d(2027, 1, 31)))
     }
+
+    // R3-13: daily, weekly, yearly and custom steps.
+    @Test fun dailyWeeklyYearlyAndCustom() {
+        assertEquals(listOf(d(2027, 1, 30), d(2027, 1, 31), d(2027, 2, 1)), Recurrence.dueDates(Schedule(d(2027, 1, 1), 1, unit = Every.DAY), d(2027, 1, 30), d(2027, 2, 1)))
+        assertEquals(listOf(d(2027, 1, 4), d(2027, 1, 11), d(2027, 1, 18)), Recurrence.dueDates(Schedule(d(2027, 1, 4), 4, unit = Every.WEEK), d(2027, 1, 1), d(2027, 1, 20)))
+        assertEquals(listOf(d(2027, 1, 4), d(2027, 1, 18)), Recurrence.dueDates(Schedule(d(2027, 1, 4), 4, unit = Every.WEEK, step = 2), d(2027, 1, 1), d(2027, 1, 31)))
+        assertEquals(listOf(d(2027, 3, 10), d(2028, 3, 10)), Recurrence.dueDates(Schedule(d(2027, 3, 1), 10, unit = Every.YEAR), d(2027, 1, 1), d(2028, 12, 31)))
+        // Every 3 days, five times, read from the middle.
+        assertEquals(listOf(d(2027, 1, 7), d(2027, 1, 10), d(2027, 1, 13)), Recurrence.dueDates(Schedule(d(2027, 1, 1), 1, unit = Every.DAY, step = 3, maxCount = 5), d(2027, 1, 6), d(2027, 2, 1)))
+        assertEquals(4.348, Schedule(d(2027, 1, 1), 1, unit = Every.WEEK).perMonth(), 0.01)
+    }
 }

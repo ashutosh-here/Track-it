@@ -108,6 +108,8 @@ object Settings {
     /** The account used last on the Add screen, preselected next time (R2-9). */
     const val LAST_ACCOUNT = "last_account"
     const val R2_CLEANUP = "r2_cleanup"
+    const val R3_CLEANUP = "r3_cleanup"
+    const val R3_INCOME_SEEDED = "r3_income_seeded"
 }
 
 class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
@@ -168,6 +170,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
             ).forEach { (n, grp, f) -> db.wealth().insertType(AssetTypeEntity(name = n, group = grp, builtin = true, fields = f)) }
         }
         ensureRound2()
+        ensureRound3()
     }
 
     // ---------- categories and tags (CT-*) ----------
@@ -333,9 +336,8 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         }
     }
 
-    internal fun knownAccounts(): List<app.trackit.core.accounts.KnownAccount> = db.accounts().all().map {
-        app.trackit.core.accounts.KnownAccount(it.id, app.trackit.core.accounts.AccountKey(if (it.kind == AccountKind.CASH) "Cash" else it.bank, it.kind, it.last4))
-    }
+    /** Every key an account answers to: its own and those of accounts merged into it (R3-45). */
+    internal fun knownAccounts(): List<app.trackit.core.accounts.KnownAccount> = knownOf(db.accounts().all())
 
     /**
      * Finds the account for a normalised key, or makes it (R2-2). Masked digits that fit several accounts return the
@@ -484,10 +486,12 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         val amount = Recurrence.amountOn(Money(r.amountPaise), sched.start, riseOf(r), due)
         val type = when (r.kind) {
             RecurringKind.INCOME -> TxnType.INCOME
-            RecurringKind.INVESTMENT -> TxnType.TRANSFER
+            RecurringKind.INVESTMENT, RecurringKind.TRANSFER -> TxnType.TRANSFER
             else -> TxnType.EXPENSE
         }
-        val at = clock.millis(due.atTime(9, 0))
+        val at = clock.millis(due.atTime(r.timeMinutes?.let { java.time.LocalTime.of(it / 60, it % 60) } ?: java.time.LocalTime.of(9, 0)))
+        // A due date later today waits for its time (R3-13).
+        if (r.timeMinutes != null && at > clock.nowMillis()) return false
         // A payment already saved from an SMS or an import is this due date's posting, not a second one (R2-14).
         val w = app.trackit.core.insights.DuplicateGuard.window(at)
         val cands = db.txns().withAmount(amount.paise, w.first, w.last).filter { it.recurringId == null && it.type == type }
@@ -499,7 +503,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         }
         val e = TxnEntity(
             type = type, amountPaise = amount.paise, atMillis = at, payee = r.name,
-            accountId = r.accountId, categoryId = if (type == TxnType.TRANSFER) null else (r.categoryId ?: miscId()),
+            accountId = r.accountId, toAccountId = r.toAccountId, categoryId = if (type == TxnType.TRANSFER) null else (r.categoryId ?: miscId()),
             note = r.note, countsInCap = type == TxnType.EXPENSE,
             source = TxnSource.RECURRING, recurringId = r.id, recurringDue = due.toString(),
             createdAt = clock.nowMillis(), updatedAt = clock.nowMillis(),
@@ -623,8 +627,10 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
 
     companion object {
         fun scheduleOf(r: RecurringEntity) = Schedule(
-            start = LocalDate.parse(r.startDate), dayOfMonth = r.dayOfMonth, everyMonths = r.everyMonths,
+            start = LocalDate.parse(r.startDate), dayOfMonth = r.dayOfMonth, everyMonths = maxOf(1, r.everyMonths),
             end = r.endDate?.let(LocalDate::parse), maxCount = r.maxCount,
+            unit = runCatching { app.trackit.core.recurring.Every.valueOf(r.unit) }.getOrDefault(app.trackit.core.recurring.Every.MONTH),
+            step = maxOf(1, r.step),
         )
 
         fun riseOf(r: RecurringEntity): Rise? = if (r.riseBp != null && r.riseBp > 0 && r.riseMonth != null) Rise(r.riseBp, Month.of(r.riseMonth)) else null

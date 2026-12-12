@@ -1,5 +1,7 @@
 package app.trackit.ui.nav
 
+import app.trackit.data.backfillHistory
+import app.trackit.data.relinkImported
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,6 +85,10 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
         c.repo.seedIfEmpty()
         c.repo.postDueRecurring()
         runCatching { c.repo.recordSnapshot() }
+        // R3-42: month ends before the app was installed, worked back from the transactions; R3-7: messages that
+        // are already in the import stop counting as new.
+        runCatching { c.repo.backfillHistory() }
+        runCatching { c.repo.relinkImported() }
         start = if (c.repo.setting(Settings.ONBOARDED) == "1") Routes.HOME else Routes.WELCOME
     }
     val s = start ?: return

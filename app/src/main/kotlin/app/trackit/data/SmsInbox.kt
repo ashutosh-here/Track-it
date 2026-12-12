@@ -97,7 +97,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
 
     private fun kindOf(p: ParsedSms): AccountKind = when (p.instrument) {
         Instrument.CREDIT_CARD -> AccountKind.CREDIT_CARD
-        Instrument.DEBIT_CARD -> AccountKind.DEBIT_CARD
+        // A debit card or UPI spends from the bank account, so it is that account (R3-8, R3-12).
         Instrument.WALLET -> AccountKind.WALLET
         else -> AccountKind.BANK
     }
@@ -106,9 +106,21 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
      * The account an SMS belongs to (R2-2): bank + kind + last 4 digits. Masked digits that fit more than one account
      * give null, so the review screen asks. Only known banks make accounts (R2-1, R2-4).
      */
-    private fun accountFor(bank: String, kind: AccountKind, last4: String?): Long? {
+    private fun accountFor(bank: String, kind: AccountKind, last4: String?, debitCard: Boolean = false): Long? {
         val key = app.trackit.core.accounts.AccountKey(bank, kind, last4)
-        return when (val m = app.trackit.core.accounts.AccountMatcher.match(key, repo.knownAccounts())) {
+        val match = app.trackit.core.accounts.AccountMatcher.match(key, repo.knownAccounts())
+        // A debit card's digits are the card's, not the account's (R3-8): with one bank account at that bank it is
+        // that account, and the card's digits are kept as one more name for it; with several, the owner is asked.
+        if (debitCard && match == app.trackit.core.accounts.AccountMatch.New) {
+            val banks = db.accounts().all().filter { !it.archived && it.kind != AccountKind.CREDIT_CARD && it.kind != AccountKind.WALLET && it.kind != AccountKind.CASH && it.bank.equals(bank, true) }
+            if (banks.size == 1) {
+                val a = banks[0]
+                db.accounts().update(a.copy(aliasKeys = (a.aliasKeys.split(';').filter { it.isNotBlank() } + keyText(bank, AccountKind.BANK, last4)).distinct().joinToString(";")))
+                return a.id
+            }
+            if (banks.size > 1) return null
+        }
+        return when (val m = match) {
             is app.trackit.core.accounts.AccountMatch.Exact -> m.id
             is app.trackit.core.accounts.AccountMatch.Fits -> {
                 // An account made without digits learns them from the first message that has all four.
@@ -134,7 +146,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         val knownBank = p.bank ?: BankDirectory.bankFor(sender)
         val bank = knownBank?.short ?: BankDirectory.header(sender)
         val kind = kindOf(p)
-        val accountId: Long? = if (knownBank == null) null else accountFor(bank, kind, p.last4)
+        val accountId: Long? = if (knownBank == null) null else accountFor(bank, kind, p.last4, debitCard = p.instrument == Instrument.DEBIT_CARD)
         // Keep the last balance seen (SM-9). Card messages give a limit, not a balance.
         if (accountId != null && p.balance != null && kind != AccountKind.CREDIT_CARD) {
             db.accounts().get(accountId)?.let { if ((it.balanceAt ?: 0) <= receivedMillis) db.accounts().update(it.copy(balancePaise = p.balance!!.paise, balanceAt = receivedMillis, balanceSource = "SMS")) }
@@ -145,6 +157,8 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         val type = when {
             p.direction == Direction.DEBIT -> TxnType.EXPENSE
             p.refund -> TxnType.REFUND
+            // Money into a credit card is the bill being paid, never income (R3-2).
+            kind == AccountKind.CREDIT_CARD || p.cardPayment -> TxnType.CARD_PAYMENT
             else -> TxnType.INCOME
         }
         // No made-up payees like "HDFC credit" (R2-13): a message without one says what it was.
@@ -162,6 +176,15 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         )
         val hour = 60 * 60 * 1000L
 
+        // 1a. Already in the Axio import (R3-7): the import may have its own account for the same bank, so the bank and
+        // side are enough.
+        if (type == TxnType.EXPENSE || type == TxnType.INCOME) {
+            repo.importTwin(bank, p.instrument.name, p.amount.paise, atMillis, type == TxnType.EXPENSE)?.let { t ->
+                val id = db.sms().insert(rec.copy(status = SmsStatus.CONFIRMED, txnId = t.id))
+                if (id > 0) db.txns().update(t.copy(smsId = id, accountId = t.accountId ?: accountId))
+                return id
+            }
+        }
         // 1. Already recorded by hand or by import (same account, same amount, within 2 days): link, don't add (R2-14).
         run {
             val w = app.trackit.core.insights.DuplicateGuard.window(atMillis)
@@ -183,6 +206,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
             if (r.paused) continue
             val wantsDebit = r.kind != RecurringKind.INCOME
             if (wantsDebit != (p.direction == Direction.DEBIT)) continue
+            if (type.isMove && r.kind == RecurringKind.INCOME) continue
             if (r.accountId != null && accountId != null && r.accountId != accountId) continue
             val due = RecurringMatch.dueFor(Repo.scheduleOf(r), Money(r.amountPaise), Repo.riseOf(r), p.amount, at.toLocalDate()) ?: continue
             if (r.startDate > due.toString()) continue
@@ -221,7 +245,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
 
         // 4. Smart category (SM-7, AC-*).
         var bySource = false
-        if (rec.suggestedCategoryId == null && rec.linkType == null) {
+        if (rec.suggestedCategoryId == null && rec.linkType == null && !type.isMove) {
             // Income is known by who sent it into which account (SM-13), then by the usual keys.
             val keys = if (type == TxnType.INCOME) listOfNotNull(accountId?.let { PayeeKeys.sourceKey(payee, it) }) + PayeeKeys.keysFor(p.payee, null, body)
             else PayeeKeys.keysFor(p.payee, null, body)
@@ -490,14 +514,14 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
     private fun sameDirection(a: TxnType, b: TxnType): Boolean {
         val out = setOf(TxnType.EXPENSE)
         val inn = setOf(TxnType.INCOME, TxnType.REFUND)
-        return (a in out && b in out) || (a in inn && b in inn) || (a == TxnType.TRANSFER && b == TxnType.TRANSFER)
+        return (a in out && b in out) || (a in inn && b in inn) || (a.isMove && b.isMove)
     }
 
     /** The account an SMS record belongs to, from its bank and last four. */
     private fun accountOfRecord(r: SmsRecordEntity): Long? {
         val bank = r.bank ?: return null
         if (BankDirectory.all.none { it.short == bank }) return null
-        val kind = when (r.instrument) { "CREDIT_CARD" -> AccountKind.CREDIT_CARD; "DEBIT_CARD" -> AccountKind.DEBIT_CARD; "WALLET" -> AccountKind.WALLET; else -> AccountKind.BANK }
+        val kind = when (r.instrument) { "CREDIT_CARD" -> AccountKind.CREDIT_CARD; "WALLET" -> AccountKind.WALLET; else -> AccountKind.BANK }
         return when (val m = app.trackit.core.accounts.AccountMatcher.match(app.trackit.core.accounts.AccountKey(bank, kind, r.last4), repo.knownAccounts())) {
             is app.trackit.core.accounts.AccountMatch.Exact -> m.id
             is app.trackit.core.accounts.AccountMatch.Fits -> m.id
