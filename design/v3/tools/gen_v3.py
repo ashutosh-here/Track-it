@@ -37,6 +37,13 @@ P.update({
  "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
  "note": '<path d="M5 3h10l4 4v14H5z"/><path d="M9 11h6M9 15h6"/>',
  "flag": '<path d="M5 21V4h11l-2 4 2 4H5"/>',
+ "gear": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+ "tag2": '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.3"/>',
+ "cloud": '<path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/>',
+ "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+ "sliders": '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+ "sms": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/>',
+ "upload": '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 20h16"/>',
 })
 
 def ic(name, color="currentColor", size=20, sw=1.8):
@@ -268,7 +275,7 @@ def screen(path, title, h=H):
 
 # ------------------------------------------------------------------ Home
 def home_body():
-    right = iconbtn("eye", "Hide amounts") + iconbtn("search", "Search")
+    right = iconbtn("eye", "Hide amounts", "V3-Hide.dc.html") + iconbtn("search", "Search", "V3-Search.dc.html") + iconbtn("gear", "Settings", "V3-Settings.dc.html")
     budget = card(
         f'<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 13px; color: {MUTED}">Spent in December</span>{ic("chev", MUTED, 18)}</div>'
         + ring(62, 156, 12, SAFF, f'{hero("₹21,640", 28)}<span style="font-size: 12px; color: {MUTED}; margin-top: 2px">of ₹35,000</span>')
@@ -321,7 +328,7 @@ def add_expense():
     tiles = [grid_tile(n, n == "Food") for n in ["Food", "Groceries", "Transport", "Shopping", "Bills", "AI tools", "Health", "Entertainment", "Rent"]]
     tiles.append(grid_tile("More", icon="dots", colour=SUB, dashed=True, href="V3-Category-sheet.dc.html"))
     body = (topbar("Add", None, link("Clear", colour=SUB), "V3-Home.dc.html")
-            + seg(["Expense", "Income", "Transfer"], "Expense")
+            + seg(["Expense", "Income", "Transfer"], "Expense").replace(">Income<", "><a href=\"V3-Add-income.dc.html\">Income</a><").replace(">Transfer<", "><a href=\"V3-Add-transfer.dc.html\">Transfer</a><")
             + f'<div style="display: flex; align-items: baseline; justify-content: center; gap: 4px; padding: 8px 0 2px"><span style="{SERIF}; font-size: 26px; color: {MUTED}">₹</span>{hero("450", 48)}</div>'
             + inputf("Payee", "Swiggy")
             + f'<div style="display: flex; gap: 8px"><div style="flex: 1; min-width: 0">{field("Paid from", "Everyday card", btile("", BLUE, 32, "card"), "")}</div><div style="flex: 1; min-width: 0">{field("When", "Today, 1:42 PM", tile("clock", SUB, 32), "", href="V3-Date-pick.dc.html")}</div></div>'
@@ -334,7 +341,7 @@ def add_income():
     tiles = [grid_tile(n, n == "Salary") for n in ["Salary", "Investment income", "Interest", "Cashback", "Rental income", "Gifts received", "Other income"]]
     tiles.append(grid_tile("New", icon="plus", colour=SUB, dashed=True))
     body = (topbar("Add", None, link("Clear", colour=SUB), "V3-Home.dc.html")
-            + seg(["Expense", "Income", "Transfer"], "Income")
+            + seg(["Expense", "Income", "Transfer"], "Income").replace(">Expense<", "><a href=\"V3-Add-expense.dc.html\">Expense</a><").replace(">Transfer<", "><a href=\"V3-Add-transfer.dc.html\">Transfer</a><")
             + f'<div style="display: flex; align-items: baseline; justify-content: center; gap: 4px; padding: 8px 0 2px"><span style="{SERIF}; font-size: 26px; color: {MUTED}">₹</span>{hero("1,20,000", 48, SAGE)}</div>'
             + inputf("From", "Acme Pvt Ltd")
             + f'<div style="display: flex; gap: 8px"><div style="flex: 1; min-width: 0">{field("Received in", "Salary account", btile("H", BLUE, 32), "")}</div><div style="flex: 1; min-width: 0">{field("When", "1 Dec, 9:00 AM", tile("clock", SUB, 32), "", href="V3-Date-pick.dc.html")}</div></div>'
@@ -429,7 +436,7 @@ def category_sheet():
 
 # ------------------------------------------------------------------ Spends, period
 def spends_body():
-    right = iconbtn("search", "Search") + iconbtn("cal", "Change period", "V3-Period.dc.html") + iconbtn("eye", "Hide amounts")
+    right = iconbtn("search", "Search", "V3-Search.dc.html") + iconbtn("cal", "Change period", "V3-Period.dc.html") + iconbtn("eye", "Hide amounts", "V3-Hide.dc.html") + iconbtn("gear", "Settings", "V3-Settings.dc.html")
     top = card(ring(62, 156, 12, SAFF, f'{hero("₹21,640", 28)}<span style="font-size: 12px; color: {MUTED}; margin-top: 2px">spent</span>')
                + stats3([("Came in", "₹1,20,000", SAGE), ("Left", "₹13,360", TXT), ("Per day", "₹703", TXT)])
                + f'<div style="font-size: 12px; color: {MUTED}; text-align: center">₹15,000 moved between your accounts, not counted</div>', 16, 14)
@@ -525,7 +532,7 @@ def colour_picker():
 
 # ------------------------------------------------------------------ Wealth
 def wealth_body():
-    right = iconbtn("cal", "Change period") + iconbtn("eye", "Hide amounts") + iconbtn("plus", "Add to wealth", "V3-Add-wealth.dc.html")
+    right = iconbtn("cal", "Change period", "V3-Period.dc.html") + iconbtn("eye", "Hide amounts", "V3-Hide.dc.html") + iconbtn("plus", "Add to wealth", "V3-Add-wealth.dc.html") + iconbtn("gear", "Settings", "V3-Settings.dc.html")
     pts = [36, 37, 39, 40, 42, 41, 45, 47, 46, 50, 53, 52, 56, 60, 61, 63]
     put = [36, 37, 38, 39, 40, 41, 41, 43, 44, 44, 46, 47, 47, 49, 51, 52]
     def path(v):
@@ -533,7 +540,7 @@ def wealth_body():
     chart = (f'<svg role="img" aria-label="Net worth over the last year" width="100%" height="84" viewBox="0 0 343 84" preserveAspectRatio="none">'
              f'<path d="{path(put)}" fill="none" stroke="{MUTED}" stroke-width="1.5" stroke-dasharray="4 4"/>'
              f'<path d="{path(pts)} L343 84 L0 84 Z" fill="{SAGE}18"/><path d="{path(pts)}" fill="none" stroke="{SAGE}" stroke-width="2.2"/></svg>')
-    nw = card(f'<a href="#" style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 13px; color: {MUTED}">Net worth · all time</span>'
+    nw = card(f'<a href="V3-Networth.dc.html" style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 13px; color: {MUTED}">Net worth · all time</span>'
               f'<span aria-label="Where the number comes from" style="width: 32px; height: 32px; border-radius: 16px; background: {SURF2}; display: flex; align-items: center; justify-content: center">{ic("arrow", TXT, 16)}</span></a>'
               + hero("₹8,46,210", 36)
               + stats3([("Grew", "+₹1,12,400", SAGE), ("Put in", "₹78,000", TXT), ("Market", "+₹34,400", SAGE)])
@@ -608,7 +615,7 @@ def accounts_body():
         (btile("", "#5FD4C8", 36, "card"), "AU Card 5562", "41 transactions · seen 30 Nov", ic("chev", MUTED, 18), {"href": "V3-Account-edit.dc.html"}),
     ]), 4, 0, "padding: 2px 16px")
     other = card(rows([(btile("", "#E0A060", 36, "cash"), "Cash", "Wallet you set by hand", ic("chev", MUTED, 18))]), 4, 0, "padding: 2px 16px")
-    body = (topbar("Accounts", "Settings", iconbtn("plus", "Add an account"), "#") + flag
+    body = (topbar("Accounts", "Settings", iconbtn("plus", "Add an account"), "V3-Settings.dc.html") + flag
             + caption("Bank accounts") + banks + caption("Credit cards") + cards + caption("Wallets and cash") + other)
     return body
 
@@ -629,6 +636,7 @@ def account_edit():
                 (ic("trend", SAGE, 20), "Count in net worth", "Card dues are taken off", switch(True, "Count in net worth")),
                 (ic("shield", MUTED, 20), "Emergency money", "Only for bank accounts and cash", switch(False, "Emergency money")),
             ]), 4, 0, "padding: 2px 16px")
+            + f'<a href="V3-Account-merge.dc.html" style="display: flex; align-items: center; gap: 10px; height: 48px; font-weight: 600">{ic("merge", SUB, 20)}Merge into another account</a>'
             + f'<a href="V3-Account-delete.dc.html" style="display: flex; align-items: center; gap: 10px; height: 48px; color: {RED}; font-weight: 600">{ic("trash", RED, 20)}Delete account</a>')
     return page("Edit account", body, 1000, footer=btn("Save"))
 
@@ -640,7 +648,7 @@ def account_delete():
         return (f'<button type="button" role="radio" aria-checked="{"true" if on else "false"}" style="display: flex; align-items: center; gap: 14px; min-height: 52px; background: transparent; border: 0; color: {TXT}; padding: 0; text-align: left">'
                 f'{dot}<span><span style="display: block; font-size: 15px">{t}</span><span style="display: block; font-size: 12px; color: {MUTED}">{sub}</span></span></button>')
     inner = (f'<h2 style="margin: 0; font-size: 18px; font-weight: 650">Delete HDFC Card 7731?</h2>'
-             f'<div style="font-size: 14px; color: {SUB}">It has <b style="color: {TXT}">3 transactions</b> and <b style="color: {TXT}">1 repeating item</b>. Move them to:</div>'
+             f'<div style="font-size: 14px; color: {SUB}">It has <b style="color: {TXT}">3 transactions</b> and <b style="color: {TXT}">1 repeating item</b>. Move them, and its balance history, to:</div>'
              f'<div role="radiogroup" style="display: flex; flex-direction: column">'
              + radio("Everyday card", "HDFC Card 4417 · same bank and kind", True) + radio("ICICI Card 9021", "Credit card", False)
              + radio("AU Card 5562", "Credit card", False) + radio("Delete them too", "Asks once more before deleting", False) + '</div>'
@@ -676,7 +684,7 @@ def category_detail():
 
 @screen("V3-Insights.dc.html", "Insights: fixed costs match Spends", 1180)
 def insights():
-    right = iconbtn("cal", "Change period", "V3-Period.dc.html") + iconbtn("eye", "Hide amounts")
+    right = iconbtn("cal", "Change period", "V3-Period.dc.html") + iconbtn("eye", "Hide amounts", "V3-Hide.dc.html") + iconbtn("gear", "Settings", "V3-Settings.dc.html")
     month = card(f'<div style="font-size: 13px; color: {MUTED}">Spent each month</div>'
                  + bars([31.2, 33.8, 36.1, 34.4, 35.9, 21.6], ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 5)
                  + stats3([("Average", "₹34,280", TXT), ("Saved", "38%", SAGE), ("Budget", "₹35,000", TXT)]), 16, 14)
@@ -695,9 +703,110 @@ def insights():
             + caption("Top payees", link("All")) + pay)
     return page("Insights", body, 1180, navtab="Insights", fab_on=True)
 
+# ------------------------------------------------------------------ Round 3 recheck additions
+@screen("V3-Add-transfer.dc.html", "Add a transfer: from, to, when; no category", 900)
+def add_transfer():
+    body = (topbar("Add", None, link("Clear", colour=SUB), "V3-Home.dc.html")
+            + seg(["Expense", "Income", "Transfer"], "Transfer").replace(">Expense<", '><a href="V3-Add-expense.dc.html">Expense</a><').replace(">Income<", '><a href="V3-Add-income.dc.html">Income</a><')
+            + f'<div style="display: flex; align-items: baseline; justify-content: center; gap: 4px; padding: 8px 0 2px"><span style="{SERIF}; font-size: 26px; color: {MUTED}">₹</span>{hero("12,400", 48, BLUE)}</div>'
+            + field("From", "Salary account", btile("H", BLUE, 32))
+            + f'<div style="display: flex; justify-content: center; margin: -6px 0">{iconbtn("swap", "Swap from and to")}</div>'
+            + field("To", "Everyday card", btile("", BLUE, 32, "card"))
+            + f'<div style="font-size: 13px; color: {SUB}">Paying a credit card counts as a bill payment. Not spending, not income.</div>'
+            + field("When", "Today, 11:05 AM", tile("clock", SUB, 32), href="V3-Date-pick.dc.html")
+            + card(rows([
+                (ic("note", MUTED, 20), "Card bill, December", "Note", ic("chev", MUTED, 18)),
+                (ic("repeat", MUTED, 20), "Every month on the 5th, 10:00 AM", "Repeat", ic("chev", MUTED, 18), {"href": "V3-Repeat.dc.html"}),
+            ]), 4, 0, "padding: 2px 16px"))
+    return page("Add a transfer", body, 900, footer=btn("Save transfer"))
+
+@screen("V3-Settings.dc.html", "Settings: the gear on every main screen opens it", 1000)
+def settings():
+    def r(icon, col, t, sub, href="#"):
+        return (tile(icon, col, 36), t, sub, ic("chev", MUTED, 18), {"href": href})
+    money_ = card(rows([
+        r("bank", BLUE, "Accounts", "Banks, cards, cash · names, merge, delete", "V3-Accounts.dc.html"),
+        r("pie", SAFF, "Categories and tags", "Spending and income categories, your tags", "V3-New-category.dc.html"),
+        r("sliders", SAGE, "Budget", "₹35,000 a month · starts on the 1st"),
+        r("repeat", "#5FD4C8", "Repeating items", "Rent, subscriptions, SIPs, salary"),
+    ]), 4, 0, "padding: 2px 16px")
+    data = card(rows([
+        r("sms", "#FF9F6B", "Bank SMS", "Which banks to read · 6 on"),
+        r("upload", "#B49CFF", "Import from Axio", "Last import 11 Dec · 1,912 rows"),
+        r("cloud", "#6FC3FF", "Backup to Google Drive", "Every night at 2:00 AM · encrypted"),
+    ]), 4, 0, "padding: 2px 16px")
+    app_ = card(rows([
+        r("eye", SUB, "Hide amounts", "Wealth, spends, transactions", "V3-Hide.dc.html"),
+        r("info", SUB, "About Track-it", "Version 0.2 · open source"),
+    ]), 4, 0, "padding: 2px 16px")
+    body = (topbar("Settings", None, "", "V3-Home.dc.html") + caption("Your money") + money_ + caption("Data") + data + caption("App") + app_)
+    return page("Settings", body, 1000)
+
+@screen("V3-Account-merge.dc.html", "Merge any two accounts you pick")
+def account_merge():
+    def radio(t, sub, on):
+        dot = (f'<span style="width: 22px; height: 22px; border-radius: 50%; border: 2px solid {SAGE if on else MUTED}; display: flex; align-items: center; justify-content: center; flex-shrink: 0">'
+               + (f'<span style="width: 10px; height: 10px; border-radius: 50%; background: {SAGE}"></span>' if on else "") + '</span>')
+        return (f'<button type="button" role="radio" aria-checked="{"true" if on else "false"}" style="display: flex; align-items: center; gap: 14px; min-height: 52px; background: transparent; border: 0; color: {TXT}; padding: 0; text-align: left">'
+                f'{dot}<span><span style="display: block; font-size: 15px">{t}</span><span style="display: block; font-size: 12px; color: {MUTED}">{sub}</span></span></button>')
+    inner = (f'<h2 style="margin: 0; font-size: 18px; font-weight: 650">Merge HDFC Card 7731 into…</h2>'
+             f'<div role="radiogroup" style="display: flex; flex-direction: column">'
+             + radio("Everyday card", "HDFC Card 4417 · same bank and kind", True) + radio("ICICI Card 9021", "Credit card", False)
+             + radio("AU Card 5562", "Credit card", False) + '</div>'
+             + card(f'<div style="font-size: 14px; color: {SUB}; line-height: 1.5">Moves <b style="color: {TXT}">3 transactions</b>, <b style="color: {TXT}">1 repeating item</b> and the balance history. '
+                    f'New SMS for HDFC Card 7731 will go to Everyday card from now on.</div>', 14, 0, f"background: {SURF2}")
+             + f'<div style="display: flex; gap: 10px">{btn("Cancel", "ghost", flex="0 0 110px", href="V3-Account-edit.dc.html")}{btn("Merge", href="V3-Accounts.dc.html", icon="merge")}</div>')
+    base = page("Accounts", accounts_body(), H)
+    return base.replace("\n</div>\n</x-dc>", sheet(inner) + "\n</div>\n</x-dc>", 1).replace("<title>Accounts</title>", "<title>Merge accounts</title>")
+
+@screen("V3-Hide.dc.html", "The eye: choose what to hide")
+def hide():
+    inner = (f'<h2 style="margin: 0; font-size: 18px; font-weight: 650">Hide amounts</h2>'
+             + f'<div style="font-size: 13px; color: {SUB}">Tap the eye to turn hiding on or off. It hides what you tick here.</div>'
+             + card(rows([
+                 (ic("trend", SAGE, 20), "Wealth", "Net worth, balances, investments", switch(True, "Hide wealth")),
+                 (ic("pie", SAFF, 20), "Spends", "Budget, totals; shows percent instead", switch(True, "Hide spends")),
+                 (ic("list", SUB, 20) if "list" in P else ic("note", SUB, 20), "Transactions", "Amounts in lists", switch(False, "Hide transactions")),
+             ]), 4, 0, f"padding: 2px 16px; background: {SURF2}")
+             + f'<div style="display: flex">{btn("Done", href="V3-Home.dc.html")}</div>')
+    base = page("Home", home_body(), H, navtab="Home")
+    return base.replace("\n</div>\n</x-dc>", sheet(inner) + "\n</div>\n</x-dc>", 1).replace("<title>Home</title>", "<title>Hide amounts</title>")
+
+@screen("V3-Search.dc.html", "Search: payee, note, category, tag or amount", 900)
+def search():
+    field_ = (f'<label style="display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border-radius: 14px; background: {SURF}; border: 1px solid {SAGE}">{ic("search", MUTED, 18)}'
+              f'<input value="swig" aria-label="Search" style="flex: 1; min-width: 0; background: transparent; border: 0; color: {TXT}; font-size: 16px">{ic("x", MUTED, 18)}</label>')
+    chips = f'<div style="display: flex; gap: 8px; overflow: hidden">{chip("All time", True)}{chip("Spends")}{chip("Income")}{chip("Transfers")}</div>'
+    res = card(rows([
+        (ctile("Food"), "Swiggy", "Today, 1:42 PM · Everyday card", amt("−₹450")),
+        (ctile("Food"), "Swiggy", "7 Dec · Everyday card", amt("−₹540")),
+        (ctile("Food"), "Swiggy Instamart", "2 Dec · ICICI Card 9021", amt("−₹1,120")),
+        (ctile("Food"), "Swiggy", "28 Nov · Everyday card", amt("−₹386")),
+    ]), 4, 0, "padding: 2px 16px")
+    body = (topbar("Search", None, "", "V3-Home.dc.html") + field_ + chips
+            + caption("62 results · ₹24,180 in all", f'<span style="font-size: 12px; color: {MUTED}">newest first</span>') + res)
+    return page("Search", body, 900)
+
+@screen("V3-Networth.dc.html", "The arrow on Wealth: where net worth comes from", 1000)
+def networth():
+    src = lambda t, c: f'<span style="color: {c}">{t}</span>'
+    parts = card(rows([
+        (btile("H", BLUE), "Salary account", "Bank · " + src("SMS, 10 Dec", SUB), amt("₹2,31,500")),
+        (btile("K", RED), "Rent account", "Bank · " + src("set by you, 2 Dec", SUB), amt("₹1,20,000")),
+        (tile("trend", "#7AD3A8"), "Mutual funds", "3 funds · " + src("values you added", SUB), amt("₹3,21,400")),
+        (tile("lock", "#E8C07A"), "Fixed deposit", "Matures Mar 2027", amt("₹1,00,000")),
+        (btile("", BLUE, 36, "card"), "Everyday card dues", "Card · " + src("SMS, 12 Dec", SUB), amt("−₹18,240", RED)),
+    ]), 4, 0, "padding: 2px 16px")
+    missing = card(rows([(btile("S", "#6FC3FF"), "ICICI Card 9021", "No dues known yet · tap to set", ic("chev", MUTED, 18))]), 4, 0, "padding: 2px 16px")
+    body = (topbar("Net worth", "Where the number comes from", "", "V3-Wealth.dc.html")
+            + card(hero("₹8,46,210", 36) + f'<div style="font-size: 13px; color: {SUB}">Everything you own, minus card dues. Each line says where its number came from.</div>', 16, 8)
+            + caption("Counted") + parts + caption("Not counted yet") + missing)
+    return page("Net worth", body, 1000)
+
 ORDER = ["V3-Home", "V3-Add-expense", "V3-Add-income", "V3-Repeat", "V3-Review", "V3-Review-credit",
          "V3-Category-sheet", "V3-Spends", "V3-Period", "V3-Date-pick", "V3-New-category", "V3-Colour-picker",
-         "V3-Category-detail", "V3-Insights", "V3-Wealth", "V3-Bank-sheet", "V3-Add-wealth", "V3-Accounts", "V3-Account-edit", "V3-Account-delete"]
+         "V3-Category-detail", "V3-Insights", "V3-Wealth", "V3-Bank-sheet", "V3-Add-wealth", "V3-Accounts", "V3-Account-edit", "V3-Account-merge", "V3-Account-delete",
+         "V3-Add-transfer", "V3-Settings", "V3-Hide", "V3-Search", "V3-Networth"]
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "project")

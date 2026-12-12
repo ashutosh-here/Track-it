@@ -35,10 +35,15 @@ Feedback on 0.1.51: the app still looks cluttered and too large, plus bugs and m
 The owner shared 15 screenshots of 0.1.51 and 4 of Axio as a reference for a clean feel.
 
 **Requirements:** R3-1 … R3-44 (REQUIREMENTS §15). **Research:** DESIGN §12.
-**Screens:** `design/v3/` (20 screens, 411 dp), on the design canvas page "F · Round 3".
+**Screens:** `design/v3/` (26 screens, 411 dp), on the design canvas page "F · Round 3".
 Owner's note on the screens (12 Dec): Income showed "Count in my budget"; removed from Income
 and Transfer, since the budget counts spending only (R3-40). The menu after + was dropped: + opens
 Add directly and its tabs switch type (R3-9).
+Owner's second note (12 Dec, 20:03): settings icon, deleting and merging accounts, and a full
+recheck of his list. Added a gear on Home, Spends, Wealth and Insights, a Settings screen, "Merge
+into another account" on any account, balance history moving on delete and merge, and the screens
+the recheck found missing: Add a transfer, Search, the Hide amounts sheet and Net worth sources.
+Requirements R3-45 to R3-50.
 
 **Status:** screens drawn and sent for approval. The build starts after the owner's OK. Each item
 below is marked pass or fail at the end of the round, with a screenshot from an Android 16

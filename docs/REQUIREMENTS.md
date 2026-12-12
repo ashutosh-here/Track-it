@@ -253,7 +253,7 @@ and design guidance is in [`DESIGN.md` §12](DESIGN.md).
 |----|-------------|
 | R3-5 | **Settings → Accounts** lists accounts in two groups, Bank accounts and Credit cards (then wallets and cash), each with its bank icon, name, last 4 digits, number of transactions and the date last seen. |
 | R3-6 | **Edit an account**: alias, kind (R3-1), last 4 digits, counts in net worth, counts as emergency money. The **alias is shown everywhere** in the app; the original name (as read from SMS or the import) is shown only on this edit screen. |
-| R3-7 | **Delete an account**: the app says how many transactions, repeating items and balances it holds and asks which account to move them to (or delete them too, with a second confirmation). Nothing is deleted silently. |
+| R3-7 | **Delete an account**: the app says how many transactions, repeating items and balances it holds and asks which account to move them to (the balance history moves with them; or delete them too, with a second confirmation). Nothing is deleted silently. |
 | R3-8 | **Likely duplicates are flagged**: an account of the same bank and kind as another with very few transactions, or one seen only in the import and never in SMS, shows "Maybe the same as …" with Merge. Merge works as R2-3. |
 
 ### 15.3 Adding and reviewing
@@ -307,3 +307,9 @@ and design guidance is in [`DESIGN.md` §12](DESIGN.md).
 | R3-42 | **Wealth history from the import**: the net worth chart starts at the first month of imported or SMS history, not at the first app open. Each past month's point is rebuilt from balances known at that month end (SMS balance lines, balances set by hand, holdings' recorded values) plus the flow of transactions since. Months with no known balance are left out, not drawn as zero. With fewer than 2 points the chart is hidden and the card says "Your chart starts once 2 months of balances are known". "Grew" and "Put in" are never shown as ₹0 when there is no data; they show "–". |
 | R3-43 | **Home shows what repeats**: below the budget card, one list "Repeating, subscriptions and SIPs" with the next 3 due items (any kind: spend, income, transfer, investment) and an "All" link; it is hidden when there are none, never shown as an empty card. |
 | R3-44 | **Category, tag and account detail**: tapping a row in Spends opens a detail page with this month's total, a 6-month bar chart (tap a bar to switch month), the average, and the transactions newest first. |
+| R3-45 | **Merge any two accounts**: Edit account has "Merge into another account". The sheet shows the account picker, how many transactions and repeating items move, and that the balance history moves too. The merged account's original SMS names stay as aliases, so new SMS go to the account it was merged into. |
+| R3-46 | **Add a transfer**: amount, From and To (swap button), When at the top, note, repeat. No category and no budget switch. Paying a credit card from a bank is a bill payment, not spending or income. |
+| R3-47 | **Settings entry point**: a gear on the top bar of Home, Spends, Wealth and Insights opens Settings: Accounts, Categories and tags, Budget, Repeating items, Bank SMS, Import from Axio, Backup to Google Drive, Hide amounts, About. |
+| R3-48 | **Hide amounts sheet**: the eye hides what is ticked (wealth, spends, transactions); the choice is also in Settings. |
+| R3-49 | **Search**: one field across payee, note, category, tag and amount, with type chips and a total of the results. |
+| R3-50 | **Net worth sources**: the arrow on Wealth opens a page listing each part, where its number came from (SMS, set by you, values you added), card dues taken off, and accounts not counted yet. |

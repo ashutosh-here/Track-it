@@ -33,7 +33,13 @@ text that is cut off or sticks out of the frame. `tools/gen_v3.py` makes the can
 | 17 | Add to wealth: an icon for every type | R3-22 | 14 |
 | 18 | Settings → Accounts: grouped, duplicates flagged | R3-5, R3-8 | 8, 21, 23 |
 | 19 | Edit an account: alias, bank or card | R3-1, R3-6 | 12, 21, 23 |
-| 20 | Delete an account: move its transactions | R3-7 | 22 |
+| 20 | Merge into another account (any two you pick) | R3-45 | 22, 23 |
+| 21 | Delete an account: move its transactions and balance history | R3-7 | 22 |
+| 22 | Add a transfer: from, to, when; no category | R3-46, R3-9 | 12, 16, 20, 29 |
+| 23 | Settings: gear on every main screen | R3-47 | 21 |
+| 24 | Hide amounts: 3 checkboxes behind the eye | R3-48 | 30 |
+| 25 | Search: payee, note, category, tag or amount | R3-49 | 30 |
+| 26 | Net worth: where each number comes from | R3-50 | 25 |
 
 Not drawn because they are behaviour, not layout: item 7 (SMS already in the import are not
 counted as new; Home shows "41 were already in your Axio import"), item 19 (tags note removed,
