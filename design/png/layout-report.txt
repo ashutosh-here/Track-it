@@ -1,0 +1,25 @@
+01-Welcome.html: ok
+02-Setup-sms.html: ok
+03-Setup-import.html: ok
+04-Setup-plan.html: ok
+05-Home.html: ok
+06-Spends.html: outside the frame: Custom; outside the frame: Friends
+07-Add-expense.html: outside the frame: Paid to
+08-Edit-txn.html: outside the frame: Shopping
+09-Review.html: ok
+10-Categories.html: ok
+11-New-tag.html: ok
+12-Plan.html: ok
+13-Recurring.html: ok
+14-Recurring-edit.html: ok
+15-Wealth.html: outside the frame: Custom
+16-Asset-type.html: ok
+17-Add-asset.html: ok
+18-Growth.html: ok
+19-Report.html: ok
+20-Backup.html: ok
+21-Settings.html: ok
+22-Spends-breakdown.html: outside the frame: Custom
+23-Export-pdf.html: ok
+24-Notification.html: ok
+25-Income-transfers.html: ok

@@ -1,0 +1,16 @@
+01-Setup-banks.html: ok
+02-Import-map.html: ok
+03-Accounts.html: ok
+04-Home.html: ok
+05-Home-hidden.html: ok
+06-Hide-amounts.html: outside the frame: What to hide
+07-Add.html: outside the frame: Amount
+08-Category-picker.html: ok
+09-Review.html: ok
+10-Transfer.html: ok
+11-Spends.html: ok
+12-Drilldown.html: ok
+13-Search.html: ok
+14-Wealth.html: ok
+15-Networth.html: ok
+16-Insights.html: ok
