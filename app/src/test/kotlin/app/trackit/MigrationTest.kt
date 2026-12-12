@@ -34,12 +34,38 @@ class MigrationTest {
         // Room checks the upgraded tables against version 3 exactly.
         helper.runMigrationsAndValidate(name, 3, true, TrackitDb.MIGRATION_2_3).close()
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext<Application>(), TrackitDb::class.java, name)
-            .addMigrations(TrackitDb.MIGRATION_2_3).allowMainThreadQueries().build()
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4).allowMainThreadQueries().build()
         try {
             assertEquals("Green Leaf", db.txns().all().single().payee)
             assertEquals("", db.categories().all().single().icon)
             assertEquals(false, db.accounts().all().single().emergency)
             assertEquals(0, db.snapshots().all().size)
+        } finally {
+            db.close()
+        }
+    }
+
+    /** Round 3 adds account aliases and repeat units; every row of a version 3 database (0.1.51) stays. */
+    @Test fun threeToFourKeepsData() {
+        val n = "migration-test-34"
+        helper.createDatabase(n, 3).apply {
+            execSQL("INSERT INTO account (id, name, bank, kind, last4, includeInNetWorth, archived, emergency) VALUES (1, 'Rent account', 'Kotak', 'BANK', '1188', 1, 0, 1)")
+            execSQL(
+                "INSERT INTO txn (id, type, amountPaise, atMillis, payee, accountId, note, countsInCap, source, autoCategorised, createdAt, updatedAt) " +
+                    "VALUES (1, 'EXPENSE', 2200000, 1, 'Green Leaf', 1, '', 1, 'MANUAL', 0, 0, 0)",
+            )
+            close()
+        }
+        helper.runMigrationsAndValidate(n, 4, true, TrackitDb.MIGRATION_3_4).close()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext<Application>(), TrackitDb::class.java, n)
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4).allowMainThreadQueries().build()
+        try {
+            assertEquals("Green Leaf", db.txns().all().single().payee)
+            val a = db.accounts().all().single()
+            assertEquals("Rent account", a.name)
+            assertEquals(true, a.emergency)
+            assertEquals("", a.aliasKeys)
+            assertEquals(null, a.origName)
         } finally {
             db.close()
         }

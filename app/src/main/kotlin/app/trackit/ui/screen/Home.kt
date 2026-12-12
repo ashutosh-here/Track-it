@@ -1,6 +1,13 @@
 package app.trackit.ui.screen
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
+import app.trackit.data.observeToCheck
+import app.trackit.data.observeAlreadyImported
+import app.trackit.ui.component.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -79,19 +86,20 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /** One line of a Home list: a repeating item with its next date and the account it is paid from (R2-28). */
-data class RepeatLine(val id: Long, val name: String, val icon: String, val color: Color, val sub: String, val amount: Money)
-
-data class RepeatGroup(val title: String, val monthly: Money, val lines: List<RepeatLine>)
+data class RepeatLine(val id: Long, val name: String, val icon: String, val color: Color, val sub: String, val amount: Money, val next: LocalDate? = null)
 
 data class HomeState(
     val today: LocalDate,
     val greeting: String,
     val netWorth: Money?,
     val growth: SnapshotGrowth,
-    val netWorthNote: String,
     val budget: BudgetView,
-    val pendingSms: Int,
-    val groups: List<RepeatGroup>,
+    /** Messages and due items to check, counted as Review counts them (R3-9). */
+    val toCheck: Int,
+    /** Messages that were already in the Axio import (R3-7). */
+    val alreadyImported: Int,
+    val repeats: List<RepeatLine>,
+    val recent: List<TxnRowData>,
 )
 
 /** The numbers the Home and Plan screens share: free to spend this month (PL-2, PL-3). */
@@ -114,53 +122,48 @@ class HomeVm(val repo: Repo) : ViewModel() {
     val hide: StateFlow<HideState> = repo.observeHide().stateIn(viewModelScope, SharingStarted.Eagerly, HideState(false, true, true, false))
 
     val state: StateFlow<HomeState?> = combine(
-        repo.observeMonth(month), repo.observePlans(), repo.observeRecurring(), repo.db.sms().observePendingCount(),
-        combine(repo.observeAccounts(), repo.observeCategories(), repo.db.wealth().observeValues()) { a, c, _ -> a to c },
-    ) { monthTxns, plans, _, pending, (accounts, cats) -> Triple(monthTxns, plans, pending) to (accounts to cats) }
-        .mapLatest { (t, ac) ->
-            val (monthTxns, plans, pending) = t
-            val (accounts, cats) = ac
+        combine(repo.observeMonth(month), repo.observePlans(), repo.observeRecurring()) { m, p, _ -> m to p },
+        combine(repo.observeToCheck(), repo.observeAlreadyImported()) { a, b -> a to b },
+        combine(repo.observeAccounts(), repo.observeCategories(), repo.observeTags(), repo.db.wealth().observeValues()) { a, c, t, _ -> Triple(a, c, t) },
+        repo.observeRecent(3),
+    ) { mp, counts, act, recent -> HomeQuad(mp, counts, act, recent) }
+        .mapLatest { (mp, counts, act, recent) ->
+            val (monthTxns, plans) = mp
+            val (accounts, cats, tags) = act
             val today = clock.today()
             val parts = repo.netWorthParts()
-            val known = parts.filter { it.amount != null }
-            val nw = if (known.isEmpty()) null else NetWorth.total(parts)
-            val acc = known.count { it.kind == PartKind.ACCOUNT }
-            val inv = known.count { it.kind == PartKind.HOLDING }
-            val hasCash = known.any { it.kind == PartKind.CASH && it.amount!!.paise != 0L }
-            val note = listOfNotNull(
-                acc.takeIf { it > 0 }?.let { "$it ${if (it == 1) "account" else "accounts"}" },
-                "cash".takeIf { hasCash },
-                inv.takeIf { it > 0 }?.let { "$it ${if (it == 1) "investment" else "investments"}" },
-            ).let { l -> if (l.size <= 1) l.joinToString() else l.dropLast(1).joinToString(", ") + " and " + l.last() }
+            val nw = if (parts.none { it.amount != null }) null else NetWorth.total(parts)
             val cap = PlanMath.planFor(month, plans)?.cap
             val budget = BudgetView.of(cap, monthTxns.map { it.txn }, month, today)
             val catMap = cats.associateBy { it.id }
             val accMap = accounts.associateBy { it.id }
-            fun line(u: UpcomingRepeat, fallbackIcon: String, fallback: Color): RepeatLine {
+            fun line(u: UpcomingRepeat): RepeatLine {
                 val cat = u.categoryId?.let { catMap[it] }
-                val date = u.next?.let { (if (u.kind == RecurringKind.BILL && cat?.budgetMode != app.trackit.core.model.BudgetMode.FIXED) "Around " else "Next ") + Fmt.short(it) } ?: "Ended"
-                val sub = listOfNotNull(date, u.accountId?.let { accMap[it] }?.let(Lookups::accountName)).joinToString(" · ")
-                return RepeatLine(u.id, u.name, cat?.icon?.ifBlank { null } ?: fallbackIcon, cat?.let { colorOf(it.color) } ?: fallback, sub, u.amount)
+                val (icon, color) = when (u.kind) {
+                    RecurringKind.SUBSCRIPTION -> "repeat" to Color(0xFF7FA7F5)
+                    RecurringKind.INVESTMENT -> "trend" to Ink.wealth
+                    RecurringKind.INCOME -> "brief" to Ink.wealth
+                    RecurringKind.TRANSFER -> "swap" to Ink.textSecondary
+                    RecurringKind.BILL -> "receipt" to Ink.spend
+                }
+                val sub = listOfNotNull(u.next?.let { Fmt.short(it) }, u.accountId?.let { accMap[it] }?.let(Lookups::accountName)).joinToString(" · ")
+                return RepeatLine(u.id, u.name, cat?.icon?.ifBlank { null } ?: icon, cat?.let { colorOf(it.color) } ?: color, sub, u.amount, u.next)
             }
-            val ups = repo.upcomingRepeats().filter { it.next != null }
-            fun monthly(l: List<UpcomingRepeat>) = Money(l.sumOf { Math.round(it.amount.paise * it.perMonth) })
-            val subs = ups.filter { it.kind == RecurringKind.SUBSCRIPTION }
-            val invs = ups.filter { it.kind == RecurringKind.INVESTMENT }
-            val bills = ups.filter { it.kind == RecurringKind.BILL }
-            val groups = listOf(
-                RepeatGroup("Subscriptions", monthly(subs), subs.map { line(it, "repeat", Color(0xFF7FA7F5)) }),
-                RepeatGroup("Monthly investments", monthly(invs), invs.map { line(it, "trend", Ink.wealth) }),
-                RepeatGroup("Other repeating spends", monthly(bills), bills.map { line(it, "receipt", Ink.spend) }),
-            ).filter { it.lines.isNotEmpty() }
+            val ups = repo.upcomingRepeats().filter { it.next != null }.sortedBy { it.next }
+            val look = Lookups.of(cats, tags, accounts)
             val hour = clock.now().hour
             HomeState(
                 today = today,
                 greeting = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" },
-                netWorth = nw, growth = repo.growth(183), netWorthNote = note,
-                budget = budget, pendingSms = pending, groups = groups,
+                netWorth = nw, growth = repo.growth(183),
+                budget = budget, toCheck = counts.first, alreadyImported = counts.second,
+                repeats = ups.take(3).map(::line),
+                recent = recent.map { look.row(it, clock, showTime = true) },
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
+
+private data class HomeQuad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
 @Composable
 fun HomeRoute(vm: HomeVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
@@ -172,100 +175,115 @@ fun HomeRoute(vm: HomeVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
     if (sheet) HideSheet(h, { w, sp, t -> scope.launch { vm.repo.setHide(w, sp, t) } }) { sheet = false }
 }
 
+/** Home, round 3 (R3-14a, R3-18, R3-30, R3-43): budget first, then what needs checking, net worth, next repeats and recent. */
 @Composable
 fun HomeScreen(s: HomeState, h: HideState, go: (String) -> Unit, tab: (Tab) -> Unit, onEye: () -> Unit = {}, onHideSettings: () -> Unit = {}) {
-    ScreenFrame(bottom = { BottomBar(Tab.HOME, tab) }) {
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    MainFrame(Tab.HOME, tab, onAdd = { go(Routes.add()) }, top = {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(Fmt.weekday(s.today).replace(",", ", ").replace(",  ", ", "), style = T.label, color = Ink.textSecondary)
-                Text(s.greeting, style = T.title, color = Ink.text)
+                Text(Fmt.weekday(s.today).replace(",", ", ").replace(",  ", ", "), style = T.small, color = Ink.textMuted, maxLines = 1)
+                FitText(s.greeting, T.titleS.copy(fontFamily = T.bar.fontFamily, fontSize = 24.sp, lineHeight = 29.sp), tag = "greeting")
             }
             EyeButton(h.on, onEye, onHideSettings)
-            Spacer(Modifier.width(10.dp))
-            HeaderButton("plus", "Add a transaction") { go(Routes.add()) }
+            IconBtn("search", "Search", { go(Routes.SEARCH) })
+            GearBtn { go(Routes.SETTINGS) }
         }
-        NetWorthCard(s, h.hideWealth) { go(Routes.NET_WORTH) }
-        BudgetCard(s.budget, h.hideSpends, Fmt.monthName(YearMonth.from(s.today)), onDetails = { go(Routes.PLAN) })
-        if (s.pendingSms > 0) {
+    }) {
+        BudgetCard3(s.budget, h.hideSpends, Fmt.monthName(YearMonth.from(s.today)), onOpen = { go(Routes.SPENDS) }, onSet = { go(Routes.PLAN) })
+        if (s.toCheck > 0) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(22.dp)).background(Ink.wealthTint)
-                    .clickable(role = Role.Button) { go(Routes.REVIEW) }.padding(horizontal = 18.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CardShape).background(Ink.wealthTint)
+                    .clickable(role = Role.Button) { go(Routes.REVIEW) }.padding(horizontal = 16.dp, vertical = 12.dp).testTag("sms_banner"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(AppIcons.get("msg"), null, tint = Ink.wealth, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(14.dp))
-                Text("${s.pendingSms} new from SMS to check", style = T.bodyM.copy(fontSize = T.bar.fontSize), color = Ink.text, modifier = Modifier.weight(1f))
-                Icon(AppIcons.get("chev"), null, tint = Ink.wealth, modifier = Modifier.size(18.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("${s.toCheck} new from SMS to check", style = T.bodyM, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (s.alreadyImported > 0) Text("${s.alreadyImported} were already in your Axio import", style = T.small, color = Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Chev()
             }
         }
-        for (g in s.groups) RepeatCard(g, h.hideSpends) { go(Routes.RECURRING) }
-        if (s.groups.isEmpty()) InkCard(onClick = { go(Routes.RECURRING) }) {
-            Text("Repeating spends", style = T.label, color = Ink.textSecondary)
-            Text("Add rent, subscriptions and SIPs once, and they show here with their next date.", style = T.body, color = Ink.text)
+        NetWorthRow(s, h.hideWealth) { go(Routes.NET_WORTH) }
+        Caption("Repeating, subscriptions and SIPs", "All") { go(Routes.RECURRING) }
+        RowsCard {
+            if (s.repeats.isEmpty()) Row3("Add rent, bills and SIPs", "They show here with their next date", lead = { Tile("repeat", Ink.wealth) }, onClick = { go(Routes.RECURRING) }) { Chev() }
+            RowsOf(s.repeats) { l ->
+                Row3(l.name, l.sub, lead = { Tile(l.icon, l.color) }, onClick = { go(Routes.recurringEdit(l.id)) }) {
+                    Text(moneyText(l.amount, h.hideSpends), style = T.amount, color = Ink.text, maxLines = 1)
+                }
+            }
         }
-        Spacer(Modifier.height(8.dp))
+        Caption("Recent", "All") { go(Routes.SPENDS) }
+        RowsCard {
+            if (s.recent.isEmpty()) EmptyNote("Nothing yet. Tap + to add your first spend.")
+            RowsOf(s.recent) { d -> TxnRow3(d) { go(Routes.edit(d.id)) } }
+        }
+    }
+}
+
+/** A transaction in a compact list (R3-31): 36 dp square icon, payee, one sub-line, signed amount. */
+@Composable
+fun TxnRow3(d: TxnRowData, onClick: () -> Unit) {
+    Row3(d.title, d.subtitle, lead = { Tile(d.icon.ifBlank { "dots" }, d.color) }, onClick = onClick) {
+        val (sign, color) = when (d.type) {
+            TxnType.INCOME, TxnType.REFUND -> "+" to Ink.wealth
+            TxnType.TRANSFER, TxnType.CARD_PAYMENT -> "" to Ink.textSecondary
+            TxnType.EXPENSE -> "−" to Ink.text
+        }
+        Text(moneyText(d.amount, LocalHide.current.hideTxns, sign), style = T.amount, color = color, maxLines = 1)
     }
 }
 
 @Composable
-private fun NetWorthCard(s: HomeState, hidden: Boolean, onClick: () -> Unit) {
-    InkCard(onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Net worth", style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary, modifier = Modifier.weight(1f))
-            Icon(AppIcons.get("chev"), null, tint = Ink.textMuted, modifier = Modifier.size(18.dp))
-        }
-        if (s.netWorth == null) {
-            Text("Add a balance or what you own to see it here.", style = T.body, color = Ink.text)
-            return@InkCard
-        }
+private fun NetWorthRow(s: HomeState, hidden: Boolean, onClick: () -> Unit) {
+    RowsCard {
         val g = s.growth
-        Row(verticalAlignment = Alignment.Bottom) {
-            if (hidden) {
-                Text(g.percentText() ?: "Hidden", style = T.hero, color = if (g.enough) Ink.wealth else Ink.text)
-                Spacer(Modifier.width(8.dp))
-                Text(if (g.enough) "in ${g.windowText()}" else "growth shows after a few weeks", style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary, modifier = Modifier.padding(bottom = 6.dp))
-            } else {
-                Amount(s.netWorth, T.hero)
-                Spacer(Modifier.width(8.dp))
-                val ch = g.change
-                Text(
-                    if (g.enough && ch != null) (if (ch.isNegative) "−" else "+") + Rupees.format(Money(kotlin.math.abs(ch.paise))) + " in ${g.windowText()}" else "Growth shows after a few weeks",
-                    style = T.label.copy(fontSize = T.body.fontSize), color = if (g.enough && ch?.isNegative == true) Ink.warning else if (g.enough) Ink.wealth else Ink.textMuted,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-            }
+        val ch = g.change
+        val sub = when {
+            s.netWorth == null -> "Add a balance to see it"
+            g.enough && ch != null && hidden -> (g.percentText() ?: "") + " in ${g.windowText()}"
+            g.enough && ch != null -> (if (ch.isNegative) "−" else "+") + Rupees.format(Money(kotlin.math.abs(ch.paise))) + " in ${g.windowText()}"
+            else -> "Growth shows after a few weeks"
         }
-        if (s.netWorthNote.isNotBlank()) Text(s.netWorthNote, style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary)
+        Row3("Net worth", sub, lead = { Tile("trend", Ink.wealth) }, onClick = onClick, subColor = if (g.enough && ch?.isNegative == true) Ink.warning else if (g.enough) Ink.wealth else Ink.textMuted) {
+            if (s.netWorth != null) FitText(if (hidden) "••••" else Rupees.format(s.netWorth), T.amountM.copy(fontSize = 19.sp), modifier = Modifier.widthIn(max = 170.dp))
+            Spacer(Modifier.width(4.dp))
+            Chev()
+        }
     }
 }
 
-/** The month's budget: ring, left, per day, days left (R2-28). Hidden spends show percent (R2-25). */
+/** The month's spend against the budget (R3-18): one tap opens Spends. Hidden spends show percent (R2-25). */
 @Composable
-fun BudgetCard(b: BudgetView, hidden: Boolean, monthName: String, onDetails: () -> Unit) {
-    InkCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$monthName budget", style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary, modifier = Modifier.weight(1f))
-            Text(if (b.cap == null) "Set budget" else "Details", style = T.labelM.copy(fontSize = T.body.fontSize), color = Ink.wealth,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onDetails).padding(6.dp))
+fun BudgetCard3(b: BudgetView, hidden: Boolean, monthName: String, onOpen: () -> Unit, onSet: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(CardShape).background(Ink.surface).clickable(role = Role.Button, onClickLabel = "Open spends", onClick = onOpen)
+            .padding(horizontal = 16.dp, vertical = 14.dp).testTag("budget_card"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Spent in $monthName", style = T.body, color = Ink.textSecondary, modifier = Modifier.weight(1f))
+            Chev()
         }
         if (b.cap == null) {
-            Text("Spent ${moneyText(b.spent, hidden)} so far. Set a monthly budget to see what is left each day.", style = T.body, color = Ink.text)
-            return@InkCard
+            Spacer(Modifier.height(8.dp))
+            FitText(moneyText(b.spent, hidden), T.hero)
+            Spacer(Modifier.height(8.dp))
+            SmallButton("Set a monthly budget", onSet)
+            return@Column
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BudgetRing(
-                b.fraction,
-                if (hidden) "${b.percentSpent}%" else Rupees.format(b.spent),
-                if (hidden) "spent" else "of ${Rupees.format(b.cap)}",
-                size = 156.dp, topStyle = if (hidden) T.amountL else T.amountM,
-            )
-            Spacer(Modifier.width(24.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val left = b.left!!
-                Stat("Left", if (hidden) "${b.percentLeft}%" else Rupees.format(left), if (left.isNegative) Ink.warning else Ink.wealth)
-                Stat("Per day", if (hidden) b.percentPerDay else Rupees.format(b.perDay ?: Money.ZERO), Ink.text)
-                Stat("Days left", b.daysLeft.toString(), Ink.text)
-            }
+        Spacer(Modifier.height(8.dp))
+        BudgetRing(b.fraction, if (hidden) "${b.percentSpent}%" else Rupees.format(b.spent), if (hidden) "spent" else "of ${Rupees.format(b.cap)}", size = 156.dp, topStyle = T.amountL)
+        Spacer(Modifier.height(12.dp))
+        val left = b.left!!
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Stat3("Left", if (hidden) "${b.percentLeft}%" else Rupees.format(left), if (left.isNegative) Ink.warning else Ink.wealth, Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(36.dp).background(Ink.outline))
+            Stat3("Per day", if (hidden) b.percentPerDay else Rupees.format(b.perDay ?: Money.ZERO), Ink.text, Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(36.dp).background(Ink.outline))
+            Stat3("Days left", b.daysLeft.toString(), Ink.text, Modifier.weight(1f))
         }
     }
 }
@@ -275,26 +293,6 @@ fun Stat(label: String, value: String, color: Color) {
     Column {
         Text(label, style = T.label, color = Ink.textSecondary)
         Text(value, style = T.amountM, color = color)
-    }
-}
-
-@Composable
-private fun RepeatCard(g: RepeatGroup, hidden: Boolean, onClick: () -> Unit) {
-    InkCard(onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(g.title, style = T.label.copy(fontSize = T.body.fontSize), color = Ink.textSecondary, modifier = Modifier.weight(1f))
-            Text(moneyText(g.monthly, hidden) + " / month", style = T.amount, color = Ink.textSecondary)
-        }
-        for (l in g.lines.take(5)) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            CategoryIcon(l.icon, l.color, 44.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(l.name, style = T.bodyM.copy(fontSize = T.bar.fontSize), color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(l.sub, style = T.label, color = Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(moneyText(l.amount, hidden), style = T.amount, color = Ink.text)
-        }
-        if (g.lines.size > 5) Text("${g.lines.size - 5} more", style = T.label, color = Ink.textMuted)
     }
 }
 

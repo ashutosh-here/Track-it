@@ -38,6 +38,7 @@ import androidx.lifecycle.viewModelScope
 import app.trackit.core.model.CategoryKind
 import app.trackit.core.model.Money
 import app.trackit.core.recurring.Recurrence
+import app.trackit.core.recurring.Every
 import app.trackit.data.AccountEntity
 import app.trackit.data.Bus
 import app.trackit.data.CategoryEntity
@@ -275,8 +276,24 @@ data class RecurringForm(
     val paused: Boolean = false,
     val original: RecurringEntity? = null,
     val posted: Int = 0,
+    /** Round 3 (R3-13): any unit, a first date and a time, and transfers between accounts. */
+    val unit: Every = Every.MONTH,
+    val step: Int = 1,
+    val start: LocalDate = LocalDate.now(),
+    val time: java.time.LocalTime? = null,
+    val toAccountId: Long? = null,
 ) {
     val money: Money? get() = Money.parsePositive(amount)
+    val spec: RepeatSpec get() = RepeatSpec(
+        on = true, unit = unit, step = step, custom = unit != Every.YEAR && step > 1, start = start,
+        time = time ?: java.time.LocalTime.of(9, 0), endMode = when { endDate != null -> 1; maxCount != null -> 2; else -> 0 }, endDate = endDate, count = maxCount,
+    )
+    fun withSpec(r: RepeatSpec) = copy(
+        unit = r.unit, step = r.step, start = r.start, day = r.start.dayOfMonth, time = r.time,
+        everyMonths = when (r.unit) { Every.MONTH -> r.step; Every.YEAR -> 12 * r.step; else -> 1 },
+        endDate = if (r.endMode == 1) r.endDate else null, maxCount = if (r.endMode == 2) r.count else null,
+    )
+    val text: String get() = RecurringText.describe(unit.name, step, everyMonths, day, start, time?.let { it.hour * 60 + it.minute })
 }
 
 data class RecurringEditState(
@@ -289,8 +306,11 @@ data class RecurringEditState(
     val done: Boolean = false,
     val error: String? = null,
 ) {
-    val canSave get() = form.name.isNotBlank() && form.money != null &&
-        (form.kind == RecurringKind.INVESTMENT || form.categoryId != null)
+    val canSave get() = form.name.isNotBlank() && form.money != null && when (form.kind) {
+        RecurringKind.INVESTMENT -> true
+        RecurringKind.TRANSFER -> form.accountId != null && form.toAccountId != null && form.accountId != form.toAccountId
+        else -> form.categoryId != null
+    }
     /** What the amount becomes at the next rise, for the toggle's subtitle. */
     val nextRise: Pair<Money, LocalDate>? get() {
         val m = form.money ?: return null
@@ -319,7 +339,7 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
         viewModelScope.launch {
             holdings.value = repo.holdings()
             if (id != 0L) load(id) else if (fromTxn != 0L) fromTxn(fromTxn)
-            else form.update { it.copy(day = repo.today().dayOfMonth) }
+            else form.update { it.copy(day = repo.today().dayOfMonth, start = repo.today()) }
         }
         bus.created.value = null  // made earlier, not for this form
         viewModelScope.launch {
@@ -346,6 +366,9 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
             day = r.dayOfMonth, everyMonths = r.everyMonths, endDate = r.endDate?.let(LocalDate::parse), maxCount = r.maxCount,
             rise = r.riseBp != null && r.riseBp > 0, risePct = r.riseBp?.let { Money(it.toLong()).toBigDecimal().stripTrailingZeros().toPlainString() } ?: "10",
             riseMonth = r.riseMonth ?: 1, autoPost = r.autoPost, paused = r.paused, original = r, posted = repo.postedCount(r.id, r.startDate),
+            unit = runCatching { Every.valueOf(r.unit) }.getOrDefault(Every.MONTH), step = r.step.coerceAtLeast(1),
+            start = Recurrence.nextDue(s, today.minusDays(1)) ?: LocalDate.parse(r.startDate),
+            time = r.timeMinutes?.let { java.time.LocalTime.of(it / 60, it % 60) }, toAccountId = r.toAccountId,
         )
     }
 
@@ -356,8 +379,9 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
         form.value = RecurringForm(
             name = t.payee, kind = if (t.type == app.trackit.core.model.TxnType.INCOME) RecurringKind.INCOME else RecurringKind.BILL,
             amount = Money(t.amountPaise).toBigDecimal().stripTrailingZeros().toPlainString(), categoryId = t.categoryId,
-            accountId = t.accountId, day = at.dayOfMonth,
-        )
+            accountId = t.accountId, day = at.dayOfMonth, start = at.toLocalDate(),
+            toAccountId = t.toAccountId,
+        ).let { if (t.type.isMove) it.copy(kind = RecurringKind.TRANSFER, categoryId = null) else it }
     }
 
     fun update(f: (RecurringForm) -> RecurringForm) = form.update(f)
@@ -374,10 +398,13 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
             // Edits apply to future postings only (RC-6): the schedule restarts today with today's amount.
             val e = RecurringEntity(
                 id = f.id, name = f.name.trim(), kind = f.kind, amountPaise = m.paise,
-                categoryId = if (f.kind == RecurringKind.INVESTMENT) null else f.categoryId,
+                categoryId = if (f.kind == RecurringKind.INVESTMENT || f.kind == RecurringKind.TRANSFER) null else f.categoryId,
                 accountId = f.accountId, holdingId = if (f.kind == RecurringKind.INVESTMENT) f.holdingId else null,
                 everyMonths = f.everyMonths, dayOfMonth = f.day,
-                startDate = if (o != null && o.everyMonths == f.everyMonths && Money(o.amountPaise) == m && o.riseBp == pct && o.riseMonth == (if (pct != null) f.riseMonth else null) && o.dayOfMonth == f.day) o.startDate else today.toString(),
+                startDate = if (o != null && o.unit == f.unit.name && o.step == f.step && o.everyMonths == f.everyMonths && Money(o.amountPaise) == m && o.riseBp == pct && o.riseMonth == (if (pct != null) f.riseMonth else null) && o.dayOfMonth == f.day) o.startDate
+                    else (if (f.start.isBefore(today) && (f.unit == Every.MONTH || f.unit == Every.YEAR)) today else f.start).toString(),
+                unit = f.unit.name, step = f.step, timeMinutes = f.time?.let { it.hour * 60 + it.minute },
+                toAccountId = if (f.kind == RecurringKind.TRANSFER) f.toAccountId else null,
                 endDate = f.endDate?.toString(),
                 maxCount = f.maxCount?.let { if (o != null) (it - f.posted).coerceAtLeast(0) else it },
                 riseBp = pct, riseMonth = if (pct != null) f.riseMonth else null,
@@ -387,7 +414,7 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
             // Keep the original count when the schedule did not restart.
             var fixed = if (o != null && e.startDate == o.startDate) e.copy(maxCount = f.maxCount) else e
             // Made from an existing transaction: that transaction is the first payment.
-            val link = linkTxn?.takeIf { o == null && it.second.dayOfMonth == f.day }
+            val link = linkTxn?.takeIf { o == null && it.second == f.start }
             if (link != null) fixed = fixed.copy(startDate = link.second.toString())
             val rid = repo.saveRecurring(fixed, f.tagIds)
             if (link != null) repo.linkToRecurring(link.first, rid, link.second)
@@ -445,38 +472,44 @@ fun RecurringEditScreen(s: RecurringEditState, vm: RecurringEditVm, back: () -> 
             Column {
                 Text(f.name.ifBlank { "New item" }, style = T.title, color = Ink.text)
                 Text(
-                    (f.money?.let { app.trackit.core.format.Rupees.format(it) } ?: "₹0") + if (f.everyMonths == 1) " a month" else if (f.everyMonths == 12) " a year" else " every ${f.everyMonths} months",
-                    style = T.amountM, color = Ink.textSecondary,
+                    (f.money?.let { app.trackit.core.format.Rupees.format(it) } ?: "₹0") + " · " + f.text.replaceFirstChar { it.lowercase() },
+                    style = T.body, color = Ink.textSecondary, maxLines = 2,
                 )
             }
         }
         InkField(f.name, { n -> vm.update { it.copy(name = n) } }, "Name, e.g. Rent or Netflix")
-        val kinds = listOf(RecurringKind.BILL, RecurringKind.SUBSCRIPTION, RecurringKind.INVESTMENT, RecurringKind.INCOME)
-        Segmented(listOf("Bill", "Subscription", "Invest", "Income"), kinds.indexOf(f.kind), { i -> vm.update { it.copy(kind = kinds[i], categoryId = null) } })
-        InkField(f.amount, vm::setAmount, "Amount in ₹", keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        if (f.kind != RecurringKind.INVESTMENT) {
-            CapsLabel("Category")
-            ChipFlow {
-                for (c in s.categories) Chip(c.name, c.id == f.categoryId, { vm.update { it.copy(categoryId = c.id) } }, colorOf(c.color))
-                Chip("+ New", false, { go(Routes.newItem("category")) })
-            }
-        }
-        CapsLabel("Tags")
+        val kinds = listOf(RecurringKind.BILL, RecurringKind.SUBSCRIPTION, RecurringKind.INVESTMENT, RecurringKind.INCOME, RecurringKind.TRANSFER)
         ChipFlow {
-            for (t in s.tags) Chip(t.name, t.id in f.tagIds, { vm.toggleTag(t.id) }, colorOf(t.color))
-            Chip("+ New tag", false, { go(Routes.newItem("tag")) })
+            listOf("Bill", "Subscription", "Invest", "Income", "Transfer").forEachIndexed { i, l -> Chip(l, f.kind == kinds[i], { vm.update { it.copy(kind = kinds[i], categoryId = null) } }) }
+        }
+        InkField(f.amount, vm::setAmount, "Amount in ₹", keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        if (f.kind != RecurringKind.INVESTMENT && f.kind != RecurringKind.TRANSFER) {
+            Text("Category", style = T.body, color = Ink.textSecondary)
+            val byId = s.categories.associateBy { it.id }
+            CategoryGrid((listOfNotNull(f.categoryId) + s.categories.map { it.id }).distinct().mapNotNull { byId[it] }.take(9), f.categoryId, { c -> vm.update { it.copy(categoryId = c) } }, { picker = "category" })
+        }
+        if (f.kind != RecurringKind.TRANSFER) {
+            Text("Tags", style = T.body, color = Ink.textSecondary)
+            ChipFlow {
+                for (t in s.tags) Chip(t.name, t.id in f.tagIds, { vm.toggleTag(t.id) }, colorOf(t.color))
+                Chip("New tag", false, { go(Routes.newItem("tag")) }, leading = TrackitIcons.Plus)
+            }
         }
         InkCard(padding = PaddingValues(0.dp)) {
             Column {
                 val acc = s.accounts.firstOrNull { it.id == f.accountId }?.let(Lookups::accountName) ?: "Choose"
-                FieldRow(TrackitIcons.Bank, if (f.kind == RecurringKind.INCOME) "Into" else "Paid from", acc, { picker = "account" }, valueColor = if (f.accountId == null) Ink.textMuted else Ink.text)
+                FieldRow(TrackitIcons.Bank, when (f.kind) { RecurringKind.INCOME -> "Into"; RecurringKind.TRANSFER -> "From"; else -> "Paid from" }, acc, { picker = "account" }, valueColor = if (f.accountId == null) Ink.textMuted else Ink.text)
+                if (f.kind == RecurringKind.TRANSFER) {
+                    Divider(Modifier.padding(horizontal = 16.dp))
+                    FieldRow(TrackitIcons.Bank, "To", s.accounts.firstOrNull { it.id == f.toAccountId }?.let(Lookups::accountName) ?: "Choose", { picker = "to" }, valueColor = if (f.toAccountId == null) Ink.textMuted else Ink.text)
+                }
                 if (f.kind == RecurringKind.INVESTMENT) {
                     Divider(Modifier.padding(horizontal = 16.dp))
                     FieldRow(TrackitIcons.Trend, "Adds to", s.holdings.firstOrNull { it.id == f.holdingId }?.name ?: "No holding", { picker = "holding" },
                         valueColor = if (f.holdingId == null) Ink.textMuted else Ink.text)
                 }
                 Divider(Modifier.padding(horizontal = 16.dp))
-                FieldRow(TrackitIcons.Calendar, "Repeats", when (f.everyMonths) { 1 -> "Every month on the ${ordinal(f.day)}"; 12 -> "Every year on the ${ordinal(f.day)}"; else -> "Every ${f.everyMonths} months on the ${ordinal(f.day)}" }, { picker = "every" })
+                FieldRow(TrackitIcons.Calendar, "Repeats", f.text, { picker = "every" })
                 Divider(Modifier.padding(horizontal = 16.dp))
                 FieldRow(TrackitIcons.Clock, "Ends", when { f.endDate != null -> Fmt.date(f.endDate, s.today); f.maxCount != null -> "After ${f.maxCount} payments"; else -> "Never" }, { picker = "ends" })
             }
@@ -508,8 +541,11 @@ fun RecurringEditScreen(s: RecurringEditState, vm: RecurringEditVm, back: () -> 
 
     when (picker) {
         "account" -> PickerDialog("Account", listOf<AccountEntity?>(null) + s.accounts, { it?.let(Lookups::accountName) ?: "None" }, { a -> vm.update { it.copy(accountId = a?.id) }; picker = "" }, { picker = "" })
+        "to" -> PickerDialog("To", s.accounts.filter { it.id != f.accountId }, { Lookups.accountName(it) }, { a -> vm.update { it.copy(toAccountId = a.id) }; picker = "" }, { picker = "" })
+        "category" -> CategoryPicker(s.categories, f.categoryId, { c -> vm.update { it.copy(categoryId = c) }; picker = "" },
+            { picker = ""; go(Routes.newItem(if (f.kind == RecurringKind.INCOME) "income" else "category")) }, { picker = "" })
         "holding" -> PickerDialog("Adds to", listOf<HoldingEntity?>(null) + s.holdings, { it?.name ?: "No holding" }, { h -> vm.update { it.copy(holdingId = h?.id) }; picker = "" }, { picker = "" })
-        "every" -> PickerDialog("How often", listOf(1, 2, 3, 6, 12), { when (it) { 1 -> "Every month"; 12 -> "Every year"; else -> "Every $it months" } }, { n -> vm.update { it.copy(everyMonths = n) }; picker = "day" }, { picker = "" })
+        "every" -> RepeatSheet(f.spec, { r -> vm.update { it.withSpec(r) } }) { picker = "" }
         "day" -> PickerDialog("On which day", (1..31).toList(), { if (it >= 29) "${ordinal(it)} (or the last day)" else ordinal(it) }, { d -> vm.update { it.copy(day = d) }; picker = "" }, { picker = "" })
         "riseMonth" -> PickerDialog("Rises in", Month.entries.toList(), { it.getDisplayName(TextStyle.FULL, Locale.ENGLISH) }, { m -> vm.update { it.copy(riseMonth = m.value) }; picker = "" }, { picker = "" })
         "ends" -> PickerDialog("Ends", listOf(0, -1, 3, 6, 12, 24, 36, 60), {

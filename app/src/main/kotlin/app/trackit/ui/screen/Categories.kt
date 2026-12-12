@@ -151,7 +151,7 @@ data class ItemForm(
 
 /** New or edit tag and category (CT-1, CT-5, CT-6, CT-7). */
 class ItemVm(private val repo: Repo, private val bus: Bus, kind: String, id: Long) : ViewModel() {
-    val form = MutableStateFlow(ItemForm(kind = if (kind == "tag") "tag" else "category", id = id, loaded = id == 0L))
+    val form = MutableStateFlow(ItemForm(kind = if (kind == "tag") "tag" else "category", id = id, loaded = id == 0L, catKind = if (kind == "income") CategoryKind.INCOME else CategoryKind.SPEND))
     val categories = repo.observeCategories().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val done = MutableStateFlow(false)
     val inUse = MutableStateFlow(0)
@@ -195,7 +195,7 @@ class ItemVm(private val repo: Repo, private val bus: Bus, kind: String, id: Lon
             try {
                 val id = if (f.kind == "tag") repo.saveTag(TagEntity(f.id, f.name, f.color), f.suggestFor)
                 else {
-                    val budget = if (f.budgetMode == BudgetMode.AMOUNT) Money.parsePositive(f.budget)?.paise else null
+                    val budget = if (f.budgetMode != BudgetMode.NONE) Money.parsePositive(f.budget)?.paise else null
                     if (f.budgetMode == BudgetMode.AMOUNT && budget == null) { form.update { it.copy(error = "Enter a monthly budget, or pick No budget.") }; return@launch }
                     repo.saveCategory(CategoryEntity(f.id, f.name, f.color, f.catKind, if (f.catKind == CategoryKind.INCOME) BudgetMode.NONE else f.budgetMode, budget, f.sort, f.archived, f.icon.ifBlank { app.trackit.core.categorise.CategoryLooks.guess(f.name).icon }))
                 }
@@ -257,22 +257,11 @@ fun ItemScreen(f: ItemForm, cats: List<CategoryEntity>, inUse: Int, vm: ItemVm, 
             }
         },
     ) {
-        if (f.id == 0L) Segmented(listOf("Tag", "Category"), if (isTag) 0 else 1, { vm.setKind(if (it == 0) "tag" else "category") })
+        if (f.id == 0L) Segmented(listOf("Category", "Tag"), if (isTag) 1 else 0, { vm.setKind(if (it == 1) "tag" else "category") })
         Text("Name", style = T.label, color = Ink.textSecondary)
         InkField(f.name, vm::setName, if (isTag) "e.g. Flat" else "e.g. Pets")
-        CapsLabel("Colour")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            for (c in Palette.choices) {
-                val on = c == f.color
-                Box(
-                    Modifier.weight(1f).height(40.dp).clip(CircleShape)
-                        .border(if (on) 3.dp else 0.dp, if (on) Ink.text else Ink.bg, CircleShape)
-                        .padding(if (on) 4.dp else 0.dp).clip(CircleShape).background(colorOf(c))
-                        .clickable(role = Role.RadioButton) { vm.setColor(c) }
-                        .semantics { selected = on; contentDescription = "Colour" },
-                )
-            }
-        }
+        Text("Colour", style = T.body, color = Ink.textSecondary)
+        app.trackit.ui.component.ColourRow(f.color, vm::setColor)
         if (isTag) {
             CapsLabel("Suggest it for")
             ChipFlow { for (c in cats.filter { it.kind == CategoryKind.SPEND }) Chip(c.name, c.id in f.suggestFor, { vm.toggleSuggest(c.id) }) }
@@ -282,7 +271,7 @@ fun ItemScreen(f: ItemForm, cats: List<CategoryEntity>, inUse: Int, vm: ItemVm, 
                 TagPill(f.name.ifBlank { "Tag" }, colorOf(f.color))
             }
         } else {
-            CapsLabel("Icon")
+            Text("Icon", style = T.body, color = Ink.textSecondary)
             val shownIcon = f.icon.ifBlank { app.trackit.core.categorise.CategoryLooks.guess(f.name).icon }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (row in app.trackit.ui.theme.AppIcons.picker.chunked(7)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -299,15 +288,22 @@ fun ItemScreen(f: ItemForm, cats: List<CategoryEntity>, inUse: Int, vm: ItemVm, 
                 }
             }
             if (isMisc) Text("Miscellaneous holds anything without a category, so it can't be deleted.", style = T.small, color = Ink.textMuted)
-            CapsLabel("Kind")
+            Text("Kind", style = T.body, color = Ink.textSecondary)
             Segmented(listOf("Spending", "Income"), if (f.catKind == CategoryKind.SPEND) 0 else 1, { vm.setCatKind(if (it == 0) CategoryKind.SPEND else CategoryKind.INCOME) })
             if (f.catKind == CategoryKind.SPEND) {
-                CapsLabel("Monthly budget")
-                Segmented(listOf("Amount", "Fixed", "No budget"), when (f.budgetMode) { BudgetMode.AMOUNT -> 0; BudgetMode.FIXED -> 1; BudgetMode.NONE -> 2 },
+                Text("Monthly budget", style = T.body, color = Ink.textSecondary)
+                Segmented(listOf("Amount", "Fixed", "None"), when (f.budgetMode) { BudgetMode.AMOUNT -> 0; BudgetMode.FIXED -> 1; BudgetMode.NONE -> 2 },
                     { vm.setBudgetMode(listOf(BudgetMode.AMOUNT, BudgetMode.FIXED, BudgetMode.NONE)[it]) })
                 when (f.budgetMode) {
-                    BudgetMode.AMOUNT -> InkField(f.budget, vm::setBudget, "₹ a month", keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    BudgetMode.FIXED -> Text("Covered by repeating items like rent and subscriptions.", style = T.small, color = Ink.textMuted)
+                    BudgetMode.AMOUNT -> {
+                        Text("A limit you try to stay under each month.", style = T.body, color = Ink.textSecondary)
+                        InkField(f.budget, vm::setBudget, "₹ a month", keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    }
+                    BudgetMode.FIXED -> {
+                        // R3-26: say what Fixed means in one line.
+                        Text("Same amount every month, like rent. Enter that amount.", style = T.body, color = Ink.textSecondary)
+                        InkField(f.budget, vm::setBudget, "₹ every month", keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    }
                     BudgetMode.NONE -> {}
                 }
             }

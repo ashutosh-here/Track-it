@@ -65,7 +65,8 @@ data class Lookups(
 
         fun accountName(a: AccountEntity): String = when (a.kind) {
             AccountKind.CASH -> a.name
-            else -> if (a.last4 != null && !a.name.contains(a.last4)) "${a.name} ${a.last4}" else a.name
+            // A name the owner gave is shown as it is (R3-6); a name read from SMS gets its digits.
+            else -> if (a.origName == null && a.last4 != null && !a.name.contains(a.last4)) "${a.name} ${a.last4}" else a.name
         }
     }
 }

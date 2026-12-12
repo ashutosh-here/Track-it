@@ -210,7 +210,8 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
             ) {
                 // Four options share a phone's width, so they take a smaller size to keep space around each word.
                 val style = if (options.size >= 4) T.bodyM.copy(fontSize = T.label.fontSize) else T.bodyM
-                Text(o, style = style, color = if (on) Ink.text else Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+                // Shrinks rather than spill or cut mid-word at large font sizes (R3-33).
+                FitText(o, style, if (on) Ink.text else Ink.textSecondary, Modifier.padding(horizontal = 4.dp), tag = Tags.BUTTON)
             }
         }
     }

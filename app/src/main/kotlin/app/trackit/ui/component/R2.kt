@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -156,11 +157,41 @@ fun HideChoices(h: HideState, onChange: (wealth: Boolean, spends: Boolean, txns:
 @Composable
 fun HideSheet(h: HideState, onChange: (Boolean, Boolean, Boolean) -> Unit, onDone: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDone, containerColor = Ink.surface) {
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("When the eye is closed, hide", style = T.title, color = Ink.text)
-            HideChoices(h, onChange)
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Hide amounts", style = T.titleS, color = Ink.text)
+            Text("Tap the eye to turn hiding on or off. It hides what you tick here.", style = T.body, color = Ink.textSecondary)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.surfaceRaised).padding(horizontal = 16.dp)) {
+                HideRow("trend", Ink.wealth, "Wealth", "Net worth, balances, investments", h.wealth) { onChange(it, h.spends, h.txns) }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.outline))
+                HideRow("pie", Ink.spend, "Spends", "Budget, totals; shows percent instead", h.spends) { onChange(h.wealth, it, h.txns) }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.outline))
+                HideRow("receipt", Ink.textSecondary, "Transactions", "Amounts in lists", h.txns) { onChange(h.wealth, h.spends, it) }
+            }
             PrimaryButton("Done", onDone, Modifier.fillMaxWidth())
         }
+    }
+}
+
+/** One choice in the Hide sheet (R3-48): icon, what it hides, and a checkbox. */
+@Composable
+private fun HideRow(icon: String, color: Color, title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Checkbox) { onChange(!checked) }
+            .semantics { toggleableState = ToggleableState(checked); role = Role.Checkbox }.padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(AppIcons.get(icon), null, tint = color, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = T.bodyM, color = Ink.text)
+            Text(sub, style = T.small, color = Ink.textMuted)
+        }
+        Box(
+            Modifier.size(26.dp).clip(RoundedCornerShape(8.dp))
+                .background(if (checked) Ink.wealth else Color.Transparent)
+                .border(2.dp, if (checked) Ink.wealth else Ink.outlineStrong, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) { if (checked) Icon(AppIcons.get("check"), null, tint = Ink.onWealth, modifier = Modifier.size(18.dp)) }
     }
 }
 

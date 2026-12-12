@@ -1,5 +1,10 @@
 package app.trackit.ui.screen
 
+import app.trackit.ui.component.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
+import app.trackit.data.observeAlreadyImported
+import app.trackit.data.categoryUsage
 import android.Manifest
 import android.content.Context
 import android.os.Build
@@ -261,11 +266,23 @@ data class ReviewState(
     val loaded: Boolean = false,
     /** Repeating items set to wait for a look (RC-2). */
     val due: List<app.trackit.data.DueItem> = emptyList(),
-)
+    val usage: List<Long> = emptyList(),
+    /** Bank SMS that were already in the Axio import, so not counted (R3-7). */
+    val alreadyImported: Int = 0,
+) {
+    /** Four squares and More (R3-13): the picked one first, then the most used of the right kind. */
+    fun tiles(i: ReviewItem): List<CategoryEntity> {
+        val kind = if (i.type == TxnType.INCOME) CategoryKind.INCOME else CategoryKind.SPEND
+        val byId = categories.associateBy { it.id }
+        return (listOfNotNull(i.categoryId) + usage + categories.map { it.id }).distinct().mapNotNull { byId[it] }.filter { it.kind == kind }.take(4)
+    }
+}
 
 class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val bus: Bus) : ViewModel() {
     /** Changes made on the screen before confirming, by SMS id. */
     private val edits = MutableStateFlow<Map<Long, Pair<Long?, Set<Long>>>>(emptyMap())
+    private val usage = MutableStateFlow<List<Long>>(emptyList())
+    init { viewModelScope.launch { usage.value = runCatching { repo.categoryUsage() }.getOrDefault(emptyList()) } }
 
     val state: StateFlow<ReviewState> = combine(inbox.observePending(), repo.observeCategories(), repo.observeTags(), repo.observeAccounts(), combine(repo.observeRecurring(), edits, repo.observeDueToReview()) { r, e, d -> Triple(r, e, d) }) { pending, cats, tags, accs, (rec, ed, due) ->
         ReviewState(
@@ -289,9 +306,16 @@ class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val 
             },
             categories = cats.filter { !it.archived }, tags = tags, loaded = true, due = due,
         )
+    }.combine(combine(usage, repo.observeAlreadyImported()) { u, n -> u to n }) { st, (u, n) ->
+        st.copy(usage = u, alreadyImported = n)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewState())
 
     fun setCategory(id: Long, cat: Long?) = edits.update { it + (id to (cat to (it[id]?.second ?: state.value.items.firstOrNull { i -> i.rec.id == id }?.tagIds ?: emptySet()))) }
+
+    fun toggleTag(id: Long, tag: Long) = edits.update {
+        val cur = it[id] ?: ((state.value.items.firstOrNull { i -> i.rec.id == id }?.let { i -> i.categoryId to i.tagIds }) ?: (null to emptySet()))
+        it + (id to (cur.first to (if (tag in cur.second) cur.second - tag else cur.second + tag)))
+    }
 
     fun confirm(i: ReviewItem, asTransfer: Boolean = false) {
         viewModelScope.launch {
@@ -345,18 +369,26 @@ class ReviewVm(private val repo: Repo, private val inbox: SmsInbox, private val 
 fun ReviewRoute(vm: ReviewVm, back: () -> Unit, go: (String) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     var pick by remember { mutableStateOf<ReviewItem?>(null) }
-    ScreenFrame(top = { TopBar("", back) { if (s.items.size > 1) TextAction("Confirm all", vm::confirmAll, Ink.wealth) } }) {
-        val n = s.items.size + s.due.size
-        Text(when (n) { 0 -> "All checked"; 1 -> "1 new transaction"; else -> "$n new transactions" }, style = T.display, color = Ink.text)
-        Text(if (n == 0) "Nothing to check. New bank SMS show up here." else if (s.items.isEmpty()) "Repeating items waiting for a look." else "From your bank SMS. Confirm or fix each.", style = T.body, color = Ink.textSecondary)
+    val n = s.items.size + s.due.size
+    ScreenFrame(top = {
+        Bar3(when (n) { 0 -> "All checked"; else -> "$n to check" }, back, over = if (s.alreadyImported > 0) "${s.alreadyImported} already in your import, skipped" else null) {
+            if (s.items.size > 1) TextAction("Confirm all", vm::confirmAll, Ink.wealth)
+        }
+    }) {
+        if (n == 0) Text("Nothing to check. New bank SMS show up here.", style = T.body, color = Ink.textSecondary)
         for (d in s.due) DueCard(d, { vm.postDue(d) }, { vm.skipDue(d) })
-        for (i in s.items) ReviewCard(i, s.categories, s, { pick = i }, { vm.confirm(i) }, { vm.confirm(i, asTransfer = true) }, { vm.trackMonthly(i, go) }, { vm.dismiss(i) }, { yes -> vm.answer(i, yes) })
+        for (i in s.items) ReviewCard(i, s, { pick = i }, { c -> vm.setCategory(i.rec.id, c) }, { t -> vm.toggleTag(i.rec.id, t) }, { go(Routes.newItem("tag")) },
+            { vm.confirm(i) }, { vm.confirm(i, asTransfer = true) }, { vm.trackMonthly(i, go) }, { vm.dismiss(i) }, { yes -> vm.answer(i, yes) })
         Spacer(Modifier.height(16.dp))
     }
-    pick?.let { i ->
-        val kind = if (i.type == TxnType.INCOME || i.type == TxnType.REFUND) CategoryKind.INCOME else CategoryKind.SPEND
-        val options = s.categories.filter { it.kind == kind || i.type == TxnType.REFUND }
-        PickerDialog("Category", options, { it.name }, { c -> vm.setCategory(i.rec.id, c.id); pick = null }, { pick = null })
+    pick?.let { p ->
+        val i = s.items.firstOrNull { it.rec.id == p.rec.id } ?: p
+        val kind = if (i.type == TxnType.INCOME) CategoryKind.INCOME else CategoryKind.SPEND
+        CategorySheet(
+            s.categories.filter { it.kind == kind }, i.categoryId, { c -> vm.setCategory(i.rec.id, c) },
+            { pick = null; go(Routes.newItem(if (kind == CategoryKind.INCOME) "income" else "category")) }, { pick = null },
+            tags = s.tags, tagIds = i.tagIds, onTag = { t -> vm.toggleTag(i.rec.id, t) }, onNewTag = { pick = null; go(Routes.newItem("tag")) },
+        )
     }
 }
 
@@ -365,50 +397,85 @@ private fun DueCard(d: app.trackit.data.DueItem, post: () -> Unit, skip: () -> U
     val today = java.time.LocalDate.now()
     InkCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Tile("repeat", Ink.textSecondary)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(d.name, style = T.bodyM, color = Ink.text)
-                Text("Repeating · due ${Fmt.date(d.due, today).let { if (it == "Today" || it == "Yesterday") it.lowercase() else it }}", style = T.small, color = Ink.textMuted)
+                Text(d.name, style = T.bodyM, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Repeating · due ${Fmt.date(d.due, today).let { if (it == "Today" || it == "Yesterday") it.lowercase() else it }}", style = T.small, color = Ink.textMuted, maxLines = 1)
             }
-            Text(app.trackit.core.format.Rupees.format(d.amount), style = T.amountS, color = if (d.kind == app.trackit.data.RecurringKind.INCOME) Ink.wealth else Ink.text)
+            Text(app.trackit.core.format.Rupees.format(d.amount), style = T.amountS, color = if (d.kind == app.trackit.data.RecurringKind.INCOME) Ink.wealth else Ink.text, maxLines = 1)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SecondaryButton("Skip this time", skip, Modifier.weight(1f))
-            PrimaryButton("Post it", post, Modifier.weight(1f))
-        }
+        ButtonPair("Skip this time", skip, "Post it", post)
     }
 }
 
+private val BLUE = androidx.compose.ui.graphics.Color(0xFF7FA7F5)
+
+@Composable
+private fun Badge(text: String, color: androidx.compose.ui.graphics.Color) =
+    Text(text, style = T.labelM, color = color, maxLines = 1, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 3.dp))
+
+/** One SMS to check (R3-5, R3-12, R3-13): spends pick from squares and tags; refunds, card bills and transfers ask no category. */
 @Composable
 private fun ReviewCard(
-    i: ReviewItem, cats: List<CategoryEntity>, s: ReviewState,
-    pickCategory: () -> Unit, confirm: () -> Unit, transfer: () -> Unit, track: () -> Unit, dismiss: () -> Unit, answer: (Boolean) -> Unit,
+    i: ReviewItem, s: ReviewState,
+    more: () -> Unit, setCategory: (Long) -> Unit, toggleTag: (Long) -> Unit, newTag: () -> Unit,
+    confirm: () -> Unit, transfer: () -> Unit, track: () -> Unit, dismiss: () -> Unit, answer: (Boolean) -> Unit,
 ) {
     val r = i.rec
     val credit = i.type == TxnType.INCOME || i.type == TxnType.REFUND
+    val move = i.type == TxnType.CARD_PAYMENT || i.type == TxnType.TRANSFER
+    val time = java.time.Instant.ofEpochMilli(r.receivedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+    val today = java.time.LocalDate.now()
+    val whenText = if (time.toLocalDate() == today) Fmt.time(time) else Fmt.date(time.toLocalDate(), today)
+    val cat = s.categories.firstOrNull { it.id == i.categoryId }
+    val money = app.trackit.core.format.Rupees.format(Money(r.amountPaise ?: 0))
     InkCard(padding = PaddingValues(16.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("review_card")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LetterAvatar(r.payee ?: "?", if (credit) Ink.wealth else Ink.spend)
+                when {
+                    i.type == TxnType.CARD_PAYMENT -> Tile("card", BLUE, 44.dp)
+                    i.type == TxnType.REFUND -> Tile("back", Ink.wealth, 44.dp)
+                    i.type == TxnType.TRANSFER -> Tile("swap", BLUE, 44.dp)
+                    cat != null && !credit -> CategoryIcon(cat.icon, colorOf(cat.color), 44.dp)
+                    else -> LetterAvatar(r.payee ?: r.bank ?: "?", if (credit) BLUE else Ink.spend, 44.dp)
+                }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(r.payee ?: "Unknown", style = T.bodyM, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val title = when {
+                        i.type == TxnType.CARD_PAYMENT -> "Card bill paid"
+                        i.type == TxnType.REFUND -> (r.payee?.let { "$it refund" } ?: "Refund")
+                        else -> r.payee ?: if (credit) "Money received" else "Unknown"
+                    }
+                    Text(title, style = T.bodyM.copy(fontSize = 17.sp), color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val what = when {
                         i.recurringName != null -> "${i.recurringName} · ${i.accountLabel}"
                         i.subscription -> "Auto-debit · ${i.accountLabel}"
-                        i.type == TxnType.REFUND -> "Refund · ${i.accountLabel}"
-                        credit -> "Credit · ${i.accountLabel}"
                         else -> i.accountLabel
                     }
-                    Text("$what · ${Fmt.time(r.receivedAt.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime() })}", style = T.label, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("$what · $whenText", style = T.label, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text((if (credit) "+" else "") + app.trackit.core.format.Rupees.format(Money(r.amountPaise ?: 0)), style = T.amount, color = if (credit) Ink.wealth else Ink.text)
+                Spacer(Modifier.width(8.dp))
+                Text((if (credit) "+" else "") + money, style = T.amount, maxLines = 1,
+                    color = when { move -> BLUE; credit -> Ink.wealth; else -> Ink.text })
             }
-            SmsBody(r.body, if (i.question) i.accountLabel else null)
-            if (i.question && i.pairBody != null) SmsBody(i.pairBody, i.pairLabel ?: i.transferLabel)
+            when (i.type) {
+                TxnType.CARD_PAYMENT -> {
+                    Badge("Bill payment", BLUE)
+                    Text(i.transferLabel?.let { "Paired with $money out of $it. Not income." } ?: "Money paid into your card. Not spending, not income.", style = T.body, color = Ink.textSecondary)
+                }
+                TxnType.REFUND -> {
+                    Badge("Refund", Ink.wealth)
+                    Text(cat?.takeIf { it.kind == CategoryKind.SPEND }?.let { "Goes back to ${it.name}. Lowers that spending." } ?: "Lowers your spending. Not income.", style = T.body, color = Ink.textSecondary)
+                }
+                else -> {}
+            }
+            SmsBody(r, whenText)
+            if (i.question && i.pairBody != null) SmsBody(null, null, i.pairBody, i.pairLabel ?: i.transferLabel)
             if (i.question) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surfaceRaised).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     val other = i.transferLabel?.let { "your $it" } ?: "another account of yours"
                     Text(
@@ -416,62 +483,58 @@ private fun ReviewCard(
                         else "The same amount left $other just before. Is this a transfer between your accounts?",
                         style = T.body, color = Ink.text,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SecondaryButton("No, keep separate", { answer(false) }, Modifier.weight(1f))
-                        PrimaryButton("Yes, it's a transfer", { answer(true) }, Modifier.weight(1f))
-                    }
-                    Text("Your answer is remembered for these two accounts.", style = T.label, color = Ink.textMuted)
+                    ButtonPair("Keep separate", { answer(false) }, "Transfer", { answer(true) })
+                    Text("I remember your answer for these two accounts.", style = T.small, color = Ink.textMuted)
                 }
-                Row { Spacer(Modifier.weight(1f)); TextAction("Not a transaction", dismiss, Ink.textMuted) }
                 return@Column
             }
-            if (i.transferLabel != null) {
+            if (i.transferLabel != null && i.type != TxnType.CARD_PAYMENT && i.type != TxnType.TRANSFER) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(TrackitIcons.Transfer, null, tint = Ink.textSecondary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(if (i.type == TxnType.EXPENSE) "Moved to your ${i.transferLabel}" else "Moved from your ${i.transferLabel}", style = T.body, color = Ink.textSecondary, modifier = Modifier.weight(1f))
-                    ActionPill("Transfer", TrackitIcons.Check, transfer)
+                    Text(if (i.type == TxnType.EXPENSE) "Moved to your ${i.transferLabel}?" else "Moved from your ${i.transferLabel}?", style = T.body, color = Ink.textSecondary, modifier = Modifier.weight(1f), maxLines = 2)
+                    SmallButton("It's a transfer", transfer)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                val c = cats.firstOrNull { it.id == i.categoryId }
-                Row(
-                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, Ink.outlineStrong, RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Button, onClick = pickCategory).padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (c != null) { Dot(colorOf(c.color)); Spacer(Modifier.width(10.dp)) }
-                    Text(c?.name ?: "Pick a category", style = T.body, color = if (c == null) Ink.textMuted else Ink.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(TrackitIcons.ChevronRight, null, tint = Ink.textMuted, modifier = Modifier.size(16.dp))
+            if (i.type == TxnType.EXPENSE || i.type == TxnType.INCOME) {
+                if (i.type == TxnType.INCOME) Text("Income category", style = T.body, color = Ink.textSecondary)
+                CategoryGrid(s.tiles(i), i.categoryId, setCategory, more)
+                ChipFlow {
+                    for (t in s.tags.filter { it.id in i.tagIds || s.tags.size <= 3 }) Chip(t.name, t.id in i.tagIds, { toggleTag(t.id) }, colorOf(t.color))
+                    Chip(if (s.tags.size > 3) "Tags" else "Tag", false, if (s.tags.size > 3) more else newTag, leading = TrackitIcons.Plus)
                 }
-                if (i.subscription) ActionPill("Track monthly", TrackitIcons.Repeat, track) else ActionPill("Confirm", TrackitIcons.Check, confirm)
             }
-            if (i.tagIds.isNotEmpty()) ChipFlow { for (t in s.tags.filter { it.id in i.tagIds }) app.trackit.ui.component.TagPill(t.name, colorOf(t.color)) }
-            Row {
-                if (i.subscription) TextAction("Just confirm", confirm, Ink.textSecondary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextAction("Not a transaction", dismiss, Ink.textSecondary)
                 Spacer(Modifier.weight(1f))
-                TextAction("Not a transaction", dismiss, Ink.textMuted)
+                if (i.subscription) {
+                    TextAction("Just confirm", confirm, Ink.textSecondary)
+                    SmallButton("Track", track, primary = true, icon = "repeat")
+                } else SmallButton("Confirm", confirm, primary = true, icon = "check")
             }
         }
     }
 }
 
-/** The bank's message; tap to see all of it (R2-22). */
+/** The bank's message with its sender and time; Full message opens all of it (R2-22). */
 @Composable
-private fun SmsBody(body: String, label: String?) {
+private fun SmsBody(r: app.trackit.data.SmsRecordEntity?, whenText: String?, bodyText: String? = null, label: String? = null) {
     var open by remember { mutableStateOf(false) }
+    val body = r?.body ?: bodyText ?: ""
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ink.bg)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.bg)
             .clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the full message") { open = !open }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (label != null) Text(label, style = T.small, color = Ink.textMuted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(listOfNotNull(r?.sender?.substringAfter('-')?.take(10) ?: label, whenText).joinToString(" · "), style = T.small, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (open) "Less" else "Full message", style = T.labelM, color = Ink.wealth, maxLines = 1)
+        }
         Text(
-            if (open) body.trim() else body.replace(Regex("\\s+"), " "), style = T.mono, color = Ink.textSecondary,
+            if (open) body.trim() else body.replace(Regex("\\s+"), " "), style = T.body.copy(fontSize = 14.sp), color = Ink.textSecondary,
             maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
         )
-        if (!open) Text("Tap to see the full message", style = T.small, color = Ink.textMuted)
     }
 }
 
