@@ -36,6 +36,7 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --verbose --min-sdk-version 23 track-it.apk | grep "v1 scheme (JAR signing): true"
       - name: App unit and screenshot tests
+        timeout-minutes: 15
         run: ./gradlew :app:testDebugUnitTest -Proborazzi.test.record=true --stacktrace
       - name: Upload APK
         uses: actions/upload-artifact@v4

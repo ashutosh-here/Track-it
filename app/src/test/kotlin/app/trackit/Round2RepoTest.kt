@@ -12,6 +12,7 @@ import app.trackit.data.AccountEntity
 import app.trackit.data.Clock
 import app.trackit.data.Settings
 import app.trackit.data.TxnDraft
+import app.trackit.data.TxnEntity
 import app.trackit.data.cashBalanceNow
 import app.trackit.data.cashId
 import app.trackit.data.emergencyMoney
@@ -22,7 +23,9 @@ import app.trackit.data.netWorthParts
 import app.trackit.data.search
 import app.trackit.data.setBalance
 import app.trackit.data.sureMerges
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -144,8 +147,14 @@ class Round2RepoTest {
         val sbi = account("SBI 6630", "SBI", AccountKind.BANK, "6630")
         val payees = listOf("Swiggy", "Zomato", "Uber", "Big Basket", "Amazon", "Croma", "Apollo Pharmacy", "Shell Petrol")
         val base = LocalDateTime.parse("2025-01-01T09:00")
-        c.db.runInTransaction {
-            runBlocking { for (i in 0 until 5_000) spend(100L + i % 900, payees[i % payees.size], sbi, at = base.plusHours(i.toLong() * 3)) }
+        // Straight into the table, in one transaction on one background thread (saveTxn would wait on the transaction).
+        withContext(Dispatchers.IO) {
+            c.db.runInTransaction {
+                for (i in 0 until 5_000) {
+                    val at = base.plusHours(i.toLong() * 3).atZone(zone).toInstant().toEpochMilli()
+                    c.db.txns().insert(TxnEntity(type = TxnType.EXPENSE, amountPaise = (100L + i % 900) * 100, atMillis = at, payee = payees[i % payees.size], accountId = sbi, note = if (i % 50 == 0) "warm-up" else ""))
+                }
+            }
         }
         c.repo.search("warm")
         val t0 = System.nanoTime()
@@ -153,6 +162,6 @@ class Round2RepoTest {
         val ms = (System.nanoTime() - t0) / 1_000_000
         assertTrue("found ${found.size}", found.isNotEmpty() && found.all { it.payee == "Swiggy" })
         assertTrue("search took $ms ms", ms < 200)
-        assertNotNull(c.repo.search("1,099").firstOrNull())
+        assertTrue("by amount", c.repo.search("999").any { it.amountPaise == 999_00L })
     }
 }
