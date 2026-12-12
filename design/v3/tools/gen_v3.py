@@ -307,12 +307,11 @@ def add_sheet():
     return base.replace("\n</div>\n</x-dc>", sheet(inner) + "\n</div>\n</x-dc>", 1)
 
 # ------------------------------------------------------------------ Add expense / income
-def detail_rows(repeat="Every month on the 13th, 9:00 AM"):
+def detail_rows(repeat="Every month on the 13th, 9:00 AM", budget=True):
     return card(rows([
         (ic("note", MUTED, 20), "Lunch with the team", "Note", ic("chev", MUTED, 18)),
         (ic("repeat", MUTED, 20), repeat, "Repeat", ic("chev", MUTED, 18), {"href": "V3-Repeat.dc.html"}),
-        (ic("pie", MUTED, 20), "Count in my budget", "Turn off for one-off costs", switch(True, "Count in my budget")),
-    ]), 4, 0, "padding: 2px 16px")
+    ] + ([(ic("pie", MUTED, 20), "Count in my budget", "Turn off for one-off costs", switch(True, "Count in my budget"))] if budget else [])), 4, 0, "padding: 2px 16px")
 
 def tags_row():
     return (caption("Tags") + f'<div style="display: flex; gap: 8px; flex-wrap: wrap">{chip("Office", True, "#7AA7FF")}{chip("Flat", colour="#5FD4C8")}'
@@ -342,7 +341,7 @@ def add_income():
             + f'<div style="display: flex; gap: 8px"><div style="flex: 1; min-width: 0">{field("Received in", "Salary account", btile("H", BLUE, 32), "")}</div><div style="flex: 1; min-width: 0">{field("When", "1 Dec, 9:00 AM", tile("clock", SUB, 32), "", href="V3-Date-pick.dc.html")}</div></div>'
             + caption("Income category") + grid(tiles)
             + tags_row().replace(chip("Office", True, "#7AA7FF"), chip("Office", False, "#7AA7FF"))
-            + detail_rows("Every month on the 1st, 9:00 AM"))
+            + detail_rows("Every month on the 1st, 9:00 AM", budget=False))
     return page("Add income", body, 1060, footer=btn("Save income"))
 
 @screen("V3-Repeat.dc.html", "Repeat: how often, from when, until when")
