@@ -68,12 +68,42 @@ object BankDirectory {
         return suffix.replace(prefix.replace(s, ""), "")
     }
 
-    fun bankFor(sender: String): Bank? {
+    /**
+     * The bank behind a sender, from the known list only (R2-1). An unknown header is never guessed into a bank:
+     * "SWIGGY", "ANGELO" or "JIOPAY" stay unknown and are shown under "Other senders", off by default.
+     */
+    fun bankFor(sender: String): Bank? = headers[header(sender)]
+
+    /** Senders that send money-looking messages but are not banks, cards or wallets (R2-1). */
+    private val nonBankWords = listOf("ANGEL", "JIO", "SWIGGY", "ZOMATO", "DHAN", "FCSLTD", "ZEPTO", "BLINKIT", "OLA", "UBER",
+        "GROWW", "ZERODH", "UPSTOX", "CRED", "FLPKRT", "FLIPKT", "MYNTRA", "AIRTEL", "VODA", "BSNL", "IRCTC", "MAKEMT")
+
+    /** True for a sender that is known not to be a bank, card issuer or wallet. */
+    fun isNonBank(sender: String): Boolean {
         val h = header(sender)
-        headers[h]?.let { return it }
-        if (h.length < 4 || h.any { it.isDigit() } && h.count { it.isDigit() } > 3) return null
-        // Fall back to a known header that shares its first five letters, e.g. HDFCBX → HDFC.
-        return headers.entries.firstOrNull { it.key.take(5) == h.take(5) }?.value
+        return headers[h] == null && nonBankWords.any { h.startsWith(it) || h.contains(it) }
+    }
+
+    private val aliases: List<Pair<Regex, Bank>> by lazy {
+        fun r(p: String) = Regex("""(?i)\b(?:$p)\b""")
+        listOf(
+            r("sbi\\s*card") to SBI_CARD, r("state\\s*bank|sbi") to SBI, r("central\\s*bank") to CENTRAL,
+            r("hdfc") to HDFC, r("icici") to ICICI, r("axis") to AXIS, r("kotak|kmbl") to KOTAK,
+            r("union\\s*bank|ubi") to UNION, r("bank\\s*of\\s*baroda|bob") to BOB, r("punjab\\s*national|pnb") to PNB,
+            r("canara") to CANARA, r("indusind") to INDUSIND, r("yes\\s*bank") to YES, r("idfc") to IDFC,
+            r("au(?:\\s*small\\s*finance)?(?:\\s*bank)?|aubank") to AU, r("federal") to FEDERAL, r("idbi") to IDBI,
+            r("bank\\s*of\\s*india|boi") to BOI, r("indian\\s*bank") to INDIAN,
+            r("rbl") to RBL, r("standard\\s*chartered|stanchart|scb") to SC, r("amex|american\\s*express") to AMEX,
+            r("onecard|one\\s*card") to ONECARD, r("paytm") to PAYTM, r("amazon\\s*pay") to AMAZON, r("phone\\s*pe") to PHONEPE,
+            r("mobikwik") to MOBIKWIK,
+        )
+    }
+
+    /** "HDFC credit 1234", "State Bank of India" or "AU Small Finance Bank" → that bank; null for anything else. */
+    fun bankNamed(text: String): Bank? {
+        val t = text.trim()
+        if (t.isEmpty()) return null
+        return aliases.firstOrNull { it.first.containsMatchIn(t) }?.second
     }
 
     /** A plausible commercial sender (letters only), even if unknown. */

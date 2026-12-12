@@ -1,0 +1,9 @@
+# sender<TAB>body: a messy inbox. Lines starting with # are ignored. Sample numbers only.
+AX-HDFCBK-S	Rs.455.00 spent on HDFC Bank Card x4417 at ZEPTO on 2026-07-20. Avl Lmt Rs.1,20,000. Not you? Call 18002586161
+VM-SBIUPI-S	Dear UPI user A/C X6630 debited by 22000.0 on date 01Jul26 trf to GREEN LEAF APA Refno 512345678901. If not u? call 1800111109. -SBI
+JD-ANGELO-S	Rs 5000 debited from your trading account. Margin available Rs 12,000. Angel One
+VK-JIOPAY-S	Rs. 349.00 paid for recharge of 9000000000 via UPI. Jio
+AD-SWIGGY-S	Rs 380 debited from Swiggy Money for order #88421
+BX-DHANHQ-T	Rs 2,000 credited to your Dhan account
+VM-FCSLTD-S	Your EMI of Rs 1,999 is due on 05-Aug
+AX-HDFCBX-S	Rs.100.00 spent on card x4417 at TEST on 2026-07-21

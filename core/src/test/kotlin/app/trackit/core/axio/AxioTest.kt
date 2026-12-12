@@ -82,8 +82,10 @@ class AxioTest {
     }
 
     @Test fun parsesAccounts() {
-        assertEquals(AccountRef("HDFC Card", "HDFC", AccountKind.CREDIT_CARD, "2222"), AccountParser.parse("HDFC credit 2222"))
-        assertEquals(AccountRef("Axis Bank", "Axis Bank", AccountKind.BANK, "1111"), AccountParser.parse("Axis Bank  1111"))
+        val hdfc = AccountParser.parse("HDFC credit 2222")!!
+        assertEquals("HDFC Card 2222", hdfc.label); assertEquals(AccountKind.CREDIT_CARD, hdfc.kind); assertEquals("2222", hdfc.last4)
+        val axis = AccountParser.parse("Axis Bank  1111")!!
+        assertEquals("Axis 1111", axis.label); assertEquals("Axis", axis.bank); assertEquals(AccountKind.BANK, axis.kind)
         assertEquals(AccountKind.CASH, AccountParser.parse("Cash")!!.kind)
         assertNull(AccountParser.parse("  "))
     }

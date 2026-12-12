@@ -6,6 +6,11 @@ import app.trackit.core.link.LinkKind
 import app.trackit.core.link.LinkTxn
 import app.trackit.core.link.Linker
 
+import app.trackit.core.accounts.AccountKey
+import app.trackit.core.accounts.AccountNames
+import app.trackit.core.categorise.CrKind
+import app.trackit.core.categorise.IncomeHints
+import app.trackit.core.categorise.PayeeKeys
 import app.trackit.core.csv.Csv
 import app.trackit.core.model.AccountKind
 import app.trackit.core.model.CategoryKind
@@ -90,32 +95,23 @@ object AxioReader {
         v.orEmpty().split(',', ';').map { it.trim().trimStart('#').trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
 }
 
-/** An account found in an export (IM-6). */
-data class AccountRef(val label: String, val bank: String, val kind: AccountKind, val last4: String?)
+/**
+ * An account found in an export (IM-6, R2-2). [key] is the normalised bank + kind + digits; it is null when the text
+ * names no known bank, and such an account is only kept if the user says so at import (R2-4).
+ */
+data class AccountRef(val label: String, val bank: String, val kind: AccountKind, val last4: String?, val key: AccountKey? = null) {
+    val known: Boolean get() = key != null
+}
 
 object AccountParser {
-    private val last4 = Regex("""(\d{4})\s*$""")
     fun parse(text: String): AccountRef? {
         val t = text.trim().replace(Regex("""\s+"""), " ")
         if (t.isEmpty()) return null
-        val digits = last4.find(t)?.groupValues?.get(1)
-        val lower = t.lowercase()
-        val kind = when {
-            "credit" in lower -> AccountKind.CREDIT_CARD
-            "debit" in lower -> AccountKind.DEBIT_CARD
-            "wallet" in lower || "paytm" in lower || "amazon pay" in lower -> AccountKind.WALLET
-            "cash" in lower -> AccountKind.CASH
-            else -> AccountKind.BANK
-        }
-        var bank = t.replace(Regex("""(?i)\b(credit|debit|card|wallet)\b"""), " ")
-        if (digits != null) bank = bank.removeSuffix(digits)
-        bank = bank.replace(Regex("""\s+"""), " ").trim().ifEmpty { t }
-        val label = when (kind) {
-            AccountKind.CREDIT_CARD -> "$bank Card"
-            AccountKind.DEBIT_CARD -> "$bank Debit"
-            else -> bank
-        }
-        return AccountRef(label, bank, kind, digits)
+        val k = AccountNames.parse(t)
+        if (k != null) return AccountRef(AccountNames.label(k), k.bank, k.kind, k.last4, k)
+        // Unknown: keep the words as written, minus a trailing "Unknown", as a possible wallet.
+        val label = t.replace(Regex("""(?i)\s*unknown\s*$"""), "").ifBlank { t }
+        return AccountRef(label, label, AccountKind.WALLET, null, null)
     }
 }
 
@@ -136,6 +132,8 @@ data class ImportedTxn(
     val importKey: String,
     /** For a transfer or card payment, the account the money went to (IM-9). */
     val toAccount: AccountRef? = null,
+    /** The export's place was a placeholder, so [payee] must not be learned from (R2-13). */
+    val payeeIsPlaceholder: Boolean = false,
 )
 
 /** Two imported rows the app is not sure belong together (SM-12), by import key. */
@@ -161,7 +159,9 @@ data class ImportPreview(
 data class ImportPlan(val txns: List<ImportedTxn>, val preview: ImportPreview, val accounts: List<AccountRef>, val questions: List<ImportQuestion> = emptyList())
 
 object AxioMapper {
-    private val transferCats = setOf("transfer", "account transfer", "bill payment", "self transfer", "credit card payment")
+    private val transferCats = setOf("transfer", "account transfer", "bill payment", "self transfer", "credit card payment", "atm", "atm withdrawal", "cash withdrawal")
+    /** Axio's "CREDIT" says only that money came in; it gets no category of its own (R2-12 puts it in Miscellaneous). */
+    private val genericIncome = setOf("credit", "income")
     private val unknownCats = setOf("", "unknown", "other", "others", "uncategorized", "uncategorised", "axio")
 
     /** Lower-case letters and digits only, "&" as "and": "FOOD & DRINKS" ↔ "Food and drinks" (IM-4). */
@@ -169,8 +169,10 @@ object AxioMapper {
 
     /** "FOOD & DRINKS" → "Food and drinks". */
     fun displayName(axio: String): String {
-        val s = axio.trim().replace("&", " and ").replace(Regex("""\s+"""), " ").lowercase()
-        return s.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
+        val raw = axio.trim().replace("&", " and ").replace(Regex("""\s+"""), " ")
+        // A two-letter name like "AI" stays as written.
+        if (raw.length <= 2) return raw.uppercase()
+        return raw.lowercase().replaceFirstChar { it.titlecase(Locale.ENGLISH) }
     }
 
     /**
@@ -183,7 +185,7 @@ object AxioMapper {
         val mapped = file.rows.map { r -> mapRow(r, existing, newCats, learned) }
         val linked = linkRows(file.rows, mapped)
         val txns = linked.txns
-        val accounts = file.rows.mapNotNull { AccountParser.parse(it.account) }.distinctBy { it.label.lowercase() + it.last4 }
+        val accounts = file.rows.mapNotNull { AccountParser.parse(it.account) }.distinctBy { it.label.lowercase() + "|" + it.kind + "|" + it.last4 }
         val preview = ImportPreview(
             total = txns.size,
             expenses = txns.count { it.type == TxnType.EXPENSE },
@@ -203,40 +205,70 @@ object AxioMapper {
 
     private fun mapRow(r: AxioRow, existing: Map<String, String>, newCats: MutableMap<String, String>, learned: (String) -> String?): ImportedTxn {
         val catKey = r.category.lowercase().trim()
-        val type = when {
-            r.isDebit && r.expense != false -> TxnType.EXPENSE
-            r.isDebit && catKey in transferCats -> TxnType.TRANSFER
-            r.isDebit -> TxnType.EXPENSE
-            r.income == true -> TxnType.INCOME
-            catKey == "refund" -> TxnType.REFUND
-            else -> TxnType.TRANSFER
+        val account = AccountParser.parse(r.account)
+        val isCash = account?.kind == AccountKind.CASH
+        val isCard = account?.kind == AccountKind.CREDIT_CARD
+        val type = if (r.isDebit) {
+            when {
+                // Axio marks cash spends EXPENSE=No; they are still spending, from the Cash wallet (R2-4, R2-5).
+                isCash -> TxnType.EXPENSE
+                r.expense != false -> TxnType.EXPENSE
+                catKey in transferCats -> TxnType.TRANSFER
+                else -> TxnType.EXPENSE
+            }
+        } else {
+            // Axio's INCOME column is "No" on every real row, so credits are classified by category (R2-10).
+            when (IncomeHints.axioCategory(r.category)) {
+                CrKind.INCOME -> TxnType.INCOME
+                CrKind.REFUND -> TxnType.REFUND
+                CrKind.TRANSFER -> TxnType.TRANSFER
+                CrKind.CARD_BILL -> if (isCard) TxnType.CARD_PAYMENT else TxnType.TRANSFER
+                CrKind.UNKNOWN -> when {
+                    isCard && catKey in unknownCats -> TxnType.CARD_PAYMENT
+                    r.income == true || IncomeHints.looksLikeSalary(r.place + " " + r.note) -> TxnType.INCOME
+                    catKey in unknownCats -> TxnType.INCOME
+                    // A credit in a spending category ("FOOD & DRINKS") is money back.
+                    else -> TxnType.REFUND
+                }
+            }
         }
-        val counts = type == TxnType.EXPENSE && r.expense != false
+        // EXPENSE=No on a non-cash row means the user kept it out of their spending (IM-3).
+        val counts = type == TxnType.EXPENSE && (r.expense != false || isCash)
         val kind = if (type == TxnType.INCOME) CategoryKind.INCOME else CategoryKind.SPEND
+        val placeholder = PayeeKeys.isPlaceholder(r.place)
         var fromSource = false
         val category: String? = when (type) {
-            TxnType.TRANSFER, TxnType.REFUND -> null
-            else -> if (catKey in unknownCats) {
-                learned(r.place)
+            TxnType.TRANSFER, TxnType.CARD_PAYMENT -> null
+            TxnType.REFUND -> if (catKey in unknownCats || catKey == "refund") null else existing[matchKey(r.category)] ?: newCats.getOrPut(matchKey(r.category)) { displayName(r.category) }
+            else -> if (catKey in unknownCats || (type == TxnType.INCOME && catKey in genericIncome)) {
+                if (placeholder) null else learned(r.place)
             } else {
                 fromSource = true
                 existing[matchKey(r.category)] ?: newCats.getOrPut(matchKey(r.category)) { displayName(r.category) }
             }
+        }
+        // A placeholder place ("CASH SPENT", "UPI") is not a payee: fall back to the note, then the category (R2-13).
+        val payee = when {
+            !placeholder -> r.place
+            r.note.isNotBlank() -> r.note
+            category != null -> category
+            else -> r.category.takeIf { it.isNotBlank() }?.let(::displayName) ?: "Cash"
         }
         val time = r.time ?: LocalTime.NOON
         return ImportedTxn(
             type = type,
             amount = r.amount,
             at = LocalDateTime.of(r.date, time),
-            payee = r.place,
-            account = AccountParser.parse(r.account),
+            payee = payee,
+            account = account,
             category = category,
             categoryKind = kind,
             categoryFromSource = fromSource,
             tags = r.tags,
-            note = r.note,
+            note = if (placeholder && payee == r.note) "" else r.note,
             countsInCap = counts,
             importKey = importKey(r),
+            payeeIsPlaceholder = placeholder,
         )
     }
 

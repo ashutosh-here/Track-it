@@ -20,6 +20,15 @@ object PayeeKeys {
     private val nonWord = Regex("""[^a-z ]""")
     private val spaces = Regex("""\s+""")
 
+    private val placeholders = setOf("cash spent", "cash", "upi", "neft", "imps", "rtgs", "atm", "transfer", "payment", "na", "n a",
+        "unknown", "other", "others", "e", "pos", "debit", "credit", "misc", "ach", "nach", "ecs")
+
+    /** A place that names nobody: "CASH SPENT", "UPI", "NEFT", blank, a single letter (R2-13). */
+    fun isPlaceholder(place: String?): Boolean {
+        val s = place?.lowercase()?.replace(Regex("""[^a-z ]"""), " ")?.replace(Regex("""\s+"""), " ")?.trim() ?: return true
+        return s.length < 2 || s in placeholders
+    }
+
     fun findVpa(text: String?): String? = text?.let { vpa.find(it)?.groupValues?.get(1)?.lowercase() }
 
     /** "SWIGGY*ORDER 8842" → "swiggy"; "ZEPTO MARKETPLACE PVT LTD" → "zepto marketplace". */
@@ -59,8 +68,9 @@ object PayeeKeys {
     /** Every key for a transaction, strongest first. */
     fun keysFor(payee: String?, extraText: String? = null, smsBody: String? = null): List<PayeeKey> {
         val out = mutableListOf<PayeeKey>()
+        if (isPlaceholder(payee) && smsBody.isNullOrBlank() && findVpa(extraText) == null) return out
         (findVpa(payee) ?: findVpa(extraText) ?: findVpa(smsBody))?.let { out += PayeeKey(MatchKind.VPA, it) }
-        normaliseName(payee)?.let { out += PayeeKey(MatchKind.NAME, it) }
+        if (!isPlaceholder(payee)) normaliseName(payee)?.let { out += PayeeKey(MatchKind.NAME, it) }
         textTemplate(smsBody)?.let { out += PayeeKey(MatchKind.TEXT, it) }
         return out
     }
