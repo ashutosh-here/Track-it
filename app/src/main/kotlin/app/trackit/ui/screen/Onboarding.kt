@@ -206,7 +206,7 @@ fun ImportScreen(s: ImportState, onboarding: Boolean, back: () -> Unit, pick: ()
                         Icon(TrackitIcons.Warning, null, tint = Ink.warning, modifier = Modifier.size(16.dp).padding(top = 2.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "${p.preview.newCategories.size} new ${if (p.preview.newCategories.size == 1) "category" else "categories"}: ${p.preview.newCategories.joinToString(", ")}. Merge or rename them after.",
+                            "${p.preview.newCategories.size} new ${if (p.preview.newCategories.size == 1) "category" else "categories"}: ${p.preview.newCategories.joinToString(", ")}. ${if (p.preview.newCategories.size == 1) "You can merge or rename it after." else "You can merge or rename them after."}",
                             style = T.label, color = Ink.warning,
                         )
                     }
@@ -218,7 +218,14 @@ fun ImportScreen(s: ImportState, onboarding: Boolean, back: () -> Unit, pick: ()
             InkCard {
                 Text("Imported ${indian(r.added)} transactions", style = T.titleS, color = Ink.text)
                 if (r.duplicates > 0) Text("${indian(r.duplicates)} were already here and were skipped.", style = T.label, color = Ink.textSecondary)
-                Text("${r.newCategories} new categories, ${r.newTags} new tags, ${r.newAccounts} new accounts.", style = T.label, color = Ink.textSecondary)
+                Text(
+                    listOf(
+                        count(r.newCategories, "new category", "new categories"),
+                        count(r.newTags, "new tag", "new tags"),
+                        count(r.newAccounts, "new account", "new accounts"),
+                    ).joinToString(", ") + ".",
+                    style = T.label, color = Ink.textSecondary,
+                )
             }
         }
     }
@@ -230,3 +237,5 @@ private fun Count(label: String, n: Int) {
 }
 
 fun indian(n: Int): String = app.trackit.core.format.Rupees.group(n.toLong())
+
+private fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
