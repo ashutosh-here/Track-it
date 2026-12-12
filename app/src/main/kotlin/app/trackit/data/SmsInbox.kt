@@ -102,20 +102,22 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         else -> AccountKind.BANK
     }
 
-    private fun accountFor(bank: String, kind: AccountKind, last4: String?): Long {
-        val all = db.accounts().all()
-        val found = all.firstOrNull { last4 != null && it.last4 == last4 && it.bank.equals(bank, true) && it.kind == kind }
-            ?: all.firstOrNull { last4 != null && it.last4 == last4 && it.bank.equals(bank, true) }
-            ?: all.firstOrNull { last4 == null && it.bank.equals(bank, true) && it.kind == kind }
-        if (found != null) return found.id
-        val label = when (kind) { AccountKind.CREDIT_CARD -> "Card"; AccountKind.DEBIT_CARD -> "Debit card"; AccountKind.WALLET -> "Wallet"; else -> "Bank" }
-        // "Union Bank" + "Bank" would read "Union Bank Bank".
-        val name = when {
-            kind == AccountKind.WALLET -> bank
-            label == "Bank" && bank.endsWith("Bank", ignoreCase = true) -> bank
-            else -> "$bank $label"
+    /**
+     * The account an SMS belongs to (R2-2): bank + kind + last 4 digits. Masked digits that fit more than one account
+     * give null, so the review screen asks. Only known banks make accounts (R2-1, R2-4).
+     */
+    private fun accountFor(bank: String, kind: AccountKind, last4: String?): Long? {
+        val key = app.trackit.core.accounts.AccountKey(bank, kind, last4)
+        return when (val m = app.trackit.core.accounts.AccountMatcher.match(key, repo.knownAccounts())) {
+            is app.trackit.core.accounts.AccountMatch.Exact -> m.id
+            is app.trackit.core.accounts.AccountMatch.Fits -> {
+                // An account made without digits learns them from the first message that has all four.
+                db.accounts().get(m.id)?.let { a -> if (a.last4 == null && last4 != null && last4.length == 4) db.accounts().update(a.copy(last4 = last4, name = app.trackit.core.accounts.AccountNames.label(key))) }
+                m.id
+            }
+            is app.trackit.core.accounts.AccountMatch.Ask -> null
+            app.trackit.core.accounts.AccountMatch.New -> repo.accountForKey(key)
         }
-        return db.accounts().insert(AccountEntity(name = name, bank = bank, kind = kind, last4 = last4))
     }
 
     /** Payee as shown: all-caps names become Title Case; UPI IDs stay as they are. */
@@ -128,12 +130,14 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
 
     private suspend fun place(sender: String, body: String, hash: String, receivedMillis: Long, p: ParsedSms): Long? {
         if (db.sms().exists(hash) > 0) return null
-        val bank = p.bank?.short ?: BankDirectory.header(sender)
+        // Only a known bank makes an account; a shop or app sender ("SWIGGY") never does (R2-1, R2-4).
+        val knownBank = p.bank ?: BankDirectory.bankFor(sender)
+        val bank = knownBank?.short ?: BankDirectory.header(sender)
         val kind = kindOf(p)
-        val accountId = accountFor(bank, kind, p.last4)
+        val accountId: Long? = if (knownBank == null) null else accountFor(bank, kind, p.last4)
         // Keep the last balance seen (SM-9). Card messages give a limit, not a balance.
-        if (p.balance != null && kind != AccountKind.CREDIT_CARD) {
-            db.accounts().get(accountId)?.let { if ((it.balanceAt ?: 0) <= receivedMillis) db.accounts().update(it.copy(balancePaise = p.balance!!.paise, balanceAt = receivedMillis)) }
+        if (accountId != null && p.balance != null && kind != AccountKind.CREDIT_CARD) {
+            db.accounts().get(accountId)?.let { if ((it.balanceAt ?: 0) <= receivedMillis) db.accounts().update(it.copy(balancePaise = p.balance!!.paise, balanceAt = receivedMillis, balanceSource = "SMS")) }
         }
         val receivedAt = clock.dateTime(receivedMillis)
         val at = if (p.date != null && p.date != receivedAt.toLocalDate()) p.date!!.atTime(receivedAt.toLocalTime()) else receivedAt
@@ -143,10 +147,12 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
             p.refund -> TxnType.REFUND
             else -> TxnType.INCOME
         }
+        // No made-up payees like "HDFC credit" (R2-13): a message without one says what it was.
         val payee = pretty(p.payee) ?: when {
             p.cardPayment -> "Card bill payment"
-            type == TxnType.INCOME -> "$bank credit"
-            else -> bank
+            type == TxnType.INCOME -> "Money received"
+            type == TxnType.REFUND -> "Refund"
+            else -> "Payment"
         }
 
         var rec = SmsRecordEntity(
@@ -156,14 +162,20 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         )
         val hour = 60 * 60 * 1000L
 
-        // 1. Already recorded by hand or by import (same amount within 3 hours): link, don't ask again.
-        db.txns().withAmount(p.amount.paise, atMillis - 3 * hour, atMillis + 3 * hour)
-            .firstOrNull { it.smsId == null && it.source != TxnSource.RECURRING && sameDirection(it.type, type) }
-            ?.let { t ->
-                val id = db.sms().insert(rec.copy(status = SmsStatus.CONFIRMED, txnId = t.id))
-                if (id > 0) db.txns().update(t.copy(smsId = id, accountId = t.accountId ?: accountId))
-                return id
-            }
+        // 1. Already recorded by hand or by import (same account, same amount, within 2 days): link, don't add (R2-14).
+        run {
+            val w = app.trackit.core.insights.DuplicateGuard.window(atMillis)
+            val pool = db.txns().withAmount(p.amount.paise, w.first, w.last)
+                .filter { it.smsId == null && it.source != TxnSource.RECURRING && sameDirection(it.type, type) }
+            val hit = app.trackit.core.insights.DuplicateGuard.find(
+                accountId, p.amount, atMillis, type == TxnType.EXPENSE,
+                pool.map { app.trackit.core.insights.DupCandidate(it.id, it.accountId, Money(it.amountPaise), it.atMillis, it.type == TxnType.EXPENSE) },
+            ) ?: return@run
+            val t = pool.first { it.id == hit.id }
+            val id = db.sms().insert(rec.copy(status = SmsStatus.CONFIRMED, txnId = t.id))
+            if (id > 0) db.txns().update(t.copy(smsId = id, accountId = t.accountId ?: accountId))
+            return id
+        }
 
         // 2. A repeating item (RC-3).
         for (rw in db.recurring().all()) {
@@ -171,7 +183,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
             if (r.paused) continue
             val wantsDebit = r.kind != RecurringKind.INCOME
             if (wantsDebit != (p.direction == Direction.DEBIT)) continue
-            if (r.accountId != null && r.accountId != accountId) continue
+            if (r.accountId != null && accountId != null && r.accountId != accountId) continue
             val due = RecurringMatch.dueFor(Repo.scheduleOf(r), Money(r.amountPaise), Repo.riseOf(r), p.amount, at.toLocalDate()) ?: continue
             if (r.startDate > due.toString()) continue
             val posted = db.txns().forDue(r.id, due.toString())
@@ -199,7 +211,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         }
 
         // 3. Card bills and money moved between own accounts (SM-8, SM-11, SM-12).
-        if (rec.suggestedRecurringId == null && type != TxnType.REFUND) {
+        if (rec.suggestedRecurringId == null && type != TxnType.REFUND && accountId != null) {
             when (val o = linkStep(rec, p, accountId, kind, atMillis)) {
                 is LinkOutcome.Done -> return o.id
                 is LinkOutcome.Ask -> rec = o.rec
@@ -211,7 +223,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         var bySource = false
         if (rec.suggestedCategoryId == null && rec.linkType == null) {
             // Income is known by who sent it into which account (SM-13), then by the usual keys.
-            val keys = if (type == TxnType.INCOME) listOfNotNull(PayeeKeys.sourceKey(payee, accountId)) + PayeeKeys.keysFor(p.payee, null, body)
+            val keys = if (type == TxnType.INCOME) listOfNotNull(accountId?.let { PayeeKeys.sourceKey(payee, it) }) + PayeeKeys.keysFor(p.payee, null, body)
             else PayeeKeys.keysFor(p.payee, null, body)
             Categoriser.suggest(keys) { repo.lookup(it) }?.let { s ->
                 bySource = s.matchedBy.kind == MatchKind.SOURCE
@@ -483,9 +495,14 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
 
     /** The account an SMS record belongs to, from its bank and last four. */
     private fun accountOfRecord(r: SmsRecordEntity): Long? {
-        val all = db.accounts().all()
-        return all.firstOrNull { r.last4 != null && it.last4 == r.last4 && it.bank.equals(r.bank, true) }?.id
-            ?: all.firstOrNull { r.last4 == null && it.bank.equals(r.bank, true) }?.id
+        val bank = r.bank ?: return null
+        if (BankDirectory.all.none { it.short == bank }) return null
+        val kind = when (r.instrument) { "CREDIT_CARD" -> AccountKind.CREDIT_CARD; "DEBIT_CARD" -> AccountKind.DEBIT_CARD; "WALLET" -> AccountKind.WALLET; else -> AccountKind.BANK }
+        return when (val m = app.trackit.core.accounts.AccountMatcher.match(app.trackit.core.accounts.AccountKey(bank, kind, r.last4), repo.knownAccounts())) {
+            is app.trackit.core.accounts.AccountMatch.Exact -> m.id
+            is app.trackit.core.accounts.AccountMatch.Fits -> m.id
+            else -> null
+        }
     }
 
     fun accountOf(r: SmsRecordEntity): Long? = accountOfRecord(r)
@@ -502,7 +519,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         } else accountId to null
         val id = db.txns().insert(TxnEntity(
             type = c.type, amountPaise = r.amountPaise!!, atMillis = atMillis, payee = c.payee.trim(), accountId = from, toAccountId = to,
-            categoryId = if (c.type.isMove) null else c.categoryId, note = c.note,
+            categoryId = if (c.type.isMove) null else (c.categoryId ?: repo.miscId()), note = c.note,
             countsInCap = c.type == TxnType.EXPENSE, source = TxnSource.SMS, smsId = r.id, autoCategorised = auto,
             createdAt = now, updatedAt = now,
         ))
@@ -577,5 +594,5 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
 
     /** Banks seen in a list of (sender, body) pairs, with how many transaction messages each sent (setup, ON-2). */
     fun banksIn(messages: List<Pair<String, String>>): List<Pair<String, Int>> =
-        messages.mapNotNull { (s, b) -> if (SmsReader.read(s, b) is SmsResult.Parsed) senderKey(s) else null }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
+        messages.mapNotNull { (s, b) -> if (BankDirectory.bankFor(s) != null && SmsReader.read(s, b) is SmsResult.Parsed) senderKey(s) else null }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
 }

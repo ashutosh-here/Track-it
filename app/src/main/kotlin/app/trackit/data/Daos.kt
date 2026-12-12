@@ -56,6 +56,28 @@ interface TxnDao {
     @Query("SELECT * FROM txn WHERE amountPaise = :amount AND atMillis BETWEEN :from AND :to")
     fun withAmount(amount: Long, from: Long, to: Long): List<TxnEntity>
 
+    /** Search over payee, note, category and tag names, or an amount in rupees (R2-16). */
+    @Query(
+        """SELECT DISTINCT t.* FROM txn t
+        LEFT JOIN category c ON c.id = t.categoryId
+        LEFT JOIN txn_tag tt ON tt.txnId = t.id
+        LEFT JOIN tag g ON g.id = tt.tagId
+        WHERE t.payee LIKE :like OR t.note LIKE :like OR c.name LIKE :like OR g.name LIKE :like
+           OR (:paise > 0 AND t.amountPaise >= :paise AND t.amountPaise < :paise + 100)
+        ORDER BY t.atMillis DESC LIMIT :limit"""
+    )
+    fun search(like: String, paise: Long, limit: Int): List<TxnEntity>
+
+    @Query("SELECT * FROM txn WHERE accountId = :accountId AND atMillis > :after")
+    fun forAccountAfter(accountId: Long, after: Long): List<TxnEntity>
+
+    @Query("SELECT * FROM txn WHERE toAccountId = :accountId AND atMillis > :after")
+    fun toAccountAfter(accountId: Long, after: Long): List<TxnEntity>
+
+    @Query("UPDATE txn SET accountId = :to WHERE accountId = :from") fun moveAccount(from: Long, to: Long)
+    @Query("UPDATE txn SET toAccountId = :to WHERE toAccountId = :from") fun moveToAccount(from: Long, to: Long)
+    @Query("UPDATE txn SET categoryId = :misc WHERE categoryId IS NULL AND type IN ('EXPENSE', 'INCOME', 'REFUND')") fun fillCategory(misc: Long)
+
     @Query("SELECT * FROM txn WHERE recurringId = :rid AND recurringDue = :due LIMIT 1")
     fun forDue(rid: Long, due: String): TxnEntity?
 
@@ -173,6 +195,7 @@ interface RecurringDao {
     @Insert fun insert(r: RecurringEntity): Long
     @Update fun update(r: RecurringEntity)
     @Query("DELETE FROM recurring WHERE id = :id") fun delete(id: Long)
+    @Query("UPDATE recurring SET accountId = :to WHERE accountId = :from") fun moveAccount(from: Long, to: Long)
     @Query("DELETE FROM recurring_tag WHERE recurringId = :id") fun clearTags(id: Long)
     @Insert(onConflict = OnConflictStrategy.IGNORE) fun insertTags(t: List<RecurringTagEntity>)
 
@@ -199,6 +222,7 @@ interface SmsDao {
     @Query("SELECT * FROM sms_record WHERE status = 'PENDING' AND amountPaise = :amount AND receivedAt BETWEEN :from AND :to")
     fun pendingWithAmount(amount: Long, from: Long, to: Long): List<SmsRecordEntity>
     @Query("SELECT * FROM sms_record WHERE txnId = :txnId") fun forTxn(txnId: Long): List<SmsRecordEntity>
+    @Query("UPDATE sms_record SET suggestedTransferAccountId = :to WHERE suggestedTransferAccountId = :from") fun moveAccount(from: Long, to: Long)
     @Query("SELECT * FROM sms_record WHERE status = 'PENDING' AND linkType IS NOT NULL AND linkSure = 0 ORDER BY receivedAt DESC")
     fun observeQuestions(): Flow<List<SmsRecordEntity>>
 }
@@ -232,4 +256,11 @@ interface WealthDao {
     @Query("SELECT * FROM holding_value ORDER BY date") fun values(): List<HoldingValueEntity>
     @Query("SELECT * FROM holding_value WHERE holdingId = :id ORDER BY date") fun valuesFor(id: Long): List<HoldingValueEntity>
     @Upsert fun putValue(v: HoldingValueEntity)
+}
+
+@Dao
+interface SnapshotDao {
+    @Upsert fun put(s: NetWorthSnapshotEntity)
+    @Query("SELECT * FROM networth_snapshot ORDER BY date") fun all(): List<NetWorthSnapshotEntity>
+    @Query("SELECT * FROM networth_snapshot ORDER BY date") fun observeAll(): Flow<List<NetWorthSnapshotEntity>>
 }

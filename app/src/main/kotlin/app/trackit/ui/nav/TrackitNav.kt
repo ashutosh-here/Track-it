@@ -31,6 +31,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.trackit.AppContainer
 import app.trackit.data.Settings
+import app.trackit.data.recordSnapshot
 import app.trackit.ui.component.Tab
 import app.trackit.ui.screen.AccountsRoute
 import app.trackit.ui.screen.AccountsVm
@@ -74,6 +75,7 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
     LaunchedEffect(Unit) {
         c.repo.seedIfEmpty()
         c.repo.postDueRecurring()
+        runCatching { c.repo.recordSnapshot() }
         start = if (c.repo.setting(Settings.ONBOARDED) == "1") Routes.HOME else Routes.WELCOME
     }
     val s = start ?: return

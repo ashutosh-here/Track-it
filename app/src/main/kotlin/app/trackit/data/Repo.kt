@@ -98,6 +98,16 @@ object Settings {
     const val BACKUP_LAST_ERROR = "backup_last_error"
     /** Dates (yyyy-MM-dd) of nights that failed since the last good backup. */
     const val BACKUP_FAILED_NIGHTS = "backup_failed_nights"
+    // Round 2.
+    /** "1" while the eye is closed (R2-25). */
+    const val HIDE_ON = "hide_on"
+    /** What a closed eye hides: each "1" or "0" (R2-25). Wealth and spends are ticked by default. */
+    const val HIDE_WEALTH = "hide_wealth"
+    const val HIDE_SPENDS = "hide_spends"
+    const val HIDE_TXNS = "hide_txns"
+    /** The account used last on the Add screen, preselected next time (R2-9). */
+    const val LAST_ACCOUNT = "last_account"
+    const val R2_CLEANUP = "r2_cleanup"
 }
 
 class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
@@ -126,9 +136,12 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
                 Triple("Subscriptions", p[5], BudgetMode.FIXED),
                 Triple("Health", p[3], BudgetMode.NONE),
             )
-            spend.forEachIndexed { i, (n, c, m) -> db.categories().insert(CategoryEntity(name = n, color = c, kind = CategoryKind.SPEND, budgetMode = m, sort = i)) }
-            db.categories().insert(CategoryEntity(name = "Salary", color = p[2], kind = CategoryKind.INCOME, sort = 100))
-            db.categories().insert(CategoryEntity(name = "Other income", color = p[3], kind = CategoryKind.INCOME, sort = 101))
+            spend.forEachIndexed { i, (n, _, m) ->
+                val look = app.trackit.core.categorise.CategoryLooks.guess(n)
+                db.categories().insert(CategoryEntity(name = n, color = look.color, icon = look.icon, kind = CategoryKind.SPEND, budgetMode = m, sort = i))
+            }
+            db.categories().insert(CategoryEntity(name = "Salary", color = 0xFF9ED6B0, icon = "brief", kind = CategoryKind.INCOME, sort = 100))
+            db.categories().insert(CategoryEntity(name = "Other income", color = 0xFF9ED6B0, icon = "trend", kind = CategoryKind.INCOME, sort = 101))
         }
         if (db.wealth().types().isEmpty()) {
             listOf(
@@ -154,6 +167,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
                 Triple("P2P lending", AssetGroup.OTHER, "rate"),
             ).forEach { (n, grp, f) -> db.wealth().insertType(AssetTypeEntity(name = n, group = grp, builtin = true, fields = f)) }
         }
+        ensureRound2()
     }
 
     // ---------- categories and tags (CT-*) ----------
@@ -179,8 +193,10 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
 
     /** Deletes a category, moving its transactions to [moveTo] (CT-3). */
     suspend fun deleteCategory(id: Long, moveTo: Long?) = tx {
+        val misc = miscId()
+        require(id != misc) { "Miscellaneous can't be deleted" }
         val txns = db.txns().all().filter { it.categoryId == id }
-        for (t in txns) db.txns().update(t.copy(categoryId = moveTo, updatedAt = clock.nowMillis()))
+        for (t in txns) db.txns().update(t.copy(categoryId = moveTo ?: if (t.type.isMove) null else misc, updatedAt = clock.nowMillis()))
         db.payeeRules().deleteForCategory(id)
         db.categories().delete(id)
     }
@@ -223,7 +239,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         val e = TxnEntity(
             id = d.id, type = d.type, amountPaise = d.amount.paise, atMillis = clock.millis(d.at), payee = d.payee.trim(),
             accountId = d.accountId, toAccountId = d.toAccountId,
-            categoryId = if (d.type.isMove) null else d.categoryId,
+            categoryId = if (d.type.isMove) null else (d.categoryId ?: miscId()),
             note = d.note.trim(),
             countsInCap = d.type == TxnType.EXPENSE && d.countsInCap,
             source = d.source, recurringId = d.recurringId, recurringDue = d.recurringDue, smsId = d.smsId,
@@ -232,7 +248,8 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         )
         val id = if (d.id == 0L) db.txns().insert(e) else { db.txns().update(e); d.id }
         db.txns().setTags(id, d.tagIds)
-        if (e.categoryId != null && (d.type == TxnType.EXPENSE || d.type == TxnType.INCOME || d.type == TxnType.REFUND)) {
+        if (d.source == TxnSource.MANUAL && d.accountId != null) db.settings().put(SettingEntity(Settings.LAST_ACCOUNT, d.accountId.toString()))
+        if (e.categoryId != null && e.categoryId != miscId() && !PayeeKeys.isPlaceholder(d.payee) && (d.type == TxnType.EXPENSE || d.type == TxnType.INCOME || d.type == TxnType.REFUND)) {
             // Income is recognised by sender and account together, so salary into one account never tags another (SM-13).
             val keys = if (d.type == TxnType.INCOME) listOfNotNull(PayeeKeys.sourceKey(d.payee, d.accountId)).ifEmpty { PayeeKeys.keysFor(d.payee, d.note, d.smsBody) }
             else PayeeKeys.keysFor(d.payee, d.note, d.smsBody)
@@ -292,20 +309,64 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         db.categories().get(s.categoryId)?.name
     }
 
-    data class ImportResult(val added: Int, val duplicates: Int, val newCategories: Int, val newTags: Int, val newAccounts: Int)
+    data class ImportResult(val added: Int, val duplicates: Int, val newCategories: Int, val newTags: Int, val newAccounts: Int, val linkedToExisting: Int = 0)
 
-    suspend fun importAxio(plan: ImportPlan): ImportResult = tx {
+    /** What the user chose for one Axio category at import (R2-11): merge into [mergeInto], or create it with this look. */
+    data class CategoryChoice(val mergeInto: Long?, val icon: String, val color: Long)
+
+    /**
+     * The user's choices on the import screen. [categories] is keyed by the category name in the plan; a missing entry
+     * creates the category with a guessed look. [keepAccounts] are labels of unknown accounts kept as wallets (R2-4);
+     * other unknown accounts are dropped from their rows. [accountFor] answers "which account?" for masked digits.
+     */
+    data class ImportOptions(
+        val categories: Map<String, CategoryChoice> = emptyMap(),
+        val keepAccounts: Set<String> = emptySet(),
+        val accountFor: Map<String, Long> = emptyMap(),
+    )
+
+    /** How each account in a plan matches the user's accounts, keyed by the plan's label (R2-2). */
+    suspend fun accountMatches(plan: ImportPlan): Map<String, app.trackit.core.accounts.AccountMatch> = io {
+        val known = knownAccounts()
+        plan.accounts.associate { a ->
+            a.label to (a.key?.let { app.trackit.core.accounts.AccountMatcher.match(it, known) } ?: app.trackit.core.accounts.AccountMatch.New)
+        }
+    }
+
+    internal fun knownAccounts(): List<app.trackit.core.accounts.KnownAccount> = db.accounts().all().map {
+        app.trackit.core.accounts.KnownAccount(it.id, app.trackit.core.accounts.AccountKey(if (it.kind == AccountKind.CASH) "Cash" else it.bank, it.kind, it.last4))
+    }
+
+    /**
+     * Finds the account for a normalised key, or makes it (R2-2). Masked digits that fit several accounts return the
+     * first that fits unless [choice] says which. The Cash wallet is always the one Cash account.
+     */
+    internal fun accountForKey(k: app.trackit.core.accounts.AccountKey, choice: Long? = null): Long {
+        if (k.kind == AccountKind.CASH) return cashId()
+        return when (val m = app.trackit.core.accounts.AccountMatcher.match(k, knownAccounts())) {
+            is app.trackit.core.accounts.AccountMatch.Exact -> m.id
+            is app.trackit.core.accounts.AccountMatch.Fits -> m.id
+            is app.trackit.core.accounts.AccountMatch.Ask -> choice?.takeIf { it in m.ids } ?: m.ids.first()
+            app.trackit.core.accounts.AccountMatch.New ->
+                db.accounts().insert(AccountEntity(name = app.trackit.core.accounts.AccountNames.label(k), bank = k.bank, kind = k.kind, last4 = k.last4))
+        }
+    }
+
+    suspend fun importAxio(plan: ImportPlan, options: ImportOptions = ImportOptions()): ImportResult = tx {
         val now = clock.nowMillis()
         val cats = db.categories().all().toMutableList()
         val tags = db.tags().all().toMutableList()
         val accountsBefore = db.accounts().all().size
         var newCats = 0; var newTags = 0
         val known = db.txns().importKeys().toHashSet()
-        var colour = cats.size
+        val misc = miscId()
         fun catId(name: String, kind: CategoryKind): Long {
             val key = app.trackit.core.axio.AxioMapper.matchKey(name)
             cats.firstOrNull { app.trackit.core.axio.AxioMapper.matchKey(it.name) == key }?.let { return it.id }
-            val c = CategoryEntity(name = name, color = Palette.choices[colour++ % Palette.choices.size], kind = kind, sort = 50 + cats.size)
+            val choice = options.categories[name]
+            if (choice?.mergeInto != null && cats.any { it.id == choice.mergeInto }) return choice.mergeInto
+            val look = app.trackit.core.categorise.CategoryLooks.guess(name)
+            val c = CategoryEntity(name = name, color = choice?.color ?: look.color, icon = choice?.icon ?: look.icon, kind = kind, sort = 50 + cats.size)
             val id = db.categories().insert(c); cats += c.copy(id = id); newCats++
             return id
         }
@@ -315,33 +376,48 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
             val id = db.tags().insert(t); tags += t.copy(id = id); newTags++
             return id
         }
-        val accountIds = HashMap<String, Long>()
-        var added = 0; var dup = 0
+        val accountIds = HashMap<String, Long?>()
+        fun accountId(a: app.trackit.core.axio.AccountRef): Long? = accountIds.getOrPut(a.label.lowercase() + "|" + a.kind + "|" + a.last4) {
+            when {
+                a.key != null -> accountForKey(a.key!!, options.accountFor[a.label])
+                a.label in options.keepAccounts -> db.accounts().all().firstOrNull { it.kind == AccountKind.WALLET && it.name.equals(a.label, true) }?.id
+                    ?: db.accounts().insert(AccountEntity(name = a.label, bank = a.label, kind = AccountKind.WALLET, last4 = null))
+                else -> null
+            }
+        }
+        var added = 0; var dup = 0; var linked = 0
+        val matched = HashSet<Long>()
         for (t in plan.txns) {
             if (t.importKey in known) { dup++; continue }
-            fun accountId(a: app.trackit.core.axio.AccountRef): Long = accountIds.getOrPut(a.label.lowercase() + a.last4) {
-                val all = db.accounts().all()
-                all.firstOrNull { it.last4 == a.last4 && it.kind == a.kind && it.bank.equals(a.bank, true) }?.id
-                    ?: db.accounts().insert(AccountEntity(name = a.label, bank = a.bank, kind = a.kind, last4 = a.last4))
-            }
             val acc = t.account?.let(::accountId)
             val toAcc = t.toAccount?.let(::accountId)
-            val catId = t.category?.let { catId(it, t.categoryKind) }
+            val at = clock.millis(t.at)
+            // The same money already saved from an SMS or a repeating item is not added again (R2-14).
+            if (!t.type.isMove) {
+                val w = app.trackit.core.insights.DuplicateGuard.window(at)
+                val cands = db.txns().withAmount(t.amount.paise, w.first, w.last)
+                    .filter { it.source == TxnSource.SMS || it.source == TxnSource.RECURRING }
+                    .map { app.trackit.core.insights.DupCandidate(it.id, it.accountId, Money(it.amountPaise), it.atMillis, it.type == TxnType.EXPENSE) }
+                val hit = app.trackit.core.insights.DuplicateGuard.find(acc, t.amount, at, t.type == TxnType.EXPENSE, cands, matched)
+                if (hit != null) { matched += hit.id; linked++; continue }
+            }
+            val catId = t.category?.let { catId(it, t.categoryKind) } ?: if (t.type.isMove) null else misc
             val tagIds = t.tags.map { tagId(it) }.toSet()
             val e = TxnEntity(
-                type = t.type, amountPaise = t.amount.paise, atMillis = clock.millis(t.at), payee = t.payee,
+                type = t.type, amountPaise = t.amount.paise, atMillis = at, payee = t.payee,
                 accountId = acc, toAccountId = toAcc, categoryId = catId, note = t.note, countsInCap = t.countsInCap,
-                source = TxnSource.IMPORT, importKey = t.importKey, autoCategorised = catId != null && !t.categoryFromSource,
+                source = TxnSource.IMPORT, importKey = t.importKey, autoCategorised = t.category != null && !t.categoryFromSource,
                 createdAt = now, updatedAt = now,
             )
             val id = db.txns().insertIgnore(e)
             if (id <= 0) { dup++; continue }
             known += t.importKey
             db.txns().insertTags(tagIds.map { TxnTagEntity(id, it) })
-            if (catId != null && t.categoryFromSource) learnNow(PayeeKeys.keysFor(t.payee), catId, tagIds, now)
+            // A placeholder place is never learned from (R2-13).
+            if (catId != null && catId != misc && t.categoryFromSource && !t.payeeIsPlaceholder) learnNow(PayeeKeys.keysFor(t.payee), catId, tagIds, now)
             added++
         }
-        ImportResult(added, dup, newCats, newTags, db.accounts().all().size - accountsBefore)
+        ImportResult(added, dup, newCats, newTags, db.accounts().all().size - accountsBefore, linked)
     }
 
     // ---------- plan (PL-*) ----------
@@ -411,9 +487,19 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
             RecurringKind.INVESTMENT -> TxnType.TRANSFER
             else -> TxnType.EXPENSE
         }
+        val at = clock.millis(due.atTime(9, 0))
+        // A payment already saved from an SMS or an import is this due date's posting, not a second one (R2-14).
+        val w = app.trackit.core.insights.DuplicateGuard.window(at)
+        val cands = db.txns().withAmount(amount.paise, w.first, w.last).filter { it.recurringId == null && it.type == type }
+            .map { app.trackit.core.insights.DupCandidate(it.id, it.accountId, Money(it.amountPaise), it.atMillis, it.type == TxnType.EXPENSE) }
+        val hit = app.trackit.core.insights.DuplicateGuard.find(r.accountId, amount, at, type == TxnType.EXPENSE, cands)
+        if (hit != null) {
+            db.txns().get(hit.id)?.let { db.txns().update(it.copy(recurringId = r.id, recurringDue = due.toString())) }
+            return false
+        }
         val e = TxnEntity(
-            type = type, amountPaise = amount.paise, atMillis = clock.millis(due.atTime(9, 0)), payee = r.name,
-            accountId = r.accountId, categoryId = if (type == TxnType.TRANSFER) null else r.categoryId,
+            type = type, amountPaise = amount.paise, atMillis = at, payee = r.name,
+            accountId = r.accountId, categoryId = if (type == TxnType.TRANSFER) null else (r.categoryId ?: miscId()),
             note = r.note, countsInCap = type == TxnType.EXPENSE,
             source = TxnSource.RECURRING, recurringId = r.id, recurringDue = due.toString(),
             createdAt = clock.nowMillis(), updatedAt = clock.nowMillis(),

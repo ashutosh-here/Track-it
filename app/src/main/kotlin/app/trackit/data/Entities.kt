@@ -1,5 +1,6 @@
 package app.trackit.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -23,6 +24,10 @@ data class AccountEntity(
     val archived: Boolean = false,
     /** The user's own UPI ID for this account, so payments to it are transfers (SM-8). */
     val vpa: String? = null,
+    /** Counted as emergency money (R2-8). */
+    @ColumnInfo(defaultValue = "0") val emergency: Boolean = false,
+    /** Where [balancePaise] came from: "SMS" or "HAND" (R2-6). For Cash it is the opening balance set by hand. */
+    val balanceSource: String? = null,
 )
 
 @Entity(tableName = "category", indices = [Index("name")])
@@ -35,6 +40,8 @@ data class CategoryEntity(
     val budgetPaise: Long? = null,
     val sort: Int = 0,
     val archived: Boolean = false,
+    /** A name from the bundled icon set (R2-20); blank means the app picks one from the name. */
+    @ColumnInfo(defaultValue = "") val icon: String = "",
 )
 
 @Entity(tableName = "tag")
@@ -59,6 +66,8 @@ data class TagSuggestionEntity(val tagId: Long, val categoryId: Long)
     tableName = "txn",
     indices = [
         Index("atMillis"), Index("categoryId"), Index("accountId"),
+        // The duplicate check looks up same account, same amount, near in time (R2-14).
+        Index(value = ["accountId", "amountPaise", "atMillis"]),
         Index(value = ["importKey"], unique = true),
         Index(value = ["recurringId", "recurringDue"], unique = true),
         Index(value = ["smsId"], unique = true),
@@ -254,3 +263,11 @@ data class HoldingValueEntity(
 
 @Entity(tableName = "setting")
 data class SettingEntity(@PrimaryKey val key: String, val value: String)
+
+/** Net worth as it stood on a day, recorded each day the app opens (R2-7). */
+@Entity(tableName = "networth_snapshot")
+data class NetWorthSnapshotEntity(
+    /** yyyy-MM-dd */
+    @PrimaryKey val date: String,
+    val paise: Long,
+)

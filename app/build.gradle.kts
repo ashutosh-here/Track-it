@@ -59,6 +59,8 @@ android {
             all { it.systemProperty("robolectric.graphicsMode", "NATIVE") }
         }
     }
+    // Room's exported schemas, so migration tests can build an older database (R2 upgrade 2 → 3). Debug builds only.
+    sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
     packaging { resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/LICENSE*") }
 }
 

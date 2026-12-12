@@ -16,3 +16,15 @@ class IncomeHintsTest {
         assertFalse(IncomeHints.looksLikeSalary("Refund of Rs 499 from SALSA STORES credited"))
     }
 }
+
+class CategoryLooksTest {
+    @Test fun guessesFromNames() {
+        kotlin.test.assertEquals("food", CategoryLooks.guess("Food and drinks").icon)
+        kotlin.test.assertEquals("cart", CategoryLooks.guess("GROCERIES").icon)
+        kotlin.test.assertEquals("spark", CategoryLooks.guess("AI").icon)
+        kotlin.test.assertEquals("water", CategoryLooks.guess("Ro recharge").icon)
+        kotlin.test.assertEquals("people", CategoryLooks.guess("Maid").icon)
+        kotlin.test.assertEquals("brief", CategoryLooks.guess("Salary").icon)
+        kotlin.test.assertEquals("dots", CategoryLooks.guess("Something else").icon)
+    }
+}
