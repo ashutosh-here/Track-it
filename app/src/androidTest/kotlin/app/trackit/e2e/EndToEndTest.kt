@@ -840,6 +840,11 @@ class EndToEndTest {
 
     @Test fun a15_everyScreen() {
         val month = YearMonth.from(today).toString()
+        val total = rs(runBlocking { c.repo.netWorthParts() }.sumOf { it.signed.paise })
+        show(Routes.HOME)
+        check("home net worth $total is the same as its parts", waitText(total, ms = 6_000))
+        show(Routes.WEALTH)
+        check("wealth net worth $total is the same as home", waitText(total, ms = 6_000))
         val routes = listOf(
             "home" to Routes.HOME, "spends" to Routes.SPENDS, "wealth" to Routes.WEALTH, "plan" to Routes.PLAN,
             "review" to Routes.REVIEW, "categories" to Routes.CATEGORIES, "recurring" to Routes.RECURRING,

@@ -163,7 +163,8 @@ class WealthVm(val repo: Repo) : ViewModel() {
         val (settings, rec, spendTxns) = srs
         val today = clock.today()
         val first = listOfNotNull(values.minOfOrNull { it.date }?.let(LocalDate::parse)).minOrNull() ?: today.minusMonths(1)
-        val range = p?.range(today) ?: app.trackit.core.period.DateRange(first, today)
+        // All time starts the day before the first value, so the first value counts as money put in.
+        val range = p?.range(today) ?: app.trackit.core.period.DateRange(first.minusDays(1), today)
         val infos = Groups.infos(holdings, types)
         val balances = WealthScreenMath.balances(accounts)
         val byMonth = HashMap<YearMonth, Money>()
@@ -215,7 +216,7 @@ class WealthVm(val repo: Repo) : ViewModel() {
             val x = (view.end.paise - view.start.paise) * 100.0 / view.start.paise
             (if (x < 0) "−" else "+") + String.format(java.util.Locale.ENGLISH, "%.1f%%", kotlin.math.abs(x))
         } else repo.growth(183).percentText()
-        WealthState(p, today, range.from, view, notes, infos.isNotEmpty(), Money(parts.sumOf { it.signed.paise }), growth, banks, typeLines, pct)
+        WealthState(p, today, if (p == null) first else range.from, view, notes, infos.isNotEmpty(), Money(parts.sumOf { it.signed.paise }), growth, banks, typeLines, pct)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun period(p: Period?) { period.value = p }
