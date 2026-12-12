@@ -112,7 +112,7 @@ def chip(t, on=False, colour=None, href=None, icon=None):
         st = f'background: transparent; color: {TXT}; border: 1px solid {LINE}'
     dot = f'<span style="width: 8px; height: 8px; border-radius: 4px; background: {colour}"></span>' if colour else ""
     i = ic(icon, BG if on else MUTED, 16) if icon else ""
-    base = f'display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; font-size: 13px; font-weight: 500; white-space: nowrap; flex-shrink: 0; {st}'
+    base = f'display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 18px; font-size: 13px; font-weight: 500; white-space: nowrap; flex-shrink: 0; {st}'
     if href:
         return f'<a href="{href}" style="{base}">{i}{dot}{t}</a>'
     return f'<button type="button" aria-pressed="{"true" if on else "false"}" style="{base}">{i}{dot}{t}</button>'
@@ -412,7 +412,7 @@ def review():
     c2 = card(row(cat_tile("Subscriptions"), "Netflix", "HDFC Card 4417 · Yesterday", money("₹499", 17, 600))
               + f'<div style="background: {BG}; border-radius: 12px; padding: 10px 12px; display: flex; gap: 8px; align-items: flex-start"><div style="flex: 1; font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.5; color: {SUB}; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Rs.499 debited from HDFC Bank Card x4417 for NETFLIX via e-mandate on 11-12-26. Ref 4417XXXX</div>'
                 f'<button type="button" aria-label="Show full message" style="background: transparent; border: 0; color: {SAGE}; font-size: 12px; font-weight: 600; min-height: 32px; padding: 0">More</button></div>'
-              + f'<div style="display: flex; gap: 8px">{btn("Track monthly", False, icon="repeat")}{btn("Confirm", icon="check")}</div>', 14, 10)
+              + f'<div style="display: flex; gap: 8px">{btn("Repeats", False, icon="repeat")}{btn("Confirm", icon="check")}</div>', 14, 10)
     transfer = (f'<a href="V2-Transfer.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 18px; border: 1px solid {LINE}; min-height: 56px; box-sizing: border-box">'
                 f'{bank_tile("", "#7AA7FF", 40, "swap")}<span style="flex: 1"><span style="display: block; font-weight: 500">Looks like a transfer</span><span style="display: block; font-size: 12px; color: {MUTED}">₹15,000 out of SBI 6630, into Kotak 1188</span></span>{ic("chev", MUTED, 18)}</a>')
     body = header("Check new SMS", "3 to go", "", "V2-Home.dc.html") + c1 + c2 + transfer
@@ -446,7 +446,7 @@ def spends():
     ringc = f'{money("₹21,640", 22, 600)}<span style="font-size: 12px; color: {MUTED}">spent</span>'
     top = card(f'<div style="display: flex; align-items: center; gap: 18px">{ring(62, 136, 13, SAFF, ringc)}'
                f'<div style="display: flex; flex-direction: column; gap: 10px">{stat("Left of ₹35,000", "₹13,360", SAGE)}{stat("Per day left", "₹703")}{stat("Came in", "₹1,12,000")}</div></div>', 16)
-    chips = (chip("Categories", True) + chip("Tags") + chip("Accounts") + chip("Transfers", icon="swap"))
+    chips = (chip("Categories", True) + chip("Tags") + chip("Accounts") + chip("Transfers"))
     cats = [("Rent", "₹22,000", 100, "Fixed"), ("Food", "₹6,420", 64, "of ₹10,000"), ("AI tools", "₹3,400", 85, "of ₹4,000"),
             ("Groceries", "₹4,100", 51, "of ₹8,000"), ("Transport", "₹1,880", 47, "of ₹4,000")]
     crow = ""
@@ -527,7 +527,7 @@ def networth():
     parts = [("H", "#7AA7FF", "HDFC Savings 2207", "Last SMS balance · 11 Dec", "₹1,84,300"),
              ("S", "#6FC3FF", "SBI Savings 6630", "Last SMS balance · 12 Dec", "₹2,41,900"),
              ("K", "#FF8A8A", "Kotak Savings 1188", "Entered by you · 1 Dec", "₹58,210"),
-             (None, "#E8C07A", "Cash wallet", "₹10,000 set by you, minus ₹3,200 cash spends", "₹6,800")]
+             (None, "#E8C07A", "Cash wallet", "₹10,000 set by you, less cash spends", "₹6,800")]
     rows = "".join(row(bank_tile(l, c) if l else bank_tile("", c, 40, "cash"), n, s, money(a, 15, 500)) for l, c, n, s, a in parts)
     hold = [("trend", SAGE, "Index fund", "Value updated 1 Dec", "₹2,10,500"), ("pie", "#B49CFF", "Stocks", "Value updated 1 Dec", "₹82,000"),
             ("gold", "#E8C07A", "Gold", "Value updated 15 Nov", "₹38,500"), ("shield", "#5FD4C8", "PF", "Entered by you", "₹24,000")]
@@ -563,11 +563,11 @@ def insights():
     right = iconbtn("cal", "Change period")
     ideas = [("AI tools now cost ₹3,400 a month, up from ₹1,700 in July. ChatGPT and two others renew this month.", "spark", "#B49CFF"),
              ("Food is ₹1,400 lower than your 6-month average so far. At this pace December ends near ₹10,600.", "food", "#FF9F6B"),
-             ("Fixed costs take 38% of your take-home pay. Rent is most of it.", "home", "#E8C07A")]
+             ("Fixed costs take 25% of what came in this month. Rent is most of it.", "home", "#E8C07A")]
     irows = "".join(f'<div style="display: flex; gap: 12px; align-items: flex-start; padding: 8px 0">{bank_tile("", c, 36, i)}<p style="margin: 0; flex: 1; font-size: 14px; color: {TXT}">{t}</p></div>' for t, i, c in ideas)
     # category trend table
     trend = [("Food", [7.2, 8.9, 6.1, 10.4, 9.9, 6.4], "−35%"), ("AI tools", [1.7, 1.7, 2.5, 2.5, 3.4, 3.4], "0%"),
-             ("Subscriptions", [1.1, 1.1, 1.1, 1.6, 1.6, 1.6], "0%"), ("Groceries", [5.2, 4.8, 5.5, 4.6, 5.0, 4.1], "−18%"),
+             ("Subscriptions", [0.5, 0.5, 0.5, 0.6, 0.6, 0.6], "0%"), ("Groceries", [5.2, 4.8, 5.5, 4.6, 5.0, 4.1], "−18%"),
              ("Shopping", [3.1, 9.4, 2.0, 6.8, 2.2, 1.5], "−32%")]
     trows = ""
     for n, vals, ch in trend:
@@ -577,11 +577,11 @@ def insights():
         trows += (f'<div style="display: flex; align-items: center; gap: 10px; min-height: 52px">{cat_tile(n, 34, 10)}<span style="flex: 1; font-weight: 500">{n}</span>'
                   f'<div aria-hidden="true" style="display: flex; gap: 3px; align-items: flex-end; height: 28px">{spark}</div>'
                   f'<div style="width: 70px; text-align: right">{money("₹" + str(vals[-1]) + "k", 14, 500)}<div style="font-size: 11px; color: {colour}">{ch} vs Nov</div></div></div>')
-    fixed = [("Rent", "₹22,000"), ("Subscriptions", "₹1,617"), ("AI tools", "₹3,400"), ("Bills", "₹1,400")]
-    tot = 22000 + 1617 + 3400 + 1400
+    fixed = [("Rent", "₹22,000"), ("Subscriptions", "₹618"), ("AI tools", "₹3,400"), ("Bills", "₹1,400")]
+    tot = 22000 + 618 + 3400 + 1400
     seg = "".join(f'<div style="width: {int(v.replace("₹","").replace(",",""))/tot*100:.1f}%; background: {CAT[n][1]}"></div>' for n, v in fixed)
     frows = "".join(f'<div style="display: flex; align-items: center; gap: 10px; min-height: 44px">{cat_tile(n, 30, 9)}<span style="flex: 1">{n}</span>{money(v, 14, 500)}</div>' for n, v in fixed)
-    up = [("AI tools", "+₹1,700 a month since July"), ("Subscriptions", "+₹500 a month since October")]
+    up = [("AI tools", "+₹1,700 a month since July"), ("Bills", "+₹300 a month since September")]
     urows = "".join(row(cat_tile(n, 36, 10), n, s, ic("trend", SAFF, 18), minh=50) for n, s in up)
     body = (header("Insights", "Last 6 months", right)
             + card(section_title("Ideas", f'<span style="font-size: 12px; color: {MUTED}">from your numbers</span>') + irows, 14, 2)
