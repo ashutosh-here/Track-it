@@ -323,20 +323,21 @@ def home_hidden():
 # ---------------------------------------------------------------- Hide sheet
 @screen("V2-Hide-amounts.dc.html", "Hide amounts: what to hide")
 def hide_sheet():
-    opts = [("Spends", "Budget shows as percent: 62% spent, 38% left", False), ("Wealth", "Net worth shows only growth: +4.1%", False),
-            ("Both", "Hide every amount in the app", True), ("Nothing", "Show all amounts", False)]
+    opts = [("Wealth amounts", "Net worth and balances show only growth, like +4.1%", True),
+            ("Spend amounts", "Budget and categories show percent, like 62% spent", True),
+            ("Transaction amounts", "Each transaction's amount shows as dots", False)]
     rows = ""
     for t, d, on in opts:
-        dot = (f'<span style="width: 22px; height: 22px; border-radius: 11px; border: 2px solid {SAGE if on else LINE}; display: flex; align-items: center; justify-content: center; flex-shrink: 0">'
-               + (f'<span style="width: 10px; height: 10px; border-radius: 5px; background: {SAGE}"></span>' if on else "") + '</span>')
-        rows += (f'<button type="button" role="radio" aria-checked="{"true" if on else "false"}" style="display: flex; align-items: center; gap: 12px; min-height: 60px; background: transparent; border: 0; color: {TXT}; text-align: left; padding: 0">'
-                 f'{dot}<span style="flex: 1"><span style="display: block; font-weight: 500; font-size: 15px">{t}</span><span style="display: block; font-size: 12px; color: {MUTED}">{d}</span></span></button>')
+        box = (f'<span style="width: 22px; height: 22px; border-radius: 6px; border: 2px solid {SAGE if on else LINE}; background: {SAGE if on else "transparent"}; display: flex; align-items: center; justify-content: center; flex-shrink: 0">'
+               + (ic("check", "#10201A", 16, 3) if on else "") + '</span>')
+        rows += (f'<label style="display: flex; align-items: center; gap: 12px; min-height: 60px; cursor: pointer">'
+                 f'<input type="checkbox" {"checked" if on else ""} style="position: absolute; opacity: 0; width: 1px; height: 1px">{box}<span style="flex: 1"><span style="display: block; font-weight: 500; font-size: 15px">{t}</span><span style="display: block; font-size: 12px; color: {MUTED}">{d}</span></span></label>')
     dim = f'<div style="position: absolute; inset: 0; background: rgba(0,0,0,0.55)"></div>'
     sheet = (f'<div style="position: absolute; left: 0; right: 0; bottom: 0; background: {SURF}; border-radius: 24px 24px 0 0; padding: 12px 20px 28px; display: flex; flex-direction: column; gap: 10px">'
              f'<div style="width: 40px; height: 4px; border-radius: 2px; background: {LINE}; align-self: center"></div>'
              f'<h1 style="margin: 0; {SERIF}; font-size: 22px; font-weight: 600">When the eye is closed, hide</h1>'
-             f'<div role="radiogroup" aria-label="What to hide" style="display: flex; flex-direction: column">{rows}</div>'
-             f'<div style="font-size: 12px; color: {MUTED}">Tap the eye on Home, Spends or Wealth to switch. It stays until you switch back.</div>'
+             f'<fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column"><legend style="position: absolute; left: -9999px">What to hide</legend>{rows}</fieldset>'
+             f'<div style="font-size: 12px; color: {MUTED}">Tick any mix. With nothing ticked, closing the eye hides nothing. Tap the eye on Home, Spends or Wealth to switch.</div>'
              + f'<div style="display: flex">{btn("Done", href="V2-Home-hidden.dc.html")}</div></div>')
     bg = home(True)
     # take Home-hidden body and overlay
