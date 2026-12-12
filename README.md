@@ -10,6 +10,7 @@ own Google Drive every night. Everything stays on the phone.
 - Requirements: [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md)
 - Implementation design: [`docs/DESIGN.md`](docs/DESIGN.md)
 - Testing: [`docs/TESTING.md`](docs/TESTING.md)
+- Changelog and current state, round by round: [`docs/CHANGELOG.md`](docs/CHANGELOG.md) (start here if you are picking the work up)
 
 ## Install
 

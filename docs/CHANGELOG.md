@@ -1,0 +1,85 @@
+# Track-it: changelog and current state
+
+This file is updated at the end of every round, together with `REQUIREMENTS.md`, `DESIGN.md`,
+`TESTING.md` and the screens in `design/`. Anyone (person or agent) picking the work up should
+start here, then read the round's section in each doc.
+
+## Current state (updated 2026-12-12)
+
+- **Round:** 2, in progress. Screens approved on 2026-12-12; code rebuild under way.
+- **Last published build:** 0.1.39 (CI run 48938299214), at the stable link
+  `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`.
+  It is the round 1 app. Round 2 is not in it yet.
+- **Branch:** `main` only. No other branches or pull requests.
+- **What to read for round 2:** REQUIREMENTS §14 (R2-1 … R2-30), DESIGN §11, TESTING §7,
+  screens in `design/v2/` (`README.md` maps each screen to its R2 ids).
+- **Open items:** see "Still open" under round 2 below.
+
+## How the repo is kept in sync
+
+Each round does all of these before it is called done:
+
+1. Requirements for the round written as numbered items in `docs/REQUIREMENTS.md`.
+2. Build approach in `docs/DESIGN.md`, matching what was actually built.
+3. Tests listed in `docs/TESTING.md`, matching what CI actually runs.
+4. Screens in `design/` (round 1 in `design/screens`, round 2 in `design/v2/screens`), with PNGs
+   rendered by the `render-designs` workflow.
+5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 2 (started 2026-12-12)
+
+Feedback on 0.1.39 from using it with real bank messages and an Axio import.
+
+**Requirements:** R2-1 … R2-30 (REQUIREMENTS §14).
+
+- Data: only real banks are shown as banks; accounts keyed by bank + kind + last 4 and can be
+  merged; no made-up accounts; a Cash wallet; net worth split into parts with where each number
+  comes from; daily net-worth history; "Paid from" required; Axio credits classified by
+  category; category mapping at import; Miscellaneous instead of "No category"; placeholder
+  places (CASH SPENT, UPI, NEFT) ignored as payees; duplicate guard; fixed costs and repeating
+  spends found; fast search.
+- Screens: icons and colours for every category, reordered Add screen, full SMS text in review,
+  clearer transfer question, Moves renamed Transfers, hide-amounts menu with three independent
+  checkboxes (wealth, spends, transactions), Spends budget ring and drill-down, Wealth all-time
+  with by-bank and by-type, fuller Home, Plan renamed Insights.
+
+**Design:** 16 screens on the canvas page "E · Round 2", exported to `design/v2/screens` and
+`design/v2/png`. Approved 2026-12-12 with one change (eye menu as three checkboxes), now in the
+screens and docs.
+
+**Tests planned:** the messy-input tests in TESTING §7 (non-banks, Axio account strings,
+masked digits, income by category, placeholder places, duplicates, cash wallet, net worth parts,
+no-history growth, fixed costs, search speed, Paid from required), plus the end-to-end device
+test fed a messy Axio file and messy SMS.
+
+**Still open:**
+
+- Code for R2-1 … R2-30.
+- Messy-input tests and fixtures; end-to-end run on the API 34 emulator.
+- Install check of the new published file on Android 16 (4 KB and 16 KB pages).
+- On-device language model for Insights (later round).
+- Google Drive sign-in needs the one-time setup in `DRIVE_SETUP.md`; until then backups go to a
+  picked folder.
+
+## Round 1 (2026-12-11 → 2026-12-12)
+
+**Built:** manual add with notes and coloured tags, own categories, everything editable,
+repeating items auto-posted, any asset type, SMS reading for banks, cards and wallets with a
+review list and notifications, salary and own-transfer detection, card bills not counted twice,
+Axio import, filters, PDF and CSV export, monthly plan, encrypted database (SQLCipher), app lock,
+nightly encrypted backup (Drive or a picked folder) and restore.
+
+**Design:** 21 screens in the "Warm ink" look (`design/screens`, `design/png`).
+
+**Passed:**
+
+- Core unit tests and app JVM tests (Robolectric).
+- End-to-end device test on the API 34 emulator: 121 checks, 0 failures, with real SMS sent
+  through the emulator console and every screen captured and looked at.
+- Install and open on stock Android 16, 4 KB and 16 KB page sizes.
+- 0.1.39: release build signed v1 + v2 + v3, after an OxygenOS 16 phone refused the earlier
+  debug build. It installed on that phone.
+
+**Found in use (fed into round 2):** non-bank senders shown as banks, made-up accounts from
+shop senders, duplicate rows, imported credits all counted as transfers, net worth with no
+sources, "No category" everywhere, and the screens needing icons and a clearer layout.
