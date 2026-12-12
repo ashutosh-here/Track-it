@@ -675,7 +675,9 @@ class EndToEndTest {
             click(label)
             click("Apply")
             val want = "+${rs(up)}"
-            check("Wealth $label: grew $want", waitText(want), "expected '$want'")
+            // Round 3: Grew is the change in the whole net worth; Market is what the investments gained.
+            check("Wealth $label: market $want", waitText(want, ms = 12_000), "expected '$want'; on screen: ${visibleTexts()}")
+            shot("wealth-${label.replace(' ', '-')}")
         }
         // Every built-in asset type and one of the user's own.
         val art = c.repo.addAssetType("Art", AssetGroup.OTHER)

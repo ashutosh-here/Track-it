@@ -123,7 +123,27 @@ class LayoutAuditTest {
     private fun tagOf(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.TestTag)
 
     /** Walks every window's tree and records each problem found on [where]. */
+    /** How many texts are on screen now, across windows. */
+    private fun textCount(): Int = rule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().sumOf { r ->
+        fun count(n: SemanticsNode): Int = (if (n.config.getOrNull(SemanticsProperties.Text) != null) 1 else 0) + n.children.sumOf { count(it) }
+        count(r)
+    }
+
+    /** Waits until the screen has loaded: some text, and the same count twice in a row. */
+    private fun waitLoaded() {
+        var last = -1
+        val end = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < end) {
+            rule.waitForIdle()
+            val n = textCount()
+            if (n > 3 && n == last) return
+            last = n
+            Thread.sleep(700)
+        }
+    }
+
     private fun audit(where: String) {
+        waitLoaded()
         val found = mutableListOf<String>()
         var texts = 0; var squares = 0; var buttons = 0
         val roots = rule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes()
@@ -145,8 +165,12 @@ class LayoutAuditTest {
                     if (isButtonLabel && l.hasVisualOverflow) found += "button label does not fit: \"$t\""
                     if (tag == Tags.HERO && l.lineCount > 1) found += "number on ${l.lineCount} lines: \"$t\""
                     if (inTabs && (l.lineCount > 1 || l.hasVisualOverflow)) found += "tab cut off: \"$t\""
-                    if (l.didOverflowWidth && !lastEllipsis) found += "text wider than its space: \"$t\""
-                    if (l.didOverflowHeight && !lastEllipsis) found += "text cut off at the bottom: \"$t\""
+                    // Compared with the node's real size: the layout a semantics query returns can be
+                    // rebuilt with other limits, so its own overflow flags are not reliable.
+                    val widest = (0 until l.lineCount).maxOfOrNull { l.getLineRight(it) - l.getLineLeft(it) } ?: 0f
+                    val tallest = if (l.lineCount > 0) l.getLineBottom(l.lineCount - 1) else 0f
+                    if (b.width > 0 && widest > b.width + 3 && !lastEllipsis) found += "text wider than its space: \"$t\" (${widest.toInt()} in ${b.width.toInt()} px)"
+                    if (b.height > 0 && tallest > b.height + 3 && !lastEllipsis) found += "text cut off at the bottom: \"$t\""
                     if (tappable != null && b.width > 0 && !b.inside(tappable.boundsInRoot)) found += "text runs outside what you tap: \"$t\""
                     if (!sideways && b.width > 0 && (b.right > rootW + 2 || b.left < -2)) found += "text runs off the screen: \"$t\""
                 }

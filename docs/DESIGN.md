@@ -419,3 +419,35 @@ Groww (figma.com customer story, kaarwan.com) and Mobbin's finance gallery were 
 - Bright gradient cards and per-item coloured boxes (seen in several Indian neo-bank apps): they are the clutter the owner complained about.
 - Gamified rewards (Fi coins, Cred coins): not a goal for a personal tracker.
 - Bank-feed style infinite scroll on Home: Home shows the 3 latest and links to Spends instead.
+
+## 13. Round 3 build notes
+
+How the round 3 screens in `design/v3/` were built. Shared parts are in `ui/component/R3.kt`.
+
+- **One frame for the four main screens** (`MainFrame`): short top bar with the gear (R3-47), the
+  bottom bar, and the floating + that opens Add on the Expense tab (R3-9). Add's tabs switch to
+  Income or Transfer; Income and Transfer have no "Count in my budget" (R3-40, R3-46).
+- **Rows, not cards** (R3-31): `RowsCard` holds `Row3` rows split by hairlines; `Caption` labels a
+  group. Tiles (`Tile`) are 36 dp squares, swatches are circles; both are tagged so the layout test
+  can check their shape (R3-10, R3-16).
+- **Text that must stay on one line** (`FitText`, R3-30, R3-33): big numbers and button labels are
+  measured while laying out and step down to 70% of their size before they would wrap; a shorter
+  form ("₹2.4L") is used if they still do not fit. It is a plain `Layout` with no state, because
+  it sits in rows that ask for intrinsic heights, and an earlier version that resized through
+  state could loop and freeze the screen.
+- **Two buttons side by side** (`ButtonPair`) stack full width when either label would not fit its
+  half.
+- **Period sheet** (`PeriodSheet`, R3-15, R3-17): This month, Last month, Last 3 and 6 months, This
+  year, All time and Custom with Start and End date rows; nothing changes until Apply.
+- **Accounts** (R3-5 … R3-8, R3-45): Edit account sets the name shown in the app (alias), bank or
+  card, and whether it counts in net worth; "Merge into another account" and Delete both say how
+  many transactions move and move balance history with them. The original name shows only in
+  Settings.
+- **Detail pages** (R3-44): category, tag and account share one screen with the period total, a 6
+  month bar chart, and Spends, Payees and Tags tabs; a payee opens Search for that name.
+- **Search** (R3-49): one field over payee, note, category, tag and amount, with chips for period,
+  Spends, Income and Transfers, and "N results · ₹X in all".
+- **Net worth sources** (R3-50): each part with where its number came from, card dues last, and a
+  "Not counted yet" list for accounts with no known balance.
+- **Settings** (R3-47): grouped rows (Your money, Bank SMS, Data, Security, App) with one-line
+  facts such as the monthly budget and the last backup.

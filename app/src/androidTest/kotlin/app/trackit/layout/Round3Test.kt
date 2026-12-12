@@ -69,7 +69,14 @@ class Round3Test {
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
     }
 
-    private fun settle(ms: Long = 1_400) { rule.waitForIdle(); Thread.sleep(ms); rule.waitForIdle() }
+    /** Waits for the screen to settle; an error thrown by the app while it does is recorded, with its stack, as a failure. */
+    private fun settle(ms: Long = 1_400) {
+        runCatching { rule.waitForIdle(); Thread.sleep(ms); rule.waitForIdle() }.onFailure { e ->
+            val where = e.stackTrace.filter { it.className.startsWith("app.trackit") || it.className.startsWith("androidx.navigation") }.take(12).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+            val line = "FAIL error after \"$current\": ${e.javaClass.simpleName}: ${e.message?.take(160)} at $where"
+            report.appendLine(line); failures += line; Log.e("TrackitR3", line, e)
+        }
+    }
 
     private fun show(route: String) {
         rule.runOnUiThread { screen.value = { TrackitNav(c, route) }; generation.intValue++ }
@@ -84,6 +91,7 @@ class Round3Test {
 
     /** Records one item; the screenshot shows the screen as it was checked. */
     private fun item(id: String, what: String, ok: Boolean, detail: String = "") {
+        current = "$id $what"
         val line = (if (ok) "PASS" else "FAIL") + " $id $what" + if (!ok && detail.isNotEmpty()) " · $detail" else ""
         report.appendLine(line)
         if (ok) Log.i("TrackitR3", line) else { Log.e("TrackitR3", line); failures += line }

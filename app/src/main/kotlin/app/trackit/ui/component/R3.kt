@@ -155,7 +155,9 @@ fun FitText(text: String, style: TextStyle, color: Color = Ink.text, modifier: M
         val max = c.maxWidth
         fun measure(t: String, st: TextStyle, w: Constraints) =
             measurer.measure(t, st, overflow = TextOverflow.Clip, softWrap = false, maxLines = 1, constraints = w)
-        val free = Constraints(maxWidth = max)
+        // Measured with no width limit: a limited measure reports at most the limit, so it would
+        // never look too wide.
+        val free = Constraints()
         var st = style
         var res = measure(text, style, free)
         var step = 0
