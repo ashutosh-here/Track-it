@@ -28,7 +28,8 @@ for (const file of readdirSync(screens).filter((f) => f.endsWith('.html')).sort(
       if (r.width === 0 || r.height === 0 || el.closest('svg')) continue;
       const label = (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40);
       if (r.right > w + 0.5 || r.left < -0.5) found.push(`outside the frame: ${label}`);
-      if (cs.whiteSpace === 'nowrap' && cs.textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 1 && el.children.length === 0)
+      const clips = cs.whiteSpace === 'nowrap' || cs.overflow === 'hidden' || cs.overflowX === 'hidden';
+      if (clips && cs.textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 1 && el.children.length === 0)
         found.push(`text cut off: ${label}`);
     }
     return [...new Set(found)];

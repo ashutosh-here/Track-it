@@ -179,7 +179,7 @@ def grid_tile(name, on=False, icon=None, colour=None, href=None, dashed=False):
     t = tile(i, c, 44, 13) if not dashed else (f'<span style="width: 44px; height: 44px; border-radius: 13px; border: 1px dashed {LINE}; display: flex; align-items: center; justify-content: center">{ic(i, SUB, 20)}</span>')
     ring_ = f'box-shadow: 0 0 0 2px {c}; border-radius: 13px;' if on else ""
     inner = (f'<span style="{ring_} display: flex">{t}</span><span style="font-size: 12px; line-height: 1.2; text-align: center; color: {TXT if on else SUB}; '
-             f'font-weight: {600 if on else 500}; max-width: 74px; hyphens: auto; -webkit-hyphens: auto; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">{name}</span>')
+             f'font-weight: {600 if on else 500}; max-width: 74px; {"font-size: 10.5px; letter-spacing: -0.1px;" if max(len(w) for w in name.split()) > 10 else ""} display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">{name}</span>')
     st = "display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; background: transparent; border: 0; color: inherit; min-height: 76px"
     return f'<a href="{href}" style="{st}">{inner}</a>' if href else f'<button type="button" aria-pressed="{"true" if on else "false"}" style="{st}">{inner}</button>'
 
