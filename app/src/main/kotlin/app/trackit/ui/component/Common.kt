@@ -126,4 +126,7 @@ object Fmt {
     fun dayLabel(d: LocalDate, today: LocalDate): String = date(d, today)
     fun short(d: LocalDate): String = dayMonth.format(d)
     fun long(d: LocalDate): String = dayMonthYear.format(d)
+    private val longDate = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+    /** "Mon, 1 Dec 2026". */
+    fun longDate(d: LocalDate): String = longDate.format(d)
 }

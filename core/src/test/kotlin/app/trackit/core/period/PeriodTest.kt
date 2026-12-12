@@ -57,4 +57,15 @@ class PeriodTest {
         assertEquals(Money(15_000_00), b.byTag.first { it.key == 10L }.amount)
         assertEquals(Money(4_666_66), b.perMonthAverage)
     }
+
+    @Test fun lastMonthThisYearAndAllTime() {
+        val today = java.time.LocalDate.of(2026, 12, 12)
+        assertEquals(DateRange(java.time.LocalDate.of(2026, 11, 1), java.time.LocalDate.of(2026, 11, 30)), Period.LastMonth.range(today))
+        assertEquals(DateRange(java.time.LocalDate.of(2026, 1, 1), today), Period.ThisYear.range(today))
+        Period.earliest = java.time.LocalDate.of(2025, 8, 3)
+        assertEquals(DateRange(java.time.LocalDate.of(2025, 8, 3), today), Period.AllTime.range(today))
+        assertEquals(17, Period.AllTime.range(today).months.size)
+        Period.earliest = null
+        assertEquals("Last 3 months", Period.LastMonths(3).sheetLabel())
+    }
 }

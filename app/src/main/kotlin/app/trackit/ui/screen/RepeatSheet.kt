@@ -165,8 +165,8 @@ fun RepeatSheet(spec: RepeatSpec, onChange: (RepeatSpec) -> Unit, onDone: () -> 
             PrimaryButton("Done", onDone)
         }
     }
-    if (pickStart) DatePick(r.start, { set(r.copy(start = it)); pickStart = false }) { pickStart = false }
-    if (pickEnd) DatePick(r.endDate ?: r.start.plusYears(1), { set(r.copy(endDate = it)); pickEnd = false }) { pickEnd = false }
+    if (pickStart) DatePick(r.start, { set(r.copy(start = it)); pickStart = false }, { pickStart = false }, title = "First date")
+    if (pickEnd) DatePick(r.endDate ?: r.start.plusYears(1), { set(r.copy(endDate = it)); pickEnd = false }, { pickEnd = false }, title = "Ends on")
     if (pickTime) TimePick(r.time, { set(r.copy(time = it)); pickTime = false }) { pickTime = false }
 }
 

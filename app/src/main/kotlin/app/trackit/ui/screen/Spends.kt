@@ -1,5 +1,11 @@
 package app.trackit.ui.screen
 
+import app.trackit.ui.component.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -99,7 +105,7 @@ data class DayGroup(val label: String, val total: Money, val rows: List<TxnRowDa
 enum class SpendView(val label: String) { CATEGORIES("Categories"), TAGS("Tags"), ACCOUNTS("Accounts"), TRANSFERS("Transfers") }
 
 /** One line of the breakdown card: a category, tag or account with what was spent there. */
-data class SpendLine(val kind: String, val id: Long, val name: String, val icon: String, val color: Color, val amount: Money, val budget: Money?, val fixed: Boolean, val bank: String? = null)
+data class SpendLine(val kind: String, val id: Long, val name: String, val icon: String, val color: Color, val amount: Money, val budget: Money?, val fixed: Boolean, val bank: String? = null, val count: Int = 0)
 
 data class SpendsState(
     val period: Period,
@@ -148,18 +154,18 @@ class SpendsVm(val repo: Repo) : ViewModel() {
                 val c = id?.let { lk.categories[it] }
                 val amt = net(l); if (amt.paise <= 0) return@mapNotNull null
                 SpendLine("cat", id ?: 0, c?.name ?: "Miscellaneous", c?.icon?.ifBlank { null } ?: "dots", c?.let { colorOf(it.color) } ?: Ink.textSecondary, amt,
-                    c?.budgetPaise?.takeIf { c.budgetMode == BudgetMode.AMOUNT || c.budgetMode == BudgetMode.FIXED }?.let { Money(it * months) }, c?.budgetMode == BudgetMode.FIXED)
+                    c?.budgetPaise?.takeIf { c.budgetMode == BudgetMode.AMOUNT || c.budgetMode == BudgetMode.FIXED }?.let { Money(it * months) }, c?.budgetMode == BudgetMode.FIXED, count = l.count { it.txn.type == TxnType.EXPENSE })
             }
             SpendView.TAGS -> spends.flatMap { t -> t.tags.map { it to t } }.groupBy { it.first.id }.mapNotNull { (id, l) ->
                 val tag = l.first().first
                 val amt = net(l.map { it.second }); if (amt.paise <= 0) return@mapNotNull null
-                SpendLine("tag", id, "#" + tag.name, "tag", colorOf(tag.color), amt, null, false)
+                SpendLine("tag", id, tag.name, "tag", colorOf(tag.color), amt, null, false, count = l.count { it.second.txn.type == TxnType.EXPENSE })
             }
             SpendView.ACCOUNTS -> spends.groupBy { it.txn.accountId }.mapNotNull { (id, l) ->
                 val a = id?.let { lk.accounts[it] }
                 val amt = net(l); if (amt.paise <= 0) return@mapNotNull null
                 SpendLine("acct", id ?: 0, a?.let(Lookups::accountName) ?: "No account", if (a?.kind == app.trackit.core.model.AccountKind.CASH) "cash" else "bank",
-                    a?.let { bankColor(it.bank) } ?: Ink.textSecondary, amt, null, false, bank = a?.takeIf { it.kind != app.trackit.core.model.AccountKind.CASH }?.bank)
+                    a?.let { bankColor(it.bank) } ?: Ink.textSecondary, amt, null, false, bank = a?.takeIf { it.kind != app.trackit.core.model.AccountKind.CASH }?.bank, count = l.count { it.txn.type == TxnType.EXPENSE })
             }
             SpendView.TRANSFERS -> emptyList()
         }.sortedByDescending { it.amount.paise }
@@ -180,7 +186,6 @@ class SpendsVm(val repo: Repo) : ViewModel() {
     fun view(v: SpendView) = ui.update { it.copy(view = v) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpendsRoute(vm: SpendsVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -190,21 +195,10 @@ fun SpendsRoute(vm: SpendsVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
     var periods by remember { mutableStateOf(false) }
     s?.let { SpendsScreen(it, h, go, tab, vm::view, onEye = { scope.launch { vm.repo.toggleEye() } }, onHideSettings = { sheet = true }, onPeriod = { periods = true }) }
     if (sheet) HideSheet(h, { w, sp, t -> scope.launch { vm.repo.setHide(w, sp, t) } }) { sheet = false }
-    if (periods && s != null) ModalBottomSheet(onDismissRequest = { periods = false }, containerColor = Ink.surface) {
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Show spends for", style = T.titleS, color = Ink.text)
-            PeriodChips(s!!.period, s!!.today, { vm.period(it); periods = false })
-            val today = s!!.today
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (i in 1..6) {
-                    val m = YearMonth.from(today).minusMonths(i.toLong())
-                    Chip(Fmt.month(m), s!!.period == Period.Month(m), { vm.period(Period.Month(m)); periods = false })
-                }
-            }
-        }
-    }
+    if (periods && s != null) PeriodSheet("Show spends for", s!!.period, s!!.today, { vm.period(it); periods = false }, { periods = false })
 }
 
+/** Spends, round 3 (R3-27, R3-32): one ring with three numbers under it, underline tabs, compact rows. */
 @Composable
 fun SpendsScreen(
     s: SpendsState, h: HideState, go: (String) -> Unit, tab: (Tab) -> Unit, view: (SpendView) -> Unit,
@@ -212,101 +206,90 @@ fun SpendsScreen(
 ) {
     var showAll by remember { mutableStateOf(false) }
     val hidden = h.hideSpends
-    ScreenFrame(bottom = { BottomBar(Tab.SPENDS, tab) }) {
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    MainFrame(Tab.SPENDS, tab, onAdd = { go(Routes.add()) }, top = {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (s.period == Period.ThisMonth) Fmt.month(YearMonth.from(s.today)) else s.period.range(s.today).label(), style = T.label, color = Ink.textSecondary)
-                Text("Spends", style = T.title, color = Ink.text)
+                Text(if (s.period == Period.ThisMonth) Fmt.month(YearMonth.from(s.today)) else s.period.range(s.today).label(), style = T.small, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FitText("Spends", T.titleS.copy(fontFamily = T.bar.fontFamily, fontSize = 24.sp, lineHeight = 29.sp), tag = "title")
             }
-            HeaderButton("search", "Search") { go(Routes.SEARCH) }
-            Spacer(Modifier.width(10.dp))
-            HeaderButton("cal", "Pick period") { onPeriod() }
-            Spacer(Modifier.width(10.dp))
+            IconBtn("search", "Search", { go(Routes.SEARCH) })
+            IconBtn("cal", "Pick period", onPeriod, Modifier.testTag("period_button"))
             EyeButton(h.on, onEye, onHideSettings)
+            GearBtn { go(Routes.SETTINGS) }
         }
-        InkCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val b = s.budget
+    }) {
+        val b = s.budget
+        RowsCard {
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 androidx.compose.foundation.layout.Box(Modifier.testTag("total-Spent")) {
                     BudgetRing(
                         if (s.ringIsBudget) b.fraction else if (s.spent.paise > 0) 1.0 else 0.0,
                         if (hidden && s.ringIsBudget) "${b.percentSpent}%" else moneyText(s.spent, hidden), "spent",
-                        size = 150.dp, topStyle = if (hidden && s.ringIsBudget) T.amountL else T.amountM,
+                        size = 156.dp, topStyle = T.amountL,
                     )
                 }
-                Spacer(Modifier.width(22.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("spend-stats")) {
+                Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).testTag("spend-stats"), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).testTag("total-Came in")) { Stat3("Came in", moneyText(b.cameIn, hidden), Ink.wealth, Modifier.fillMaxWidth()) }
+                    VLine()
                     if (s.ringIsBudget) {
                         val left = b.left!!
-                        Stat("Left of ${moneyText(b.cap!!, hidden)}", if (hidden) "${b.percentLeft}%" else Rupees.format(left), if (left.isNegative) Ink.warning else Ink.wealth)
-                        Stat("Per day left", if (hidden) b.percentPerDay else Rupees.format(b.perDay ?: Money.ZERO), Ink.text)
+                        Stat3("Left", if (hidden) "${b.percentLeft}%" else Rupees.format(left), if (left.isNegative) Ink.warning else Ink.text, Modifier.weight(1f))
+                        VLine()
+                        Stat3("Per day", if (hidden) b.percentPerDay else Rupees.format(b.perDay ?: Money.ZERO), Ink.text, Modifier.weight(1f))
+                    } else {
+                        val days = s.period.range(s.today).let { java.time.temporal.ChronoUnit.DAYS.between(it.from, it.to) + 1 }.coerceAtLeast(1)
+                        Stat3("Spent a day", moneyText(Money(s.spent.paise / days), hidden), Ink.text, Modifier.weight(1f))
+                        VLine()
+                        Stat3("Transactions", s.count.toString(), Ink.text, Modifier.weight(1f))
                     }
-                    Column(Modifier.testTag("total-Came in")) { Stat("Came in", moneyText(b.cameIn, hidden), Ink.text) }
-                    if (!s.ringIsBudget) Stat("Moved, not counted", moneyText(s.moved, hidden), Ink.textSecondary)
                 }
+                if (s.moved.paise > 0) Text("${moneyText(s.moved, hidden)} moved between your accounts, not counted", style = T.small, color = Ink.textMuted, textAlign = TextAlign.Center)
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (v in SpendView.entries) Chip(v.label, v == s.view, { view(v) })
-        }
-        if (s.view == SpendView.TRANSFERS) InkCard {
-            Text(
-                if (s.transfers.isEmpty()) "No transfers or card bills in this period."
-                else "${s.transfers.size} transfers and card bills, ${moneyText(s.moved, hidden)}, left out of spends.",
-                style = T.label, color = Ink.textSecondary,
-            )
-            for (r in s.transfers.take(30)) TxnRow(r) { go(Routes.edit(r.id)) }
+        UnderlineTabs(SpendView.entries.map { it.label }, SpendView.entries.indexOf(s.view), { view(SpendView.entries[it]) })
+        if (s.view == SpendView.TRANSFERS) {
+            if (s.transfers.isEmpty()) EmptyNote("No transfers or card bills in this period.")
+            else RowsCard { RowsOf(s.transfers.take(30)) { r -> TxnRow3(r) { go(Routes.edit(r.id)) } } }
         } else if (s.lines.isEmpty()) EmptyNote("Nothing spent in this period yet.")
-        else InkCard {
-            for (l in s.lines.take(12)) BreakRow(l, hidden, s.spent) { go(Routes.drill(l.kind, l.id, s.period)) }
-            if (s.lines.size > 12) Text("${s.lines.size - 12} more", style = T.label, color = Ink.textMuted)
+        else RowsCard {
+            RowsOf(s.lines.take(12)) { l -> BreakRow3(l, hidden, s.spent) { go(Routes.drill(l.kind, l.id, s.period)) } }
+            if (s.lines.size > 12) Text("${s.lines.size - 12} more", style = T.small, color = Ink.textMuted, modifier = Modifier.padding(vertical = 8.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (showAll) "All transactions" else if (s.recent.any { it.label == "Today" || it.label == "Yesterday" }) "Today and yesterday" else "Latest", style = T.bar, color = Ink.text, modifier = Modifier.weight(1f))
-            if (s.count > 0) Text(if (showAll) "Fewer" else "All ${s.count}", style = T.labelM.copy(fontSize = T.body.fontSize), color = Ink.wealth,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { showAll = !showAll }.padding(8.dp))
-        }
+        Caption(if (showAll) "All transactions" else if (s.recent.any { it.label == "Today" || it.label == "Yesterday" }) "Today and yesterday" else "Latest",
+            if (s.count > 0) (if (showAll) "Fewer" else "All ${s.count}") else null) { showAll = !showAll }
         val groups = if (showAll) s.all else s.recent
-        if (groups.isEmpty()) EmptyNote("Nothing in this period yet. Tap + on Home to add a spend.")
+        if (groups.isEmpty()) EmptyNote("Nothing in this period yet.")
         for (d in groups) Column {
-            if (showAll || groups.size > 1) Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
-                Text(d.label, style = T.label, color = Ink.textMuted, modifier = Modifier.weight(1f))
-                if (d.total.paise > 0) Text(moneyText(d.total, h.hideTxns), style = T.amountS, color = Ink.textMuted)
+            if (showAll || groups.size > 1) Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
+                Text(d.label, style = T.small, color = Ink.textMuted, modifier = Modifier.weight(1f))
+                if (d.total.paise > 0) Text(moneyText(d.total, h.hideTxns), style = T.small, color = Ink.textMuted)
             }
-            for (r in d.rows) TxnRow(r) { go(Routes.edit(r.id)) }
+            RowsCard { RowsOf(d.rows) { r -> TxnRow3(r) { go(Routes.edit(r.id)) } } }
         }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-fun BreakRow(l: SpendLine, hidden: Boolean, total: Money, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Open ${l.name}", onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (l.bank != null) BankBadge(l.bank, l.color, 48.dp) else CategoryIcon(l.icon, l.color, 48.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(l.name, style = T.bodyM.copy(fontSize = T.bar.fontSize), color = Ink.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val pct = if (total.paise > 0) (l.amount.paise * 100 / total.paise) else 0
-                Text(if (hidden) "$pct%" else Rupees.format(l.amount), style = T.amountM, color = Ink.text)
-            }
-            val frac = when {
-                l.budget != null && l.budget.paise > 0 -> l.amount.paise.toDouble() / l.budget.paise
-                total.paise > 0 -> l.amount.paise.toDouble() / total.paise
-                else -> 0.0
-            }
-            Bar(frac.coerceIn(0.0, 1.0), if (frac > 1 && !l.fixed && l.budget != null) Ink.warning else l.color)
-            Text(
-                when {
-                    l.fixed -> "Fixed"
-                    l.budget != null -> if (hidden) "${(frac * 100).toInt()}% of budget" else "of ${Rupees.format(l.budget)}"
-                    else -> "${if (total.paise > 0) l.amount.paise * 100 / total.paise else 0}% of spends"
-                },
-                style = T.label, color = Ink.textMuted,
-            )
+private fun VLine() = androidx.compose.foundation.layout.Box(Modifier.width(1.dp).height(36.dp).background(Ink.outline))
+
+/** A category, tag or account in one row: square icon, name and count, amount and share (R3-27). */
+@Composable
+fun BreakRow3(l: SpendLine, hidden: Boolean, total: Money, onClick: () -> Unit) {
+    val pct = if (total.paise > 0) (l.amount.paise * 100 / total.paise) else 0
+    val sub = buildString {
+        append(if (l.count == 1) "1 spend" else "${l.count} spends")
+        when {
+            l.fixed && l.budget != null -> append(" · Fixed ${moneyText(l.budget, hidden)} a month")
+            l.fixed -> append(" · Fixed")
+            l.budget != null -> append(" · of ${moneyText(l.budget, hidden)}")
         }
-        Spacer(Modifier.width(8.dp))
-        Icon(AppIcons.get("chev"), null, tint = Ink.textMuted, modifier = Modifier.size(18.dp))
+    }
+    val over = l.budget != null && !l.fixed && l.amount.paise > l.budget.paise
+    Row3(l.name, sub, lead = { if (l.bank != null) BankBadge(l.bank, l.color, 36.dp) else Tile(l.icon, l.color) }, onClick = onClick, subColor = if (over) Ink.warning else Ink.textMuted) {
+        Column(horizontalAlignment = Alignment.End) {
+            Text(if (hidden) "$pct%" else Rupees.format(l.amount), style = T.amountS, color = Ink.text, maxLines = 1)
+            if (!hidden) Text("$pct%", style = T.small, color = Ink.textMuted, maxLines = 1)
+        }
     }
 }
 

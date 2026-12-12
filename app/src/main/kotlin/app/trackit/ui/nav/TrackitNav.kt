@@ -89,6 +89,8 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
         // are already in the import stop counting as new.
         runCatching { c.repo.backfillHistory() }
         runCatching { c.repo.relinkImported() }
+        // R3-17: All time starts at the first record.
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.repo.db.txns().firstAt() }?.let { app.trackit.core.period.Period.earliest = c.repo.dateTime(it).toLocalDate() } }
         start = if (c.repo.setting(Settings.ONBOARDED) == "1") Routes.HOME else Routes.WELCOME
     }
     val s = start ?: return
