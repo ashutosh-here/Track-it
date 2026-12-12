@@ -100,7 +100,8 @@ class Round2RepoTest {
         assertEquals(cash, c.repo.cashId())
         assertEquals(1, c.db.accounts().all().count { it.kind == AccountKind.CASH })
         c.repo.setBalance(cash, r(10_000))
-        spend(1_500, "Vegetables", cash)
+        spend(1_500, "Vegetables", cash, at = LocalDateTime.parse("2026-12-11T12:30"))
+        spend(700, "Before the balance was set", cash, at = noon)
         assertEquals(r(8_500), c.repo.cashBalanceNow())
         val part = c.repo.netWorthParts().first { it.kind == PartKind.CASH }
         assertEquals(PartSource.COMPUTED, part.source)
