@@ -129,6 +129,12 @@ class Round3Test {
         return has(s)
     }
     private fun count(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
+    /** Waits for a screen to finish loading: until something tagged [tag] shows. */
+    private fun waitTag(tag: String, ms: Long = 8_000): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { if (count(tag) > 0) return true; Thread.sleep(250) }
+        return count(tag) > 0
+    }
     private fun seen() = texts().distinct().take(40).joinToString(" | ")
 
     private fun tap(tag: String? = null, text: String? = null, desc: String? = null, exact: Boolean = true): Boolean = runCatching {
@@ -254,6 +260,7 @@ class Round3Test {
 
         // ---- Wealth ----
         show(Routes.WEALTH)
+        waitTag(Tags.FAB)
         item("#16", "Floating + on Wealth", count(Tags.FAB) == 1)
         item("R3-47", "Settings gear on Wealth", count(Tags.GEAR) == 1)
         item("#25", "Wealth: arrow to sources and small add icon at the top", count("net_worth_sources") == 1 && count("add_wealth") == 1)

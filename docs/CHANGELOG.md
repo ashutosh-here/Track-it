@@ -6,11 +6,13 @@ start here, then read the round's section in each doc.
 
 ## Current state (updated 2026-12-13)
 
-- **Round:** 3, built and tested on 2026-12-13 (every item passes; table under round 3 below).
+- **Round:** 4, built and tested on 2026-12-13 (every item passes; table under round 4 below).
 - **Last published build:** the round 3 app at the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
   is 0.1.69, the round 3 build (CI run 49048623952). Round 2 was 0.1.51.
 - **Branch:** `main` only. No other branches or pull requests.
+- **What to read for round 4:** REQUIREMENTS §16 (R4-*), DESIGN §14, TESTING §9, screens in
+  `design/v4/` (the new Home, approved 13 Dec with a simpler Spends card).
 - **What to read for round 3:** REQUIREMENTS §15 (R3-*), DESIGN §12 (research) and §13 (build
   notes), TESTING §8, screens in `design/v3/` (411 dp wide; `README.md` maps screens to R3 ids).
 - **What to read for round 2:** REQUIREMENTS §14 (R2-1 … R2-30), DESIGN §11, TESTING §7,
@@ -28,6 +30,47 @@ Each round does all of these before it is called done:
    `design/v3/screens`), with PNGs
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 4 (2026-12-13)
+
+The owner tested 0.1.69 on his phone and sent eight bugs with four screenshots, then asked for Home
+to show spending and wealth together (item 9). He approved the three round 4 screens the same day,
+asking for a less cluttered Spends card on Home; the card now shows only spent of the budget, what
+is left, the % ring and the top categories by name (`design/v4/`).
+
+**Requirements:** R4-1 … R4-9 (REQUIREMENTS §16). **Build notes:** DESIGN §14. **Tests:** TESTING §9.
+
+**Causes found:**
+- Came in too high: deposit payouts (FD auto-redeem, "principal and interest") and money from the
+  owner's own UPI ID or other own accounts were imported as income, and an SMS-made entry for a
+  payment already in the Axio import was counted again. Both are fixed for new data and, once, for
+  saved entries that were never edited. In the sample, a ₹1,50,000 deposit payout and ₹70,000 from
+  the owner's own UPI ID no longer count; a ₹12,000 payment from a friend still does.
+- Wealth Grew equal to Put in: past points were rebuilt from today's balance minus every credit
+  since, so imported income on accounts with no balance reading became "put in". Past points now
+  come only from each bank's own balance readings and its own moves.
+- Home stuck after Spends and the chart: the bottom bar saved and restored each tab's back stack,
+  and a link from Home's card into Spends left Home's entry unreachable. Tabs and links to tabs now
+  use one plain navigation.
+
+| # | Item | R4 ids | State | Checked by |
+|---|------|--------|-------|------------|
+| 1 | Wealth Grew and Put in wrong (₹15L from nowhere) | R4-3 | pass | Round4Test: a big income on an account with no balance leaves past points unchanged; Grew, Put in and Market shown only with investments; WorthHistoryTest |
+| 2 | Came in far too high for This year and All time | R4-1, R4-2 | pass | Round4Test: payout and own UPI are transfers in, friend's money stays income, SMS copy joined, Spends Came in equals real income; OwnMoneyTest |
+| 3 | Home stuck after Spends several times and the chart | R4-4 | pass | Round4Test: Spends ×5, the card, Spends ×3, Wealth, Home opens each time |
+| 4 | Ring figure spills over the ring | R4-5 | pass | Round4Test (no paise), layout check at 411/360 dp, font 1.0/1.3 |
+| 5 | Plan can't be edited after setup | R4-7 | pass | Round4Test: Settings → Monthly plan opens the plan to edit |
+| 6 | Settings icon looks like a sun | R4-6 | pass | gear drawn; Round4Test screenshot |
+| 7 | All time date line cut off | R4-8 | pass | Round4Test: "Since d MMM yyyy" in full |
+| 8 | Date filter lost when switching tabs | R4-8 | pass | Round4Test: Spends keeps All time, Wealth keeps This year across tabs |
+| 9 | Home shows spending and wealth | R4-9 | pass | Round4Test: two cards, Net worth opens Wealth, banks-only "not complete", Rent "Set date" |
+
+Round 3's checks (Round3Test, LayoutAuditTest at four sizes, EndToEndTest) pass again on the
+round 4 build.
+
+**Owner's step for old data:** money from his own accounts that the bank SMS or the import shows
+only by name is recognised once his name is saved in Settings → Income and transfers, or when the
+Axio file is imported again (its Name row fills it in).
 
 ## Round 3 (started 2026-12-12)
 
