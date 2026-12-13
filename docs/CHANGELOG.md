@@ -9,7 +9,7 @@ start here, then read the round's section in each doc.
 - **Round:** 3, built and tested on 2026-12-13 (every item passes; table under round 3 below).
 - **Last published build:** the round 3 app at the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  (version in the round 3 section). Round 2 was 0.1.51.
+  is 0.1.69, the round 3 build (CI run 49048623952). Round 2 was 0.1.51.
 - **Branch:** `main` only. No other branches or pull requests.
 - **What to read for round 3:** REQUIREMENTS §15 (R3-*), DESIGN §12 (research) and §13 (build
   notes), TESTING §8, screens in `design/v3/` (411 dp wide; `README.md` maps screens to R3 ids).
@@ -45,7 +45,7 @@ into another account" on any account, balance history moving on delete and merge
 the recheck found missing: Add a transfer, Search, the Hide amounts sheet and Net worth sources.
 Requirements R3-45 to R3-50.
 
-**Status (13 Dec):** built and tested. The owner approved the 26 screens on 12 Dec at 20:14 and
+**Status (13 Dec):** built and tested; published as **0.1.69** (CI run 49048623952, all jobs green). The owner approved the 26 screens on 12 Dec at 20:14 and
 asked for one final file after everything was tested. Each item below was checked on the API 34
 virtual phone with sample data, by `Round3Test` (one pass or fail line and one screenshot per item,
 `r3-report.txt`) and by the layout check at 411 dp and 360 dp, font 1.0 and 1.3 (`layout-report.txt`).
@@ -97,7 +97,7 @@ The file installs on Android 16 (normal and 16 KB pages) and over 0.1.51.
 resize loop) and crashed inside rows that ask for heights; it is now measured once per layout. Long
 figures fall back to the amount without paise, then the short form (₹2.1L). The Spends tab
 "Categories" was cut to "Categorie"; tabs now share the width by label length. Grid labels split
-"Subscriptions" mid-word; they now wrap only between words. Market on Wealth went negative when
+"Subscriptions" mid-word; they now wrap only between words and shrink a little before a long name is cut. Market on Wealth went negative when
 older values were added to a holding saved today. Going back after saving an account could run off
 the main thread. Home's strip now reads "6 to check", the same as Review's title.
 
