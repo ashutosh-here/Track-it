@@ -36,6 +36,9 @@ suspend fun Repo.markBalanceAsk(accountId: Long) = putSetting(BALANCE_ASK, "$acc
  * The account a balance reply is for: the bank's account with those last digits; else the account just asked about
  * (within the hour, same bank); else the bank's only savings account. Cards and wallets never.
  */
+/** A reply's time comes from the SMS, which can be a little behind this phone's clock. */
+private const val BALANCE_ASK_SKEW_MS = 2 * 60_000L
+
 internal fun Repo.accountForBalanceReply(r: BalanceReply, receivedMillis: Long): Long? {
     val bank = r.bank ?: return null
     val mine = db.accounts().all().filter {
@@ -44,7 +47,7 @@ internal fun Repo.accountForBalanceReply(r: BalanceReply, receivedMillis: Long):
     r.last4?.let { d -> mine.firstOrNull { it.last4 == d || it.aliasKeys.split(';').any { k -> k.endsWith("|$d") } }?.let { return it.id } }
     db.settings().get(BALANCE_ASK)?.split('|')?.let { p ->
         val id = p.getOrNull(0)?.toLongOrNull(); val at = p.getOrNull(1)?.toLongOrNull()
-        if (id != null && at != null && receivedMillis - at in 0..BALANCE_ASK_WINDOW_MS && mine.any { it.id == id }) return id
+        if (id != null && at != null && receivedMillis - at in -BALANCE_ASK_SKEW_MS..BALANCE_ASK_WINDOW_MS && mine.any { it.id == id }) return id
     }
     return if (r.last4 == null && mine.size == 1) mine[0].id else null
 }

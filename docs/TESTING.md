@@ -290,3 +290,12 @@ Home card's header text.
 
 Round 4's `Round4Test`, `Round3Test`, `LayoutAuditTest`, `EndToEndTest` and `DeviceSecurityTest`
 run again; the end-to-end moved totals now count a move once, and the backup checks use the PIN.
+
+## 11. Round 6: per-item checks (R6-*)
+
+| Test | What it does | Checks |
+|---|---|---|
+| `Round6Test.round6Items` (device run, log tag `TrackitR6`, `r6-report.txt`) | Sample data over eight months, plus a gym subscription paid in the 3 months before and not yet this month | R6-1 (his path: month by month → last month → Travel → a bar five months back lists that month; then all 6 bars of Food, Shopping and Travel from a one-month period, each total and count equal to the database), R6-2 (rent paid on the 1st is not "up", the unpaid subscription says "Not paid yet", the month end is below this month stretched), R6-3 (Insights: + at the top, hidden while scrolling down, back at the end and over no text), R6-4 (SBI opens Messages with BAL to its number, Kotak opens the dialer, savings accounts have the button and cards don't, the SBI sheet, Union Bank asks for its number and keeps it, a reply with last digits and one without update the right accounts, a card is untouched, Wealth shows the new balance) |
+| `AnalysisTest`, `BalanceCheckTest` (core unit tests) | Trends and pace; bank directory and replies | Rent on day 1 not up, an unpaid subscription has no change, a fixed item never stretched, month end counts rent once; numbers per bank, encode and decode, balance-only replies read, a spend or a card limit is not a reply |
+
+The earlier rounds' device tests, `LayoutAuditTest` and the fresh-install restore run again.

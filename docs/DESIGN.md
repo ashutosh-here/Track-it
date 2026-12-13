@@ -548,3 +548,41 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
 - **Restore (R5-8).** `BackupManager.restore` opens the file before touching anything, refuses a
   newer schema, loads the snapshot, puts this phone's `backup_*` settings back, and keeps the PIN
   that opened the backup on a phone that had none.
+
+## 16. Round 6 build notes (R6-*)
+
+- **Month bars (R6-1).** `DrillVm.build` kept the period's start date when a bar was picked, so a
+  bar before the start (the bars reach back at least six months) listed nothing and showed ₹0. A
+  picked month now filters by that month alone; the bars and the list use the same rows.
+- **Insights against the usual (R6-2).** `core/insights/Analysis`: `SpendItem.fixed` marks rent,
+  bills and subscriptions (a repeating item, a category with the budget mode Fixed, or a category of
+  an active bill or subscription). `fixedCategories` adds categories with exactly one spend in each
+  of the 3 months before. `trends` stretches nothing: a finished month against the usual; in the
+  month under way a fixed category against its usual once paid (else "Not paid yet"), a day-to-day
+  category against the average of the 3 months before up to the same day (`Trend.compareTo`,
+  `byDay`). `pace` projects fixed categories at max(now, usual) and day-to-day ones at now plus
+  their usual rest of the month (no history: a straight line); "on pace by now" is the fixed costs
+  paid plus an even share of the rest.
+- **The + button (R6-3).** `MainFrame` passes its scroll state to `ScreenFrame` and hides the + (fade
+  and scale) while scrolling down, showing it at the top, at the end and when scrolling up. The end
+  spacer is 96 dp.
+- **Ask for the balance (R6-4).** `core/balance/BalanceChecks.forBank` holds what each bank's own site
+  says, checked on 13 Dec 2026:
+
+  | Bank | How | Number | Text | Source |
+  |---|---|---|---|---|
+  | HDFC | SMS | 7308080808 | I want to know my Balance | HDFC's account balance page (register first with Customer ID and account digits to the same number) |
+  | SBI | SMS | +919223766666 | BAL | SBI's quick missed call banking page (register with REG and account number to 07208933148) |
+  | ICICI | SMS | 9215676766 | IBAL | ICICI's balance enquiry page (add the last 6 digits for a second account) |
+  | Kotak | Missed call | 18002707300 | | Kotak's Insta Balance page |
+  | PNB | Missed call | 18001802223 | | PNB's missed call banking page |
+  | Bank of Baroda | Missed call | 8468001155 | | Bank of Baroda's missed call banking page |
+  | Canara | Missed call | 8886610360 | | Canara Bank's missed call banking page |
+
+  Union Bank of India's and Axis Bank's own pages gave no balance number that could be confirmed, so
+  none is built in; the sheet asks for it once and keeps it (`balance_check_<id>` setting).
+  `BalanceIntents` builds `ACTION_SENDTO smsto:` with `sms_body`, or `ACTION_DIAL tel:`; no SMS
+  permission is used. `BalanceReplies.read` accepts an SMS from a known bank sender that states a
+  balance and has no moved-money or card-limit words; `Repo.accountForBalanceReply` picks the account
+  (last digits, else the one asked about within an hour, else the bank's only account; never a card).
+  `SmsInbox` updates that account's balance when the reply is newer than the balance held.

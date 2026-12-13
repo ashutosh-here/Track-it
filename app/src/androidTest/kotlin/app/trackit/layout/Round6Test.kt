@@ -293,7 +293,6 @@ class Round6Test {
         val dial = BalanceChecks.forBank("KOTAK")?.let { BalanceIntents.of(it) }
         item("R6-4", "Kotak opens the dialer with its missed-call number", dial != null && dial.action == Intent.ACTION_DIAL && dial.data?.schemeSpecificPart == "18002707300", "intent=$dial")
 
-        val now = System.currentTimeMillis()
         val (union, sbi2) = runBlocking {
             c.repo.saveAccount(AccountEntity(name = "Union 5120", bank = "UNION", kind = AccountKind.BANK, last4 = "5120", balancePaise = null)) to
                 c.repo.saveAccount(AccountEntity(name = "SBI 4401", bank = "SBI", kind = AccountKind.BANK, last4 = "4401", balancePaise = null))
@@ -301,8 +300,10 @@ class Round6Test {
         show(Routes.WEALTH)
         waitTag("balance_ask_${ids.sbi}")
         item("R6-4", "Savings accounts have the ask button, cards don't", count("balance_ask_${ids.sbi}") > 0 && count("balance_ask_${ids.rent}") > 0 && count("balance_ask_${ids.card}") == 0, seen())
+        settle(1_500)
         tap(tag = "balance_ask_${ids.sbi}")
-        val sheet = waitTag("balance_sheet")
+        if (!waitTag("balance_sheet", 3_000)) { scrollTo("balance_ask_${ids.sbi}"); tap(tag = "balance_ask_${ids.sbi}") }
+        val sheet = waitTag("balance_sheet") && waitTag("balance_how")
         val how = textOf("balance_how").orEmpty()
         item("R6-4", "SBI sheet says what is sent and to which number", sheet && "\"BAL\"" in how && "+919223766666" in how && has("registered with SBI"), "how=$how · ${seen()}")
         show(Routes.WEALTH)
@@ -320,8 +321,9 @@ class Round6Test {
         val cardBefore = runBlocking { c.db.accounts().all().first { it.id == ids.card }.balancePaise }
         runBlocking {
             c.repo.markBalanceAsk(sbi2)
-            c.sms.ingest("VM-SBIINB", "Dear Customer, your A/c balance is Rs 1,234.00 as on ${today}. -SBI", now + 5_000)
-            c.sms.ingest("VM-SBIINB", "Dear Customer, Available balance in A/c XX6630 as on $today is Rs 8,500.25. -SBI", now + 10_000)
+            val asked = System.currentTimeMillis()
+            c.sms.ingest("VM-SBIINB", "Dear Customer, your A/c balance is Rs 1,234.00 as on ${today}. -SBI", asked + 5_000)
+            c.sms.ingest("VM-SBIINB", "Dear Customer, Available balance in A/c XX6630 as on $today is Rs 8,500.25. -SBI", asked + 10_000)
         }
         val accts = runBlocking { c.db.accounts().all() }
         val b1 = accts.first { it.id == ids.sbi }.balancePaise

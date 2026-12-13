@@ -352,3 +352,18 @@ Drive with no PIN, set up later) and said "build everything, test everything pro
 | R5-9 | **Payee suggestions.** Typing a payee on Add or Edit lists payees used before that match, most used first, with how often; one tap fills it. |
 | R5-10 | **Insights you can tap.** Spent each month (tap a month: its total against the budget, its categories, a link to it in full); this month's budget pace (spent so far vs. where an even pace would be, where the month is heading, per day left); category trends against the usual for the same point in the month; weekdays and weekends (per day, by weekday, tap a day); time of day (share and top payees; spends with no time are left out and counted); categories often spent on the same day; top payees (tap to see their spends). Every bar shows or reveals its amount. |
 | R5-11 | **Money to trading is not spending.** On Add or Edit, a spend whose payee or category looks like a trading or investment account (trading, demat, broker, mutual fund, SIP and similar) offers **Make it a transfer**. Nothing is changed without the tap. |
+
+## 18. Round 6: fixes from testing 0.1.82, and asking the bank for a balance
+
+The owner tested 0.1.82 on 13 Dec 2026 and sent three screenshots: a month bar that listed nothing,
+Insights calling rent "up 138%", and the last Insights line hidden behind the + button. He also asked
+for a refresh-balance button on bank accounts, as in an app he used before. He approved the list
+("Go ahead"). Screens: `design/v6/`.
+
+| ID | Requirement |
+|----|-------------|
+| R6-1 | **A tapped month bar lists that month.** In a category, tag or account view, tapping any bar shows that whole month's total and spends, also for a bar before the period's start (the bars always reach back at least six months). The total equals the bar, and the count says how many spends. |
+| R6-2 | **Insights stretches nothing.** A category's month is compared with the average of the 3 months before. In the month under way, a day-to-day category is compared with what it usually costs by the same day; rent, bills, subscriptions, repeating items and any category paid once a month in each of the last 3 months count once, compared only once paid ("Not paid yet · usually ₹X" before). The month-end estimate adds what is spent so far, the usual rest of the month for day-to-day spends, and each fixed cost once. |
+| R6-3 | **Nothing hides behind the + button.** On every main screen the + steps aside while scrolling down and comes back when scrolling up or at the end; the end of every screen has room below its last line. |
+| R6-4 | **Ask the bank for the balance.** Each savings or current account in Wealth (not cards, wallets or cash) has a round button. It opens Messages with the bank's balance text and number filled in, or the phone app with the bank's missed-call number; Track-it never sends an SMS itself. The bank's reply SMS updates that account's balance: the account with the same last digits, else the one just asked about (within an hour), else the bank's only account. Numbers come only from each bank's own website (DESIGN §16); a bank whose site gives none (Union Bank of India, Axis Bank) is not guessed: the owner types its number and text once, kept for that account. The sheet says to use the SIM registered with the bank. |
+| R6-5 | **Tests that would have caught it.** Each item has its own device check on data spread over eight months; R6-1 taps every bar of three categories and compares the total and count with the database. |
