@@ -250,9 +250,20 @@ imported spends, a sample rent of ₹22,000, a ₹35,000 monthly budget and six 
 
 | Test | What it does | Checks |
 |---|---|---|
-| `LayoutAuditTest` (run by `scripts/layout_check.sh`) | Opens every round 3 screen and sheet: Home, Add (expense, income, transfer, category sheet, repeat), Review, Spends with the period sheet and its tabs, category detail, new category with the colour picker, Insights, Wealth with the bank sheet, Add to wealth, Accounts, Edit account, Merge, Delete, Settings, Hide, Search, Net worth, Repeating, Categories | A button label never wraps or spills out of its button; the big numbers stay on one line; text never runs outside the thing you tap or off the screen; tabs are not cut off; tiles and swatches tagged as squares or circles are as wide as they are tall (2 px allowed). One report and one screenshot per screen. |
+| `LayoutAuditTest` (run by `scripts/layout_check.sh`) | Opens every round 3 screen and sheet: Home, Add (expense, income, transfer, category sheet, repeat), Review, Spends with the period sheet and its tabs, category detail, new category with the colour picker, Insights, Wealth with the bank sheet, Add to wealth, Accounts, Edit account, Merge, Delete, Settings, Hide, Search, Net worth, Repeating, Categories | A button label never wraps or spills out of its button; the big numbers stay on one line; text never runs outside the thing you tap or off the screen; tabs are not cut off; no word is split across two lines ("Subscriptio / ns"); tiles and swatches tagged as squares or circles are as wide as they are tall (2 px allowed). Sizes are each element's own size and place, not the part a scrolling list happens to show, and text is compared by the width of its lines, since the overflow flags Compose reports are not reliable. Each screen waits until its figures have loaded. One report and one screenshot per screen. |
 | `scripts/layout_check.sh` | Runs `LayoutAuditTest` four times on the API 34 phone: 411 dp and 360 dp wide (density 420 and 480 on the 1080 px Pixel 6), each at font scale 1.0 and 1.3 | Fails the device job if any of the four runs reports a problem |
 | `Round3Test` (in the normal device run) | One step per item of the owner's round 3 list (#1 … #32) and R3-45 … R3-50 | Each step writes pass or fail with a screenshot `r3-<item>.png` and a line in `r3-report.txt`; the test fails at the end if any step failed |
 | `EndToEndTest` (updated) | The round 2 run on the round 3 screens: the period sheet with Apply, the note dialog on Add, the Hide sheet, Review header "N to check" | Every round 2 item again (R3-41) |
 
 The screenshots and reports are in the `device-screens` artifact of the Android workflow run.
+
+**Installing over the published build.** The two Android 16 install jobs (normal and 16 KB pages)
+install the new file on its own, then install the build published before it (0.1.51 for round 3)
+and the new one over it, start it and look for crashes (`scripts/install_check.sh`). That the data
+itself is kept is checked by `MigrationTest.threeToFourKeepsData` in the unit tests: a version 3
+database with a transaction and an emergency account is moved to version 4 and read back unchanged.
+The database only adds columns in round 3; nothing is dropped.
+
+**Core check added in round 3:** `NormalizeTest`: a holding saved today with older values recorded
+afterwards counts its invested amount from its first value, so Market over 3 months, 6 months and
+all time is the real gain (+₹20,000, +₹30,000, +₹40,000 in the sample), not minus the invested sum.

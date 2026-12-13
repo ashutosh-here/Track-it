@@ -4,18 +4,18 @@ This file is updated at the end of every round, together with `REQUIREMENTS.md`,
 `TESTING.md` and the screens in `design/`. Anyone (person or agent) picking the work up should
 start here, then read the round's section in each doc.
 
-## Current state (updated 2026-12-12)
+## Current state (updated 2026-12-13)
 
-- **Round:** 3, screens redrawn on 2026-12-12 and waiting for the owner's OK; nothing rebuilt yet.
-  Round 2 was built and tested on 2026-12-12.
-- **Last published build:** 0.1.51 (CI run 48961614289, commit 9c3ee42), the round 2 app, at the
-  stable link `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`.
+- **Round:** 3, built and tested on 2026-12-13 (every item passes; table under round 3 below).
+- **Last published build:** the round 3 app at the stable link
+  `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
+  (version in the round 3 section). Round 2 was 0.1.51.
 - **Branch:** `main` only. No other branches or pull requests.
-- **What to read for round 3:** REQUIREMENTS §15 (R3-*), DESIGN §12 (research), screens in
-  `design/v3/` (411 dp wide; `README.md` maps screens to R3 ids and list items).
+- **What to read for round 3:** REQUIREMENTS §15 (R3-*), DESIGN §12 (research) and §13 (build
+  notes), TESTING §8, screens in `design/v3/` (411 dp wide; `README.md` maps screens to R3 ids).
 - **What to read for round 2:** REQUIREMENTS §14 (R2-1 … R2-30), DESIGN §11, TESTING §7,
   screens in `design/v2/` (`README.md` maps each screen to its R2 ids).
-- **Open items:** see "Still open" under round 2 below.
+- **Open items:** Drive sign-in setup and a private release key (both need the owner).
 
 ## How the repo is kept in sync
 
@@ -45,44 +45,65 @@ into another account" on any account, balance history moving on delete and merge
 the recheck found missing: Add a transfer, Search, the Hide amounts sheet and Net worth sources.
 Requirements R3-45 to R3-50.
 
-**Status:** screens drawn and sent for approval. The build starts after the owner's OK. Each item
-below is marked pass or fail at the end of the round, with a screenshot from an Android 16
-virtual phone at 411 dp (1170 x 2576 px class) and the R3 id it is checked against.
+**Status (13 Dec):** built and tested. The owner approved the 26 screens on 12 Dec at 20:14 and
+asked for one final file after everything was tested. Each item below was checked on the API 34
+virtual phone with sample data, by `Round3Test` (one pass or fail line and one screenshot per item,
+`r3-report.txt`) and by the layout check at 411 dp and 360 dp, font 1.0 and 1.3 (`layout-report.txt`).
+The file installs on Android 16 (normal and 16 KB pages) and over 0.1.51.
 
-| # | Item | R3 ids | State |
-|---|------|--------|-------|
-| 1 | Button text spills out ("Yes, it's a transfer" / "No, keep separate") | R3-33 | to do |
-| 2 | Date range picker header text broken | R3-15 | to do |
-| 3 | Colour swatches are stretched ovals, should be circles | R3-16 | to do |
-| 4 | Category tiles on Add are tall ovals, should be small squares | R3-10 | to do |
-| 5 | Money received and refunds ask for a spending category | R3-2, R3-3, R3-4 | to do |
-| 6 | Emergency target uses computed spending, should use the set budget | R3-21 | to do |
-| 7 | "N new from SMS" counts SMS already in the Axio import | R3-14 | to do |
-| 8 | Duplicate or wrong banks and cards still appear | R3-8 | to do |
-| 9 | Home "20 new" vs review "19 new" | R3-14a | to do |
-| 10 | Net worth breaks onto two lines; growth text squeezed on Home | R3-30 | to do |
-| 11 | Income has its own categories | R3-4 | to do |
-| 12 | Card credit is a bill payment or refund, never income; bank vs card type | R3-1, R3-2 | to do |
-| 13 | SMS review picker uses the icon grid, plus tags | R3-11 | to do |
-| 14 | Add to wealth types get icons | R3-22 | to do |
-| 15 | Tap anywhere on the Home budget card opens Spends | R3-18 | to do |
-| 16 | Floating + on every main screen, opening Add (tabs switch Expense, Income, Transfer) | R3-9 | to do |
-| 17 | "All time" in the date filter | R3-15 | to do |
-| 18 | Custom colour picker | R3-16 | to do |
-| 19 | Remove "Pick any number" from tags | R3-12 | to do |
-| 20 | Repeat daily, weekly, monthly, yearly or custom, with date and time, for all types | R3-13 | to do |
-| 21 | Accounts in Settings: edit, delete, bank or card | R3-5, R3-6 | to do |
-| 22 | Deleting an account shows its count and asks where to move them | R3-7 | to do |
-| 23 | Aliases everywhere; original name only in Settings | R3-6 | to do |
-| 24 | Wealth balances can be edited, deleted, marked emergency | R3-20 | to do |
-| 25 | Wealth: arrow instead of "Where from"; small add icon at the top | R3-19 | to do |
-| 26 | Fixed budget kept, with a one-line explanation | R3-17 | to do |
-| 27 | Full clean, compact redesign (Axio as feel reference) | R3-30 … R3-36 | screens drawn |
-| 28 | Research money, wealth and product apps; patterns with sources | DESIGN §12 | done |
-| 29 | Add: amount, account and date at the top | R3-40 | to do |
-| 30 | Recheck every round 2 item on real-sized data, pass or fail | R3-41 | to do |
-| 31 | Wealth chart flat and starting Nov 2026; build history from the import | R3-42 | to do |
-| 32 | Spends tabs cut off at the edge | R3-34, R3-36 | to do |
+| # | Item | R3 ids | State | Checked by |
+|---|------|--------|-------|------------|
+| 1 | Button text spills out ("Yes, it's a transfer" / "No, keep separate") | R3-33 | pass | layout check: no button label wraps or spills, 4 sizes |
+| 2 | Date range picker header text broken | R3-15 | pass | Round3Test #02 (header whole, start and end dates) |
+| 3 | Colour swatches are stretched ovals, should be circles | R3-16 | pass | layout check: swatches as wide as tall |
+| 4 | Category tiles on Add are tall ovals, should be small squares | R3-10 | pass | layout check: tiles square; Round3Test #04 |
+| 5 | Money received and refunds ask for a spending category | R3-2, R3-3, R3-4 | pass | Round3Test #05 (Review and Add) |
+| 6 | Emergency target uses computed spending, should use the set budget | R3-21 | pass | Round3Test #06 ("6 × your ₹35,000 monthly budget") |
+| 7 | "N new from SMS" counts SMS already in the Axio import | R3-14 | pass | Round3Test #07 (matched SMS linked, not pending) |
+| 8 | Duplicate or wrong banks and cards still appear | R3-8 | pass | Round3Test #08 (likely duplicate card flagged), R3-45 merge |
+| 9 | Home "20 new" vs review "19 new" | R3-14a | pass | Round3Test #09 (Home and Review show the same number) |
+| 10 | Net worth breaks onto two lines; growth text squeezed on Home | R3-30 | pass | layout check: big numbers on one line, 4 sizes |
+| 11 | Income has its own categories | R3-4 | pass | Round3Test #11 |
+| 12 | Card credit is a bill payment or refund, never income; bank vs card type | R3-1, R3-2 | pass | Round3Test #12 (refund badge, bill posted as card payment, no income on a card; accounts grouped bank or card) |
+| 13 | SMS review picker uses the icon grid, plus tags | R3-11 | pass | Round3Test #13 |
+| 14 | Add to wealth types get icons | R3-22 | pass | Round3Test #14 |
+| 15 | Tap anywhere on the Home budget card opens Spends | R3-18 | pass | Round3Test #15 (a real touch on the card) |
+| 16 | Floating + on every main screen, opening Add (tabs switch Expense, Income, Transfer) | R3-9 | pass | Round3Test #16 on Home, Spends, Wealth, Insights |
+| 17 | "All time" in the date filter | R3-15 | pass | Round3Test #17; end-to-end period checks |
+| 18 | Custom colour picker | R3-16 | pass | Round3Test #18 |
+| 19 | Remove "Pick any number" from tags | R3-12 | pass | Round3Test #19 (Add, Repeat, everywhere checked) |
+| 20 | Repeat daily, weekly, monthly, yearly or custom, with date and time, for all types | R3-13 | pass | Round3Test #20 (expense, income, transfer) |
+| 21 | Accounts in Settings: edit, delete, bank or card | R3-5, R3-6 | pass | Round3Test #21 (edit, rename saves, reached from Settings) |
+| 22 | Deleting an account shows its count and asks where to move them | R3-7 | pass | Round3Test #22 (count shown, transactions moved) |
+| 23 | Aliases everywhere; original name only in Settings | R3-6 | pass | Round3Test #23 (list and Home rows) |
+| 24 | Wealth balances can be edited, deleted, marked emergency | R3-20 | pass | Round3Test #24 (sheet, emergency saves) |
+| 25 | Wealth: arrow instead of "Where from"; small add icon at the top | R3-19 | pass | Round3Test #25 |
+| 26 | Fixed budget kept, with a one-line explanation | R3-17 | pass | Round3Test #26 |
+| 27 | Full clean, compact redesign (Axio as feel reference) | R3-30 … R3-36 | pass | all 26 screens built; layout check at 4 sizes; Round3Test design steps |
+| 28 | Research money, wealth and product apps; patterns with sources | DESIGN §12 | done | DESIGN §12 |
+| 29 | Add: amount, account and date at the top | R3-40 | pass | Round3Test #29 |
+| 30 | Recheck every round 2 item on real-sized data, pass or fail | R3-41 | pass | EndToEndTest (every round 2 check) |
+| 31 | Wealth chart flat and starting Nov 2026; build history from the import | R3-42 | pass | Round3Test #31 (history points from the import) |
+| 32 | Spends tabs cut off at the edge | R3-34, R3-36 | pass | layout check: tabs whole at 4 sizes; Round3Test #32 |
+| R3-45 | Merge an account into another | R3-45 | pass | Round3Test R3-45 (sheet says what moves; transactions moved) |
+| R3-46 | Add a transfer | R3-46 | pass | Round3Test R3-46 (from and to, no category, no budget switch) |
+| R3-47 | Settings gear on the main screens | R3-47 | pass | Round3Test R3-47 on Home, Spends, Wealth, Insights |
+| R3-48 | Hide amounts sheet with three choices | R3-48 | pass | Round3Test R3-48 |
+| R3-49 | Search every transaction in all time | R3-49 | pass | Round3Test R3-49 |
+| R3-50 | Net worth sources add up | R3-50 | pass | Round3Test R3-50 |
+| R3-40 | No "Count in my budget" on Income or Transfer | R3-40 | pass | Round3Test "No budget switch", R3-46 |
+
+**Found and fixed while testing (13 Dec):** text that shrinks to fit had frozen the test phone (a
+resize loop) and crashed inside rows that ask for heights; it is now measured once per layout. Long
+figures fall back to the amount without paise, then the short form (₹2.1L). The Spends tab
+"Categories" was cut to "Categorie"; tabs now share the width by label length. Grid labels split
+"Subscriptions" mid-word; they now wrap only between words. Market on Wealth went negative when
+older values were added to a holding saved today. Going back after saving an account could run off
+the main thread. Home's strip now reads "6 to check", the same as Review's title.
+
+**Still open, needs the owner:** Google Drive backup needs his own sign-in setup
+(`docs/DRIVE_SETUP.md`), and a private release key needs his approval; the file is signed with the
+shared debug key, so it installs over 0.1.51.
 
 ## Round 2 (started 2026-12-12)
 

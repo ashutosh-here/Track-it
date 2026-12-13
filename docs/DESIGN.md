@@ -451,3 +451,19 @@ How the round 3 screens in `design/v3/` were built. Shared parts are in `ui/comp
   "Not counted yet" list for accounts with no known balance.
 - **Settings** (R3-47): grouped rows (Your money, Bank SMS, Data, Security, App) with one-line
   facts such as the monthly budget and the last backup.
+
+Additions found while testing round 3 on the virtual phones (13 Dec):
+
+- **Tabs share the width by label length**, not equally, so "Categories" is never cut to
+  "Categorie" beside "Tags". When the labels do not fit at all (360 dp at large font) the row scrolls.
+- **GridLabel** for the names under icon squares (Add, Review, Add to wealth): up to two centred
+  lines, never split inside a word; the font steps down to 80% for one long word, then ends in "…".
+- **Three figures in a row** (Grew, Put in, Market; Came in, Left, Per day) keep 4 dp on each side
+  so a long figure never touches the dividers.
+- **Navigation runs on the main thread** even when a screen goes back after a save finishes.
+- **Market on Wealth**: money cannot grow before it is put in. A holding's invested amount is counted
+  from its first recorded value, also when older values were added after the holding was saved.
+- **Home's review strip** reads "6 to check", the same number and words as the review screen's
+  title (repeating items that are due are counted on both), with "1 message was already in your
+  Axio import" under it.
+
