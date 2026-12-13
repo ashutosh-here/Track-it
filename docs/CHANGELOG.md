@@ -6,11 +6,13 @@ start here, then read the round's section in each doc.
 
 ## Current state (updated 2026-12-13)
 
-- **Round:** 5, built and tested on 2026-12-13 (every item passes; table under round 5 below).
+- **Round:** 6, built and tested on 2026-12-13 (every item passes; table under round 6 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.82, the round 5 build (CI run 49114337782). Round 4 was 0.1.75, round 3 0.1.69, round 2 0.1.51.
+  is 0.1.84, the round 6 build (CI run 49127056298). Round 5 was 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
 - **Branch:** `main` only. No other branches or pull requests.
+- **What to read for round 6:** REQUIREMENTS §18 (R6-*), DESIGN §16 (with the bank number table),
+  TESTING §11, screens in `design/v6/`.
 - **What to read for round 5:** REQUIREMENTS §17 (R5-*), DESIGN §15, TESTING §10, screens in
   `design/v5/` (built straight away at the owner's request, so they are the record, not a proposal).
 - **What to read for round 4:** REQUIREMENTS §16 (R4-*), DESIGN §14, TESTING §9, screens in `design/v4/`.
@@ -20,6 +22,7 @@ start here, then read the round's section in each doc.
   screens in `design/v2/` (`README.md` maps each screen to its R2 ids).
 - **Open items:** the one-time Google setup for Drive backup (`docs/DRIVE_SETUP.md`) and a private
   release key (both need the owner). Held at the owner's request: a restore check sent to his email.
+  Union Bank of India and Axis Bank balance numbers are not built in (not confirmable on their sites).
 
 ## How the repo is kept in sync
 
@@ -29,9 +32,49 @@ Each round does all of these before it is called done:
 2. Build approach in `docs/DESIGN.md`, matching what was actually built.
 3. Tests listed in `docs/TESTING.md`, matching what CI actually runs.
 4. Screens in `design/` (round 1 in `design/screens`, round 2 in `design/v2/screens`, round 3 in
-   `design/v3/screens`, then `design/v4`, `design/v5`), with PNGs
+   `design/v3/screens`, then `design/v4`, `design/v5`, `design/v6`), with PNGs
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 6 (2026-12-13)
+
+The owner tested 0.1.82 and sent three screenshots: tapping a month bar in Travel or Shopping showed
+₹0 and "0 spends", Insights said rent was "up 138%" on its usual amount, and the last Insights line
+sat behind the + button. He also asked for a button that asks the bank for a balance, as in an app he
+used before. He approved the list ("Go ahead"). Screens: `design/v6/` and canvas page "I · Round 6".
+
+**Requirements:** R6-1 … R6-5 (REQUIREMENTS §18). **Build notes:** DESIGN §16. **Tests:** TESTING §11.
+
+**Causes found:**
+- Empty month bar: a category view always shows at least six months of bars, but a tapped bar still
+  kept the period's start date, so any bar before the period (his path: Month by month → November →
+  Travel → January) listed nothing. Round 5's test tapped a bar inside the period and only checked
+  that the total changed, so it missed this.
+- Rent "up 138%": on the 13th, Insights stretched every category's spend to a full month, so rent paid
+  once became 2.4 times rent. The month-end estimate had the same mistake.
+
+| # | Item | R6 ids | State | Checked by |
+|---|------|--------|-------|------------|
+| 1 | A tapped month bar lists that month, also before the period; total equals the bar | R6-1 | pass | Round6Test: his path through Month by month, then all 6 bars of Food, Shopping and Travel against the database |
+| 2 | Insights: rent, bills, subscriptions count once; day-to-day spends against the usual by the same day; month end not stretched | R6-2 | pass | Round6Test; AnalysisTest |
+| 3 | Nothing hidden behind the + button | R6-3 | pass | Round6Test (Insights: + hides while scrolling, at the end covers no text); layout check |
+| 4 | Ask the bank for the balance from Wealth; the reply updates the right account | R6-4 | pass | Round6Test; BalanceCheckTest |
+
+**Bank numbers:** taken only from each bank's own site on 13 Dec 2026 (DESIGN §16): HDFC, SBI and
+ICICI by SMS; Kotak, PNB, Bank of Baroda and Canara by missed call. Union Bank of India's and Axis
+Bank's own pages gave no number that could be confirmed, so the owner types it once. HDFC and SBI ask
+for a one-time SMS registration first, and the message has to go from the SIM registered with the bank.
+
+**Also fixed in testing:** a balance reply that came in a few seconds before the phone's own clock
+said it was asked for was not matched to the account asked about; up to 2 minutes either way is now
+allowed.
+
+**Results:** Round6Test 18 of 18, Round5Test 37 of 37, end-to-end 139 of 139, Round 3 and Round 4
+items, device security, the fresh-install restore (2,491 transactions), and the layout check on every
+screen at 411 and 360 dp with font 1.0 and 1.3 all pass.
+
+**CI:** run 49127056298 (build 0.1.84): build, Android 14 device run, Android 16 install on normal and
+16 KB page images, and install over the previous build. Core tests: 161 pass.
 
 ## Round 5 (2026-12-13)
 
