@@ -9,7 +9,7 @@ start here, then read the round's section in each doc.
 - **Round:** 5, built and tested on 2026-12-13 (every item passes; table under round 5 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is BUILD_VERSION, the round 5 build (CI run RUN_ID). Round 4 was 0.1.75, round 3 0.1.69, round 2 0.1.51.
+  is 0.1.82, the round 5 build (CI run 49114337782). Round 4 was 0.1.75, round 3 0.1.69, round 2 0.1.51.
 - **Branch:** `main` only. No other branches or pull requests.
 - **What to read for round 5:** REQUIREMENTS §17 (R5-*), DESIGN §15, TESTING §10, screens in
   `design/v5/` (built straight away at the owner's request, so they are the record, not a proposal).
@@ -59,16 +59,21 @@ half the figure shown. "Came in" was small because salary had not arrived yet; t
 | 5 | Drive shows that it needs the one-time Google setup, no PIN | R5-5 | pass | Round5Test |
 | 6 | 4-digit PIN with an eye, typed twice, mismatch said in words, no recovery | R5-6 | pass | Round5Test |
 | 7 | Backup at a chosen time; a missed or offline day caught up | R5-7 | pass | Round5Test (planned time, catch-up work) |
-| 8 | Restore everything on a new phone from a daily zip or a zip of the whole folder | R5-8 | RESULT_R58 | Round5Test round trip at scale; freshInstallRestore after uninstall; BackupRestoreTest; BackupZipTest |
+| 8 | Restore everything on a new phone from a daily zip or a zip of the whole folder | R5-8 | pass | Round5Test: 2,491 transactions backed up, folder zipped, phone wiped, restored; every table, total and setting the same, Spends and Wealth the same; then the same after uninstalling and installing the app again (freshInstallRestore). Wrong or missing PIN changes nothing. BackupRestoreTest; BackupZipTest |
 | 9 | Payee suggestions while typing | R5-9 | pass | Round5Test |
 | 10 | Insights: every chart tappable with numbers; weekdays and weekends, time of day, trends, together, pace, payees | R5-10 | pass | Round5Test; AnalysisTest |
 | 11 | Money to a trading account offered as a transfer (his data not changed) | R5-11 | pass | Round5Test |
 
 **Also fixed in testing:** new backup files kept an added ".bin" in some folders, so the app now sets
 the exact name back; a long line under an Insights bar squeezed the amount at 360 dp and font 1.3, so
-that line now sits under the label.
+that line now sits under the label. A restore keeps the new phone's own backup settings (folder,
+time, status), since a folder picked on the old phone cannot be opened on the new one; the PIN comes
+with the backup.
 
-**CI:** run RUN_ID: build, Android 14 device run (Round 3, 4 and 5 tests, end-to-end, device security,
+**Results:** Round5Test 37 of 37, end-to-end 139 of 139, Round 3 and Round 4 items, device security,
+and the layout check on every screen at 411 and 360 dp with font 1.0 and 1.3 all pass.
+
+**CI:** run 49114337782: build, Android 14 device run (Round 3, 4 and 5 tests, end-to-end, device security,
 layout check at 411 and 360 dp with font 1.0 and 1.3, fresh-install restore), Android 16 install on
 normal and 16 KB page images, and install over the previous build. Core tests: 153 pass.
 
