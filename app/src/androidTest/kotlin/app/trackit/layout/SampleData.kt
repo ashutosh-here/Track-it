@@ -38,6 +38,7 @@ object SampleData {
     fun seed(c: AppContainer, withSms: Boolean = true): Ids = runBlocking {
         val today = LocalDate.now()
         c.db.clearAllTables()
+        c.repo.memory.reset()
         c.repo.seedIfEmpty()
         c.repo.putSetting(Settings.ONBOARDED, "1")
         c.repo.putSetting(Settings.ESSENTIAL_MONTHLY, "3500000")

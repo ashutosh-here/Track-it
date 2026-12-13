@@ -921,6 +921,7 @@ class EndToEndTest {
         check("transactions ticked: the vet visit's amount is hidden", waitText("Vet clinic", ms = 5_000) && !exists(vet))
         shot("search-hidden")
         runBlocking { c.repo.setHide(false, false, false) }
+        c.repo.memory.spendsPeriod.value = Period.ThisMonth  // Spends keeps the last period picked (round 4)
         show(Routes.SPENDS)
         check("nothing ticked: closing the eye hides nothing", waitText(spentNow))
         rule.onNode(hasContentDescription("Show amounts")).performClick()

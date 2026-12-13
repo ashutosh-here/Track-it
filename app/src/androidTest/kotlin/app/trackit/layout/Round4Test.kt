@@ -210,13 +210,14 @@ class Round4Test {
         val cameIn = runBlocking { c.db.txns().all() }.filter { it.type == TxnType.INCOME && it.atMillis >= monthStart }.sumOf { it.amountPaise }
         show(Routes.SPENDS)
         waitHas("Came in")
+        pickPeriod("This month")
         val shown = textOf("total-Came in").orEmpty()
         item("R4-1", "Spends this month: came in is salary and real income only", rs(cameIn) in shown && rs(cameIn + 1_50_000_00 + 70_000_00) !in shown, "expected ${rs(cameIn)} · shown $shown")
 
         // ---- 6, 8. All time shows its start date in full, and the period stays when switching tabs ----
         pickPeriod("All time")
         val line = textOf("period_line").orEmpty()
-        item("R4-6", "All time shows its start date", line.startsWith("Since ") && Regex("""\d{4}$""").containsMatchIn(line), "line=$line")
+        item("R4-8", "All time shows its start date", line.startsWith("Since ") && Regex("""\d{4}$""").containsMatchIn(line), "line=$line")
         tabTap("Wealth"); tabTap("Home"); tabTap("Spends")
         item("R4-8", "Spends keeps All time after switching tabs", textOf("period_line").orEmpty().startsWith("Since "), "line=${textOf("period_line")} · ${seen()}")
         pickPeriod("This month")
@@ -244,7 +245,7 @@ class Round4Test {
 
         // ---- 3. The ring shows whole rupees inside the ring ----
         val ring = textOf("ring_amount").orEmpty()
-        item("R4-3", "Ring amount has no paise", ring.isNotBlank() && !Regex("""\.\d""").containsMatchIn(ring), "ring=$ring")
+        item("R4-5", "Ring amount has no paise", ring.isNotBlank() && !Regex("""\.\d""").containsMatchIn(ring), "ring=$ring")
 
         // ---- 9. Home shows spending and net worth, each opening its tab ----
         val spendsCard = count("budget_card") == 1 && count("spend_mix") == 1 && !has("Per day") && !has("Came in")
@@ -255,13 +256,13 @@ class Round4Test {
         tabTap("Home"); waitTag("worth_card")
 
         // ---- 5. The gear ----
-        item("R4-5", "Settings gear on Home", count(Tags.GEAR) == 1)
+        item("R4-6", "Settings gear on Home", count(Tags.GEAR) == 1)
 
         // ---- 4. The monthly plan can be changed from Settings ----
         show(Routes.SETTINGS)
         val planRow = waitHas("Monthly plan") && has("Take-home")
         tap(text = "Monthly plan")
-        item("R4-4", "Settings opens the monthly plan to edit", planRow && waitHas("Save plan") && has("Spending cap"), seen())
+        item("R4-7", "Settings opens the monthly plan to edit", planRow && waitHas("Save plan") && has("Spending cap"), seen())
 
         // ---- 1. Wealth history only from known balances ----
         val before = runBlocking { c.db.snapshots().all().map { it.date to it.paise } }
@@ -271,9 +272,9 @@ class Round4Test {
             c.repo.backfillHistory()
         }
         val after = runBlocking { c.db.snapshots().all().map { it.date to it.paise } }
-        item("R4-1", "Income on an account with no balance never changes past net worth", before.isNotEmpty() && before == after, "before=${before.take(3)} after=${after.take(3)}")
+        item("R4-3", "Income on an account with no balance never changes past net worth", before.isNotEmpty() && before == after, "before=${before.take(3)} after=${after.take(3)}")
         show(Routes.WEALTH)
-        item("R4-1", "Wealth with investments shows Grew, Put in and Market", waitHas("Put in") && has("Market") && count("worth_chart") == 1, seen())
+        item("R4-3", "Wealth with investments shows Grew, Put in and Market", waitHas("Put in") && has("Market") && count("worth_chart") == 1, seen())
         runBlocking { for (h in c.db.wealth().holdings()) c.db.wealth().updateHolding(h.copy(archived = true)) }
         show(Routes.WEALTH)
         item("R4-9", "Wealth without investments says it is not complete", waitHas("not complete") && has("Bank accounts and cash only") && count("add_elsewhere") == 1 && !has("Put in"), seen())
