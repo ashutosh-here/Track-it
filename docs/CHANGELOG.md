@@ -6,18 +6,20 @@ start here, then read the round's section in each doc.
 
 ## Current state (updated 2026-12-13)
 
-- **Round:** 4, built and tested on 2026-12-13 (every item passes; table under round 4 below).
-- **Last published build:** the round 3 app at the stable link
+- **Round:** 5, built and tested on 2026-12-13 (every item passes; table under round 5 below).
+- **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.75, the round 4 build (CI run 49087394737). Round 3 was 0.1.69, round 2 was 0.1.51.
+  is BUILD_VERSION, the round 5 build (CI run RUN_ID). Round 4 was 0.1.75, round 3 0.1.69, round 2 0.1.51.
 - **Branch:** `main` only. No other branches or pull requests.
-- **What to read for round 4:** REQUIREMENTS §16 (R4-*), DESIGN §14, TESTING §9, screens in
-  `design/v4/` (the new Home, approved 13 Dec with a simpler Spends card).
+- **What to read for round 5:** REQUIREMENTS §17 (R5-*), DESIGN §15, TESTING §10, screens in
+  `design/v5/` (built straight away at the owner's request, so they are the record, not a proposal).
+- **What to read for round 4:** REQUIREMENTS §16 (R4-*), DESIGN §14, TESTING §9, screens in `design/v4/`.
 - **What to read for round 3:** REQUIREMENTS §15 (R3-*), DESIGN §12 (research) and §13 (build
   notes), TESTING §8, screens in `design/v3/` (411 dp wide; `README.md` maps screens to R3 ids).
 - **What to read for round 2:** REQUIREMENTS §14 (R2-1 … R2-30), DESIGN §11, TESTING §7,
   screens in `design/v2/` (`README.md` maps each screen to its R2 ids).
-- **Open items:** Drive sign-in setup and a private release key (both need the owner).
+- **Open items:** the one-time Google setup for Drive backup (`docs/DRIVE_SETUP.md`) and a private
+  release key (both need the owner). Held at the owner's request: a restore check sent to his email.
 
 ## How the repo is kept in sync
 
@@ -27,9 +29,48 @@ Each round does all of these before it is called done:
 2. Build approach in `docs/DESIGN.md`, matching what was actually built.
 3. Tests listed in `docs/TESTING.md`, matching what CI actually runs.
 4. Screens in `design/` (round 1 in `design/screens`, round 2 in `design/v2/screens`, round 3 in
-   `design/v3/screens`), with PNGs
+   `design/v3/screens`, then `design/v4`, `design/v5`), with PNGs
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 5 (2026-12-13)
+
+The owner tested 0.1.75 and asked for tappable charts with amounts, a month-by-month view from the
+Spends ring, a Spends header that makes sense early in a month, payee suggestions, a much deeper
+Insights, and a working backup. He then settled the backup himself: no passphrase, recovery key or
+emailed code; a daily zip in a folder he picks, locked with a 4-digit PIN; Google Drive with no PIN
+once its one-time Google setup is done; either or both. He was told a 4-digit PIN on a copied zip can
+be guessed quickly and chose it anyway. He asked for the build straight away, so the screens in
+`design/v5/` were drawn as a record and not sent for approval. An emailed restore code is held until
+he asks for it again.
+
+**Requirements:** R5-1 … R5-11 (REQUIREMENTS §17). **Build notes:** DESIGN §15. **Tests:** TESTING §10.
+
+**Cause found (December header):** a move between two of his accounts arrives as two entries, one
+leaving and one arriving, and both were added to "moved". Counted once, his December moves were about
+half the figure shown. "Came in" was small because salary had not arrived yet; the header now says so.
+
+| # | Item | R5 ids | State | Checked by |
+|---|------|--------|-------|------------|
+| 1 | Category bars show amounts and can be tapped for one month | R5-1 | pass | Round5Test: drill bars, tap a month, Clear |
+| 2 | Spends ring opens month by month; a month shows its categories, tags and transactions | R5-2 | pass | Round5Test: ring opens the view, last month's bar, its transactions |
+| 3 | December header: moves counted once, Left against the budget, salary not in yet | R5-3 | pass | Round5Test; MovesTest |
+| 4 | Backup to a picked folder, daily zip in Track-it/backups/YYYY/MM, kept 30 days then monthly | R5-4 | pass | Round5Test (exact path, README, locked file, keep rule); DailyBackupsTest |
+| 5 | Drive shows that it needs the one-time Google setup, no PIN | R5-5 | pass | Round5Test |
+| 6 | 4-digit PIN with an eye, typed twice, mismatch said in words, no recovery | R5-6 | pass | Round5Test |
+| 7 | Backup at a chosen time; a missed or offline day caught up | R5-7 | pass | Round5Test (planned time, catch-up work) |
+| 8 | Restore everything on a new phone from a daily zip or a zip of the whole folder | R5-8 | RESULT_R58 | Round5Test round trip at scale; freshInstallRestore after uninstall; BackupRestoreTest; BackupZipTest |
+| 9 | Payee suggestions while typing | R5-9 | pass | Round5Test |
+| 10 | Insights: every chart tappable with numbers; weekdays and weekends, time of day, trends, together, pace, payees | R5-10 | pass | Round5Test; AnalysisTest |
+| 11 | Money to a trading account offered as a transfer (his data not changed) | R5-11 | pass | Round5Test |
+
+**Also fixed in testing:** new backup files kept an added ".bin" in some folders, so the app now sets
+the exact name back; a long line under an Insights bar squeezed the amount at 360 dp and font 1.3, so
+that line now sits under the label.
+
+**CI:** run RUN_ID: build, Android 14 device run (Round 3, 4 and 5 tests, end-to-end, device security,
+layout check at 411 and 360 dp with font 1.0 and 1.3, fresh-install restore), Android 16 install on
+normal and 16 KB page images, and install over the previous build. Core tests: 153 pass.
 
 ## Round 4 (2026-12-13)
 

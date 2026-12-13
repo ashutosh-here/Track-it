@@ -190,7 +190,8 @@ class Round5Test {
         val tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('android_metadata', 'room_master_table') ORDER BY name").use { cur ->
             buildList { while (cur.moveToNext()) add(cur.getString(0)) }
         }
-        for (t in tables) out["rows.$t"] = db.query("SELECT COUNT(*) FROM `$t`").use { it.moveToFirst(); it.getLong(0).toString() }
+        // This phone's own backup settings (time, folder, status) stay as they were on a restore, so they are not compared.
+        for (t in tables) out["rows.$t"] = db.query(if (t == "setting") "SELECT COUNT(*) FROM `setting` WHERE `key` NOT LIKE 'backup\\_%' ESCAPE '\\'" else "SELECT COUNT(*) FROM `$t`").use { it.moveToFirst(); it.getLong(0).toString() }
         out["sum.txns"] = db.query("SELECT COALESCE(SUM(amountPaise), 0) || '/' || COUNT(DISTINCT payee) FROM txn").use { it.moveToFirst(); it.getString(0) }
         c.db.settings().all().filter { !it.key.startsWith("backup_") }.forEach { out["set.${it.key}"] = it.value.replace("\n", "\\n").replace("\t", "\\t") }
         out

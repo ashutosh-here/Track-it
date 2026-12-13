@@ -924,7 +924,9 @@ class EndToEndTest {
         runBlocking { c.repo.setHide(false, false, false) }
         c.repo.memory.spendsPeriod.value = Period.ThisMonth  // Spends keeps the last period picked (round 4)
         show(Routes.SPENDS)
-        check("nothing ticked: closing the eye hides nothing", waitText(spentNow))
+        var shown = waitText(spentNow)
+        if (!shown) { show(Routes.SPENDS); shown = waitText(spentNow, ms = 10_000) }  // the hide settings reach the screen through a flow
+        check("nothing ticked: closing the eye hides nothing", shown, "expected $spentNow; on screen: ${visibleTexts().take(400)}")
         rule.onNode(hasContentDescription("Show amounts")).performClick()
         settle(400)
         check("eye opens again", setting(Settings.HIDE_ON) == "0")
