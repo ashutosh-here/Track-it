@@ -9,7 +9,7 @@ start here, then read the round's section in each doc.
 - **Round:** 4, built and tested on 2026-12-13 (every item passes; table under round 4 below).
 - **Last published build:** the round 3 app at the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.69, the round 3 build (CI run 49048623952). Round 2 was 0.1.51.
+  is 0.1.75, the round 4 build (CI run 49087394737). Round 3 was 0.1.69, round 2 was 0.1.51.
 - **Branch:** `main` only. No other branches or pull requests.
 - **What to read for round 4:** REQUIREMENTS §16 (R4-*), DESIGN §14, TESTING §9, screens in
   `design/v4/` (the new Home, approved 13 Dec with a simpler Spends card).
@@ -65,8 +65,10 @@ is left, the % ring and the top categories by name (`design/v4/`).
 | 8 | Date filter lost when switching tabs | R4-8 | pass | Round4Test: Spends keeps All time, Wealth keeps This year across tabs |
 | 9 | Home shows spending and wealth | R4-9 | pass | Round4Test: two cards, Net worth opens Wealth, banks-only "not complete", Rent "Set date" |
 
-Round 3's checks (Round3Test, LayoutAuditTest at four sizes, EndToEndTest) pass again on the
-round 4 build.
+**Status (13 Dec):** built and tested; published as **0.1.75** (CI run 49087394737, all jobs
+green). On the API 34 virtual phone: Round4Test 19 of 19, Round3Test 59 of 59, EndToEndTest 140 of
+140, and the layout check at 411 and 360 dp, font 1.0 and 1.3. The file installs on Android 16
+(normal and 16 KB pages) and over 0.1.69.
 
 **Owner's step for old data:** money from his own accounts that the bank SMS or the import shows
 only by name is recognised once his name is saved in Settings → Income and transfers, or when the
