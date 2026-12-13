@@ -457,7 +457,8 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
 - **Tabs share the width by label length**, not equally, so "Categories" is never cut to
   "Categorie" beside "Tags". When the labels do not fit at all (360 dp at large font) the row scrolls.
 - **GridLabel** for the names under icon squares (Add, Review, Add to wealth): up to two centred
-  lines, never split inside a word; the font steps down to 80% for one long word, then ends in "…".
+  lines, never split inside a word; the font steps down to 80% for one long word or a name that needs
+  three lines (Food and dining at large font), then ends in "…".
 - **Three figures in a row** (Grew, Put in, Market; Came in, Left, Per day) keep 4 dp on each side
   so a long figure never touches the dividers.
 - **Navigation runs on the main thread** even when a screen goes back after a save finishes.

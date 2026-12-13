@@ -204,7 +204,9 @@ fun GridLabel(text: String, style: TextStyle, color: Color, modifier: Modifier =
         fun widest(st: TextStyle) = words.maxOfOrNull { measurer.measure(it, st, softWrap = false, maxLines = 1).size.width } ?: 0
         var st = style
         var step = 0
-        while (max != Constraints.Infinity && widest(st) > max && step < 4) {
+        fun twoLinesFit(st: TextStyle) =
+            !measurer.measure(text, st, overflow = TextOverflow.Ellipsis, maxLines = 2, constraints = Constraints(maxWidth = max)).hasVisualOverflow
+        while (max != Constraints.Infinity && (widest(st) > max || !twoLinesFit(st)) && step < 4) {
             step++
             st = style.copy(fontSize = style.fontSize * (1f - step * 0.05f), lineHeight = style.lineHeight * (1f - step * 0.05f))
         }
