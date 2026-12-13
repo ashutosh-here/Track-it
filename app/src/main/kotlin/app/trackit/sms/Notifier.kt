@@ -81,7 +81,7 @@ object Notifier {
         if (!allowed(ctx)) return
         val note = NotificationCompat.Builder(ctx, BACKUP)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Last night's backup did not finish")
+            .setContentTitle("The daily backup did not finish")
             .setContentText(why)
             .setContentIntent(open(ctx, "backup"))
             .setAutoCancel(true)

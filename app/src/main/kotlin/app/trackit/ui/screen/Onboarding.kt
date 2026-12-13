@@ -79,7 +79,7 @@ fun WelcomeScreen(start: () -> Unit, restore: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         Promise(TrackitIcons.Phone, "Stays on this phone", "No account, no servers, no ads.")
         Promise(TrackitIcons.Message, "Reads only bank SMS", "Messages from banks and cards, nothing else.")
-        Promise(TrackitIcons.Lock, "Encrypted nightly backup", "To your own Google Drive, locked with your passphrase.")
+        Promise(TrackitIcons.Lock, "Daily backup", "To a folder on this phone with a PIN, or your Google Drive.")
     }
 }
 

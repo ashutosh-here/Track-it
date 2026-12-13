@@ -12,6 +12,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(libs.zip4j)
     testImplementation(platform(libs.junit5.bom))
     testImplementation(libs.junit5.jupiter)
     testImplementation(kotlin("test"))

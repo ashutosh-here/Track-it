@@ -82,14 +82,16 @@ class DeviceSecurityTest {
         val c = AppContainer(ctx, name)
         c.repo.seedIfEmpty()
         val m = BackupManager(ctx, c)
-        val key = m.setUp("sample passphrase for device")
+        m.setPin("0420")
+        assertEquals("0420", c.vault.backupPin())
         val type = c.db.wealth().types().first().id
         c.repo.saveHolding(HoldingEntity(assetTypeId = type, name = "Sample FD", investedPaise = 5_000_000), Money(5_100_000))
-        val (_, file) = m.makeFile()
+        val file = m.zip(c.vault.backupPin())
         c.repo.saveHolding(HoldingEntity(assetTypeId = type, name = "After backup", investedPaise = 100), null)
-        try { m.restore(file, "wrong passphrase here"); fail() } catch (e: BackupException) { assertEquals(BackupException.Reason.WRONG_SECRET, e.reason) }
+        try { m.restore(file, "1234"); fail() } catch (e: BackupException) { assertEquals(BackupException.Reason.WRONG_PIN, e.reason) }
+        try { m.restore(file, null); fail() } catch (e: BackupException) { assertEquals(BackupException.Reason.NEEDS_PIN, e.reason) }
         assertEquals(2, c.db.wealth().holdings().size)
-        m.restore(file, key)
+        m.restore(file, "0420")
         assertEquals(listOf("Sample FD"), c.db.wealth().holdings().map { it.name })
         c.db.close()
     }

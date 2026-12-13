@@ -90,8 +90,17 @@ object Settings {
     const val BACKUP_TIME = "backup_time"
     const val BACKUP_WIFI = "backup_wifi"
     const val BACKUP_CHARGING = "backup_charging"
-    /** "drive" or "folder". */
+    /** Round 2-4 only: "drive" or "folder". Read once to set the two switches below. */
     const val BACKUP_DEST = "backup_dest"
+    /** R5-4, R5-5: "1" to back up to the picked phone folder, to Google Drive, or both. */
+    const val BACKUP_TO_FOLDER = "backup_to_folder"
+    const val BACKUP_TO_DRIVE = "backup_to_drive"
+    /** "1" once Google sign-in for Drive worked on this phone. */
+    const val BACKUP_DRIVE_OK = "backup_drive_ok"
+    const val BACKUP_DRIVE_LAST_OK = "backup_drive_last_ok"
+    const val BACKUP_DRIVE_ERROR = "backup_drive_error"
+    /** Where the last phone-folder backup went, inside the picked folder. */
+    const val BACKUP_PATH = "backup_path"
     const val BACKUP_FOLDER = "backup_folder"
     const val BACKUP_LAST_OK = "backup_last_ok"
     const val BACKUP_LAST_SIZE = "backup_last_size"

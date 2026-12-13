@@ -74,18 +74,21 @@ fun SafetyGroups(c: AppContainer, go: (String) -> Unit) {
 
 private object Fmt0 { fun date(d: LocalDate) = app.trackit.ui.component.Fmt.date(d, LocalDate.now()) }
 
-/** The Backup row's line in Settings: when the last one ran, or that it is off. */
+/** The Backup row's line in Settings: where daily backups go and when the last one ran, or that they are off. */
 fun backupLine(c: AppContainer, s: Map<String, String>): String {
-    val lastOk = s[Settings.BACKUP_LAST_OK]?.toLongOrNull()
+    val folder = s[Settings.BACKUP_TO_FOLDER] == "1" && s[Settings.BACKUP_FOLDER] != null && c.vault.hasBackupPin
+    val drive = s[Settings.BACKUP_TO_DRIVE] == "1" && s[Settings.BACKUP_DRIVE_OK] == "1"
+    val lastOk = listOfNotNull(s[Settings.BACKUP_LAST_OK]?.toLongOrNull().takeIf { folder }, s[Settings.BACKUP_DRIVE_LAST_OK]?.toLongOrNull().takeIf { drive }).maxOrNull()
     val time = timeText(s[Settings.BACKUP_TIME]?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.of(2, 0))
+    val where = listOfNotNull("phone folder".takeIf { folder }, "Drive".takeIf { drive }).joinToString(" and ")
     return when {
-        !c.vault.hasBackupKey -> "Not set up yet"
-        s[Settings.BACKUP_LAST_ERROR] != null && (s[Settings.BACKUP_FAILED_NIGHTS]?.toIntOrNull() ?: 0) > 0 -> "The last backup failed · tap to see why"
+        !folder && !drive -> "Not set up yet"
+        folder && s[Settings.BACKUP_LAST_ERROR] != null && (s[Settings.BACKUP_FAILED_NIGHTS]?.split(",")?.count { it.isNotBlank() } ?: 0) > 0 -> "The last backup failed · tap to see why"
         s[Settings.BACKUP_ON] == "1" && lastOk != null -> {
             val d = Instant.ofEpochMilli(lastOk).atZone(ZoneId.systemDefault()).toLocalDate()
-            "Every night at $time · last " + (if (d == LocalDate.now()) "today" else if (d == LocalDate.now().minusDays(1)) "last night" else Fmt0.date(d))
+            "Daily at $time to $where · last " + (if (d == LocalDate.now()) "today" else if (d == LocalDate.now().minusDays(1)) "yesterday" else Fmt0.date(d))
         }
-        s[Settings.BACKUP_ON] == "1" -> "Every night at $time · encrypted"
+        s[Settings.BACKUP_ON] == "1" -> "Daily at $time to $where"
         else -> "Off"
     }
 }

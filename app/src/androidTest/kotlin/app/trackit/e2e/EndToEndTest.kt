@@ -265,7 +265,10 @@ class EndToEndTest {
 
     private fun spent(p: Period) = txns().filter { inRange(it, p) }.let { l -> l.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountPaise } - l.filter { it.type == TxnType.REFUND }.sumOf { it.amountPaise } }
     private fun cameIn(p: Period) = txns().filter { inRange(it, p) && it.type == TxnType.INCOME }.sumOf { it.amountPaise }
-    private fun moved(p: Period) = txns().filter { inRange(it, p) && it.type.isMove }.sumOf { it.amountPaise }
+    // R5-3: a move seen from both accounts counts once, as the app shows it.
+    private fun moved(p: Period) = app.trackit.core.moves.Moves.summarise(txns().filter { inRange(it, p) && it.type.isMove }.map {
+        app.trackit.core.moves.MoveItem(it.id, c.clock.dateTime(it.atMillis).toLocalDate(), it.type, Money(it.amountPaise), it.accountId, it.toAccountId)
+    }).total.paise
 
     private fun notes(): List<StatusBarNotification> = nm.activeNotifications.filter { it.tag == "txn" }
     private fun title(n: StatusBarNotification) = n.notification.extras.getCharSequence("android.title")?.toString().orEmpty()
@@ -813,21 +816,17 @@ class EndToEndTest {
 
     @Test fun a13_backupAndRestore() = runBlocking {
         val m = BackupManager(app, c)
-        val pass = "sample passphrase for the e2e run"
-        val key = m.setUp(pass)
-        val (name, file) = m.makeFile()
-        check("backup file made", file.size > 1_000 && name.isNotBlank(), "$name ${file.size}")
+        m.setPin("2580")
+        val file = m.zip("2580")
+        check("backup zip made", file.size > 1_000, "${file.size}")
         val count = txns().size
         val vet = ids["vet"] ?: 0
         c.repo.deleteTxn(vet)
         check("a transaction deleted after the backup", txns().size == count - 1)
-        val wrong = runCatching { m.restore(file, "not the passphrase") }.exceptionOrNull()
-        check("wrong passphrase refused", (wrong as? BackupException)?.reason == BackupException.Reason.WRONG_SECRET, "$wrong")
-        m.restore(file, pass)
-        check("restore with the passphrase brings it back", txns().size == count && c.db.txns().get(vet) != null)
-        c.repo.deleteTxn(vet)
-        m.restore(file, key)
-        check("restore with the recovery key brings it back", txns().size == count && c.db.txns().get(vet)?.note == "Annual shots, both cats")
+        val wrong = runCatching { m.restore(file, "1111") }.exceptionOrNull()
+        check("wrong PIN refused", (wrong as? BackupException)?.reason == BackupException.Reason.WRONG_PIN, "$wrong")
+        m.restore(file, "2580")
+        check("restore with the PIN brings it back", txns().size == count && c.db.txns().get(vet)?.note == "Annual shots, both cats")
         show(Routes.BACKUP)
         shot("backup")
         show(Routes.RESTORE)

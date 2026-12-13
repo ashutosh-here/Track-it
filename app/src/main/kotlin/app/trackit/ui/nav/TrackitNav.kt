@@ -152,6 +152,10 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
                 val p = PeriodCode.parse(a.getString("p"))
                 DrillRoute(viewModel { DrillVm(repo, a.getString("kind") ?: "cat", a.getLong("id"), p) }, go, back, tab)
             }
+            composable(Routes.MONTHS, arguments = listOf(navArgument("m") { type = NavType.StringType; defaultValue = "" })) { e ->
+                val m = e.arguments?.getString("m")?.takeIf { it.isNotBlank() }?.let { runCatching { java.time.YearMonth.parse(it) }.getOrNull() }
+                MonthsRoute(viewModel { MonthsVm(repo, m) }, go, back, tab)
+            }
             composable(
                 Routes.ADD,
                 arguments = listOf(

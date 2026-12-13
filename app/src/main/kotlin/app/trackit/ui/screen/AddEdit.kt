@@ -178,8 +178,11 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
     private val usage = MutableStateFlow<List<Long>>(emptyList())
     val done = MutableStateFlow(false)
     private var suggestJob: Job? = null
+    /** R5-8: payees seen before, most used first. */
+    val payees = MutableStateFlow<List<app.trackit.data.PayeeCount>>(emptyList())
 
     init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { payees.value = runCatching { repo.db.txns().payeeCounts() }.getOrDefault(emptyList()) }
         viewModelScope.launch {
             usage.value = repo.categoryUsage()
             // New items start on the account used last (R2-9).
@@ -364,8 +367,10 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
         AmountField(f.amount, vm::setAmount, when { move -> Color(0xFF7FA7F5); f.type == TxnType.INCOME -> Ink.wealth; else -> Ink.text })
         if (!move) {
             Text(if (f.type == TxnType.INCOME) "From" else "Payee", style = T.body, color = Ink.textSecondary)
+            val known by vm.payees.collectAsStateWithLifecycle()
+            var typing by remember { mutableStateOf(false) }
             BasicTextField(
-                value = f.payee, onValueChange = vm::setPayee, singleLine = true,
+                value = f.payee, onValueChange = { typing = true; vm.setPayee(it) }, singleLine = true,
                 textStyle = T.body.copy(color = Ink.text, fontSize = 17.sp),
                 cursorBrush = SolidColor(Ink.wealth),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp)).background(Ink.surface)
@@ -377,6 +382,20 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
                     }
                 },
             )
+            // R5-8: payees used before that match what is typed, most used first; one tap fills it.
+            val matches = remember(f.payee, known) { if (typing) PayeeMatch.find(f.payee, known) else emptyList() }
+            if (matches.isNotEmpty()) RowsCard(Modifier.testTag("payee_suggestions")) {
+                RowsOf(matches) { m ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { typing = false; vm.setPayee(m.name) }
+                            .padding(vertical = 12.dp).testTag("payee_suggestion"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(m.name, style = T.body, color = Ink.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(if (m.n == 1) "used once" else "used ${m.n} times", style = T.small, color = Ink.textMuted)
+                    }
+                }
+            }
             // Account and date side by side (R3-40, item 29).
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HalfField(if (f.type == TxnType.INCOME) "Into" else "Paid from", s.accounts.firstOrNull { it.id == f.accountId }?.let(Lookups::accountName) ?: "Choose",
@@ -389,6 +408,14 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
                 else Text("most used", style = T.small, color = Ink.textMuted)
             }
             CategoryGrid(s.tiles, f.categoryId, onPick = vm::pickCategory, onMore = { pickCategory = true })
+            // R5: money sent to a trading or investment account is not spending; offer to make it a transfer.
+            val catName = s.categories.firstOrNull { it.id == f.categoryId }?.name.orEmpty()
+            if (f.type == TxnType.EXPENSE && InvestHint.looksLikeInvesting(f.payee, catName)) RowsCard(Modifier.testTag("invest_hint")) {
+                Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Money moved into your trading or investment account isn't spending, so it shouldn't count against your budget.", style = T.label, color = Ink.textSecondary)
+                    SmallButton("Make it a transfer", { vm.setType(TxnType.TRANSFER) }, primary = true, modifier = Modifier.testTag("make_transfer"))
+                }
+            }
             Text("Tags", style = T.body, color = Ink.textSecondary)
             ChipFlow {
                 for (t in s.tags) Chip(t.name, t.id in f.tagIds, { vm.toggleTag(t.id) }, colorOf(t.color))
@@ -669,4 +696,27 @@ fun CategorySheet(
             }
         }
     }
+}
+
+/** R5-8: which known payees fit what is typed. Starts-with first, then a word that starts with it, then anywhere. */
+object PayeeMatch {
+    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    fun find(typed: String, known: List<app.trackit.data.PayeeCount>, max: Int = 5): List<app.trackit.data.PayeeCount> {
+        val q = norm(typed)
+        if (q.isEmpty()) return emptyList()
+        val ranked = known.mapNotNull { p ->
+            val n = norm(p.name)
+            if (n == q) return@mapNotNull null
+            val words = p.name.lowercase().split(' ', '-', '_', '.', '@', '/').map(::norm)
+            val rank = when { n.startsWith(q) -> 0; words.any { it.startsWith(q) } -> 1; n.contains(q) -> 2; else -> return@mapNotNull null }
+            Triple(rank, p.n, p)
+        }
+        return ranked.sortedWith(compareBy<Triple<Int, Int, app.trackit.data.PayeeCount>> { it.first }.thenByDescending { it.second }).take(max).map { it.third }
+    }
+}
+
+/** R5: words in a payee or category that point to money going into investments rather than being spent. */
+object InvestHint {
+    private val words = Regex("(?i)\\b(trad(e|ing)|demat|zerodha|kite|groww|upstox|angel ?one|dhan|stocks?|shares|mutual ?funds?|sip|invest(ment|ing)?|broker(age)?|ppf|nps|smallcase|coin)\\b")
+    fun looksLikeInvesting(payee: String, category: String): Boolean = words.containsMatchIn(payee) || words.containsMatchIn(category)
 }

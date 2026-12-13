@@ -44,8 +44,17 @@ import app.trackit.AppContainer
 import app.trackit.backup.BackupManager
 import app.trackit.backup.BackupStatus
 import app.trackit.backup.DriveAuth
-import app.trackit.core.backup.BackupCrypto
-import app.trackit.core.backup.RecoveryKey
+import app.trackit.core.backup.BackupZip
+import app.trackit.core.backup.DailyBackups
+import app.trackit.ui.theme.AppIcons
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.documentfile.provider.DocumentFile
 import app.trackit.data.Settings
 import app.trackit.ui.component.BottomActions
 import app.trackit.ui.component.Divider
@@ -81,9 +90,8 @@ import java.util.Locale
 data class BackupUi(
     val busy: String? = null,
     val message: String? = null,
-    /** A recovery key to show once, right after it is made. */
-    val recovery: String? = null,
-    val setUp: Boolean = false,
+    /** "pin" while the PIN dialog is open. */
+    val dialog: String? = null,
 )
 
 data class BackupState(
@@ -92,25 +100,41 @@ data class BackupState(
     val time: LocalTime = LocalTime.of(2, 0),
     val wifi: Boolean = true,
     val charging: Boolean = false,
-    val dest: String? = null,
+    /** Switches as the user set them. */
+    val toFolder: Boolean = false,
+    val toDrive: Boolean = false,
+    val folderName: String? = null,
+    val driveOk: Boolean = false,
+    val hasPin: Boolean = false,
     val status: BackupStatus = BackupStatus(null, null, null, 0),
-)
+) {
+    val folderReady get() = toFolder && folderName != null && hasPin
+    val driveReady get() = toDrive && driveOk
+    val canBackUp get() = folderReady || driveReady
+}
 
-/** Screen 20, BK-1..BK-7. */
+/** Screen 20, R5-4..R5-7: daily backup to a phone folder (locked with a 4-digit PIN), Google Drive, or both. */
 class BackupVm(private val c: AppContainer, private val m: BackupManager, private val appContext: Context) : ViewModel() {
-    private val ui = MutableStateFlow(BackupUi(setUp = m.isSetUp))
+    private val ui = MutableStateFlow(BackupUi())
     private val status = MutableStateFlow(BackupStatus(null, null, null, 0))
+    private val pin = MutableStateFlow(m.hasPin)
 
-    val state: StateFlow<BackupState> = combine(ui, c.repo.observeSettings(), status) { u, s, st ->
+    val state: StateFlow<BackupState> = combine(ui, c.repo.observeSettings(), status, pin) { u, s, st, hasPin ->
         BackupState(
             u, s[Settings.BACKUP_ON] == "1", s[Settings.BACKUP_TIME]?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.of(2, 0),
-            s[Settings.BACKUP_WIFI] != "0", s[Settings.BACKUP_CHARGING] == "1", s[Settings.BACKUP_DEST], st,
+            s[Settings.BACKUP_WIFI] != "0", s[Settings.BACKUP_CHARGING] == "1",
+            s[Settings.BACKUP_TO_FOLDER] == "1", s[Settings.BACKUP_TO_DRIVE] == "1",
+            s[Settings.BACKUP_FOLDER]?.let { folderName(Uri.parse(it)) }, s[Settings.BACKUP_DRIVE_OK] == "1", hasPin, st,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BackupState())
 
-    init { refresh() }
+    init { viewModelScope.launch { m.targets(); refresh() } }
 
-    private fun refresh() = viewModelScope.launch { status.value = m.status() }
+    private fun folderName(uri: Uri): String = runCatching {
+        DocumentFile.fromTreeUri(appContext, uri)?.name
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast(':')?.ifBlank { null } ?: "Picked folder"
+
+    private suspend fun refresh() { status.value = m.status() }
     private fun say(text: String?) = ui.update { it.copy(message = text, busy = null) }
 
     private fun set(key: String, value: String?) = viewModelScope.launch {
@@ -118,56 +142,55 @@ class BackupVm(private val c: AppContainer, private val m: BackupManager, privat
         BackupWorker.schedule(appContext) // re-plan with the new choice
     }
 
-    fun setUp(pass: String, again: String) {
-        when {
-            pass.length < BackupCrypto.MIN_PASSPHRASE -> return say("Use at least ${BackupCrypto.MIN_PASSPHRASE} characters.")
-            pass != again -> return say("The two passphrases are not the same.")
-        }
-        ui.update { it.copy(busy = "Making your backup key…", message = null) }
-        viewModelScope.launch {
-            val r = m.setUp(pass)
-            ui.update { it.copy(busy = null, recovery = r, setUp = true) }
-        }
+    /** Turning a place on also turns the daily backup on, and sets 2 AM if no time was chosen. */
+    private suspend fun daily() {
+        if (c.repo.setting(Settings.BACKUP_ON) == null) c.repo.putSetting(Settings.BACKUP_ON, "1")
+        if (c.repo.setting(Settings.BACKUP_TIME) == null) c.repo.putSetting(Settings.BACKUP_TIME, "02:00")
+        BackupWorker.schedule(appContext)
     }
 
-    fun recoverySaved() {
-        ui.update { it.copy(recovery = null) }
-        viewModelScope.launch {
-            c.repo.putSetting(Settings.BACKUP_ON, "1")
-            if (c.repo.setting(Settings.BACKUP_TIME) == null) c.repo.putSetting(Settings.BACKUP_TIME, "02:00")
-            BackupWorker.schedule(appContext)
-        }
-    }
-
-    fun changePassphrase(pass: String, again: String, done: () -> Unit) {
-        when {
-            pass.length < BackupCrypto.MIN_PASSPHRASE -> return say("Use at least ${BackupCrypto.MIN_PASSPHRASE} characters.")
-            pass != again -> return say("The two passphrases are not the same.")
-        }
-        ui.update { it.copy(busy = "Changing the passphrase…") }
-        viewModelScope.launch { m.changePassphrase(pass); say("Passphrase changed. Older backups still open with the old one or your recovery key."); done() }
-    }
-
-    fun newRecovery() {
-        ui.update { it.copy(busy = "Making a new recovery key…") }
-        viewModelScope.launch { val r = m.newRecoveryKey(); ui.update { it.copy(busy = null, recovery = r) } }
-    }
-
-    fun nightly(on: Boolean) = set(Settings.BACKUP_ON, if (on) "1" else "0")
+    fun daily(on: Boolean) = set(Settings.BACKUP_ON, if (on) "1" else "0")
     fun time(t: LocalTime) = set(Settings.BACKUP_TIME, t.toString())
     fun wifi(on: Boolean) = set(Settings.BACKUP_WIFI, if (on) "1" else "0")
     fun charging(on: Boolean) = set(Settings.BACKUP_CHARGING, if (on) "1" else "0")
 
+    /** Phone folder switch. On needs a folder and a PIN; [pickFolder] opens Android's folder picker. */
+    fun folderSwitch(on: Boolean, pickFolder: () -> Unit) {
+        viewModelScope.launch {
+            if (!on) { c.repo.putSetting(Settings.BACKUP_TO_FOLDER, "0"); BackupWorker.schedule(appContext); return@launch }
+            if (c.repo.setting(Settings.BACKUP_FOLDER) == null) { pickFolder(); return@launch }
+            c.repo.putSetting(Settings.BACKUP_TO_FOLDER, "1")
+            if (!m.hasPin) ui.update { it.copy(dialog = "pin") }
+            daily()
+        }
+    }
+
     fun folder(ctx: Context, uri: Uri) = viewModelScope.launch {
         runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
         c.repo.putSetting(Settings.BACKUP_FOLDER, uri.toString())
-        c.repo.putSetting(Settings.BACKUP_DEST, "folder")
-        BackupWorker.schedule(appContext)
-        say("Backups will go to the folder you picked.")
+        c.repo.putSetting(Settings.BACKUP_TO_FOLDER, "1")
+        daily()
+        if (!m.hasPin) ui.update { it.copy(dialog = "pin", message = null) } else say("Backups will go to ${folderName(uri)}/${DailyBackups.ROOT}.")
     }
 
-    /** Asks Google for Drive access; [needsUser] shows Google's own sign-in when it is needed. */
-    fun drive(ctx: Context, needsUser: (IntentSenderRequest) -> Unit) {
+    /** For tests and the folder picker: use [uri] without asking Android to keep the permission. */
+    fun openPin() = ui.update { it.copy(dialog = "pin", message = null) }
+    fun closeDialog() = ui.update { it.copy(dialog = null) }
+
+    /** R5-6: two fields must match and be 4 digits. Returns the problem in words, or null when saved. */
+    fun savePin(first: String, again: String): String? {
+        val a = first.trim(); val b = again.trim()
+        if (!DailyBackups.validPin(a)) return "The PIN is 4 digits."
+        if (a != b) return "The two PINs are not the same."
+        m.setPin(a)
+        pin.value = true
+        ui.update { it.copy(dialog = null, message = "Backup PIN set. Phone folder backups are locked with it.") }
+        return null
+    }
+
+    /** Google Drive switch: on asks Google for access; [needsUser] shows Google's own sign-in screen. */
+    fun driveSwitch(on: Boolean, ctx: Context, needsUser: (IntentSenderRequest) -> Unit) {
+        if (!on) { set(Settings.BACKUP_TO_DRIVE, "0"); return }
         ui.update { it.copy(busy = "Connecting to Google Drive…", message = null) }
         viewModelScope.launch {
             val o = withContext(Dispatchers.IO) { runCatching { DriveAuth.authorize(ctx) } }
@@ -176,26 +199,34 @@ class BackupVm(private val c: AppContainer, private val m: BackupManager, privat
                     is DriveAuth.Outcome.Token -> driveReady()
                     is DriveAuth.Outcome.NeedsUser -> { ui.update { it.copy(busy = null) }; needsUser(IntentSenderRequest.Builder(r.intent.intentSender).build()) }
                 }
-            }.onFailure { say("Google Drive sign-in is not set up in this build yet, so backups can go to a folder on this phone for now.") }
+            }.onFailure { e -> driveFailed(DriveAuth.words(e)) }
         }
     }
 
     fun driveResult(ctx: Context, data: Intent?) {
-        if (DriveAuth.fromIntent(ctx, data) != null) viewModelScope.launch { driveReady() } else say("Google Drive was not connected.")
+        DriveAuth.fromIntent(ctx, data).onSuccess { viewModelScope.launch { driveReady() } }.onFailure { e -> viewModelScope.launch { driveFailed(DriveAuth.words(e)) } }
+    }
+
+    private suspend fun driveFailed(why: String) {
+        c.repo.putSetting(Settings.BACKUP_TO_DRIVE, "0")
+        c.repo.putSetting(Settings.BACKUP_DRIVE_OK, null)
+        say(why)
     }
 
     private suspend fun driveReady() {
-        c.repo.putSetting(Settings.BACKUP_DEST, "drive")
-        BackupWorker.schedule(appContext)
-        say("Backups will go to your Google Drive, in a Track-it backups folder.")
+        c.repo.putSetting(Settings.BACKUP_DRIVE_OK, "1")
+        c.repo.putSetting(Settings.BACKUP_TO_DRIVE, "1")
+        daily()
+        say("Backups will also go to your Google Drive, in a Track-it backups folder.")
     }
 
     fun backUpNow() {
         ui.update { it.copy(busy = "Backing up…", message = null) }
         viewModelScope.launch {
             val r = m.runNow()
-            say(r.fold({ "Backed up, ${Formatter.formatShortFileSize(appContext, it)}." }, { BackupManager.words(it) }))
             refresh()
+            val st = status.value
+            say(r.fold({ "Backed up, ${Formatter.formatShortFileSize(appContext, it)}." + (st.lastPath?.let { p -> " Saved as $p." } ?: "") }, { BackupManager.words(it) }))
         }
     }
 }
@@ -206,9 +237,9 @@ fun BackupRoute(vm: BackupVm, back: () -> Unit, go: (String) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.folder(ctx, it) } }
     val google = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) vm.driveResult(ctx, r.data) else vm.driveResult(ctx, null)
+        vm.driveResult(ctx, if (r.resultCode == Activity.RESULT_OK) r.data else null)
     }
-    BackupScreen(s, vm, back, go, pickFolder = { folder.launch(null) }, pickDrive = { vm.drive(ctx) { google.launch(it) } })
+    BackupScreen(s, vm, back, go, pickFolder = { folder.launch(null) }, drive = { on -> vm.driveSwitch(on, ctx) { google.launch(it) } })
 }
 
 private val clock12 = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
@@ -216,194 +247,196 @@ fun timeText(t: LocalTime): String = t.format(clock12).replace("am", "AM").repla
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackupScreen(s: BackupState, vm: BackupVm, back: () -> Unit, go: (String) -> Unit, pickFolder: () -> Unit, pickDrive: () -> Unit) {
+fun BackupScreen(s: BackupState, vm: BackupVm, back: () -> Unit, go: (String) -> Unit, pickFolder: () -> Unit, drive: (Boolean) -> Unit) {
     var dialog by remember { mutableStateOf("") }
     val u = s.ui
-    if (!u.setUp) return SetUpBackup(u, vm, back, go)
     ScreenFrame(
         top = { TopBar("Backup", back) },
         bottom = {
             BottomActions {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryButton("Restore", { go(Routes.RESTORE) }, Modifier.weight(1f))
-                    PrimaryButton(u.busy ?: "Back up now", vm::backUpNow, Modifier.weight(1f), enabled = u.busy == null && s.dest != null)
+                    SecondaryButton("Restore", { go(Routes.RESTORE) }, Modifier.weight(1f).testTag("go_restore"))
+                    PrimaryButton(u.busy ?: "Back up now", vm::backUpNow, Modifier.weight(1f).testTag("backup_now"), enabled = u.busy == null && s.canBackUp)
                 }
             }
         },
     ) {
         StatusCard(s)
-        u.message?.let { Text(it, style = T.label, color = Ink.textSecondary) }
+        u.message?.let { Text(it, style = T.label, color = Ink.textSecondary, modifier = Modifier.testTag("backup_message")) }
+        SectionLabel("Save to")
         InkCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
             Column {
-                ToggleRow("Back up every night", null, s.on, vm::nightly)
+                ToggleRow(
+                    "Folder on this phone",
+                    when { s.folderName == null -> "Pick a folder. No Google needed."; !s.hasPin -> "${s.folderName} · set a PIN to start"; else -> "${s.folderName}/${DailyBackups.ROOT} · locked with your PIN" },
+                    s.toFolder, { vm.folderSwitch(it, pickFolder) }, Modifier.testTag("target_folder"),
+                )
+                if (s.toFolder && s.folderName != null) {
+                    Divider()
+                    FieldRow(TrackitIcons.File, "Folder", s.folderName, pickFolder)
+                }
                 Divider()
-                FieldRow(TrackitIcons.Clock, "At", timeText(s.time), { dialog = "time" })
+                ToggleRow(
+                    "Google Drive",
+                    when { s.driveOk -> "Signed in · no PIN, your Google account protects it"; else -> "Needs a one-time Google setup. Tap to try." },
+                    s.toDrive && s.driveOk, drive, Modifier.testTag("target_drive"),
+                )
+            }
+        }
+        SectionLabel("When")
+        InkCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+            Column {
+                ToggleRow("Back up every day", null, s.on, vm::daily, Modifier.testTag("backup_daily"))
                 Divider()
-                FieldRow(TrackitIcons.Cloud, "Save to", when (s.dest) { "drive" -> "Google Drive"; "folder" -> "A folder on this phone"; else -> "Choose" }, { dialog = "dest" },
-                    valueColor = if (s.dest == null) Ink.warning else Ink.text)
+                Row(Modifier.testTag("backup_time")) { FieldRow(TrackitIcons.Clock, "At", timeText(s.time), { dialog = "time" }) }
                 Divider()
-                ToggleRow("Only on Wi-Fi", null, s.wifi, vm::wifi)
+                ToggleRow("Drive only on Wi-Fi", "A missed backup runs when the phone is next online", s.wifi, vm::wifi)
                 Divider()
                 ToggleRow("Only while charging", null, s.charging, vm::charging)
             }
         }
+        SectionLabel("Backup PIN")
         InkCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(TrackitIcons.Shield, null, tint = Ink.wealth, modifier = Modifier.size(20.dp))
-                Text("Encrypted before it leaves", style = T.bodyM, color = Ink.text)
+                Icon(TrackitIcons.Lock, null, tint = Ink.wealth, modifier = Modifier.size(20.dp))
+                Text(if (s.hasPin) "PIN set" else "No PIN yet", style = T.bodyM, color = Ink.text, modifier = Modifier.weight(1f).testTag("pin_state"))
+                app.trackit.ui.component.SmallButton(if (s.hasPin) "Change PIN" else "Set PIN", vm::openPin, modifier = Modifier.testTag("pin_open"))
             }
-            Text(
-                "Your passphrase locks every backup. This phone keeps the key in its secure chip, so nightly backups need nothing from you. You type the passphrase only to restore on a new phone.",
-                style = T.label, color = Ink.textSecondary,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryButton("Passphrase", { dialog = "pass" }, Modifier.weight(1f))
-                SecondaryButton("Recovery key", { dialog = "recovery" }, Modifier.weight(1f))
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(TrackitIcons.Warning, null, tint = Ink.spend, modifier = Modifier.size(18.dp))
-            Text("Lose both the passphrase and the recovery key and the backup cannot be opened by anyone.", style = T.label, color = Ink.spend)
+            Text("Phone folder backups are zips locked with this 4-digit PIN. 7-Zip or WinRAR opens them with the same PIN.", style = T.label, color = Ink.textSecondary)
         }
     }
-    u.recovery?.let { RecoveryDialog(it, vm::recoverySaved) }
-    when (dialog) {
-        "time" -> {
-            val st = rememberTimePickerState(s.time.hour, s.time.minute, is24Hour = false)
-            Dialog(onDismissRequest = { dialog = "" }) {
-                Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Back up at", style = T.bar, color = Ink.text, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
-                    TimePicker(st, colors = TimePickerDefaults.colors(
-                        clockDialColor = Ink.surface, selectorColor = Ink.wealth, timeSelectorSelectedContainerColor = Ink.wealthTint,
-                        timeSelectorSelectedContentColor = Ink.wealth, periodSelectorSelectedContainerColor = Ink.wealthTint, periodSelectorSelectedContentColor = Ink.wealth,
-                    ))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton({ dialog = "" }) { Text("Cancel", color = Ink.textSecondary) }
-                        TextButton({ vm.time(LocalTime.of(st.hour, st.minute)); dialog = "" }) { Text("Done", color = Ink.wealth) }
-                    }
+    if (u.dialog == "pin") PinDialog(s.hasPin, vm::savePin, vm::closeDialog)
+    if (dialog == "time") {
+        val st = rememberTimePickerState(s.time.hour, s.time.minute, is24Hour = false)
+        Dialog(onDismissRequest = { dialog = "" }) {
+            Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Back up at", style = T.bar, color = Ink.text, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
+                TimePicker(st, colors = TimePickerDefaults.colors(
+                    clockDialColor = Ink.surface, selectorColor = Ink.wealth, timeSelectorSelectedContainerColor = Ink.wealthTint,
+                    timeSelectorSelectedContentColor = Ink.wealth, periodSelectorSelectedContainerColor = Ink.wealthTint, periodSelectorSelectedContentColor = Ink.wealth,
+                ))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton({ dialog = "" }) { Text("Cancel", color = Ink.textSecondary) }
+                    TextButton({ vm.time(LocalTime.of(st.hour, st.minute)); dialog = "" }, Modifier.testTag("time_done")) { Text("Done", color = Ink.wealth) }
                 }
             }
         }
-        "dest" -> PickerDialog("Save backups to", listOf("drive", "folder"), { if (it == "drive") "Google Drive" else "A folder on this phone" }, {
-            dialog = ""; if (it == "drive") pickDrive() else pickFolder()
-        }, { dialog = "" })
-        "pass" -> PassphraseDialog("New passphrase", "Future backups use it. Older ones still open with the old passphrase or your recovery key.", u, { p, a -> vm.changePassphrase(p, a) { dialog = "" } }, { dialog = "" })
-        "recovery" -> app.trackit.ui.component.ConfirmDialog(
-            "Make a new recovery key?", "Future backups use the new key. Your old key still opens older backups.", "Make new key",
-            { dialog = ""; vm.newRecovery() }, { dialog = "" },
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) = Text(text, style = T.label, color = Ink.textMuted, modifier = Modifier.padding(top = 4.dp))
+
+/** R5-6: a 4-digit field with its own eye, a number keypad and no autocorrect. */
+@Composable
+fun PinField(value: String, onChange: (String) -> Unit, placeholder: String, tag: String, modifier: Modifier = Modifier) {
+    var show by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(Ink.surface).border(1.dp, Ink.outline, shape).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.foundation.text.BasicTextField(
+            value = value, onValueChange = { v -> onChange(v.filter(Char::isDigit).take(DailyBackups.PIN_LENGTH)) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false),
+            visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            textStyle = T.bar.copy(color = Ink.text, letterSpacing = androidx.compose.ui.unit.TextUnit(6f, androidx.compose.ui.unit.TextUnitType.Sp)),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Ink.wealth),
+            modifier = Modifier.weight(1f).padding(vertical = 14.dp).testTag(tag),
+            decorationBox = { inner -> if (value.isEmpty()) Text(placeholder, style = T.body, color = Ink.textMuted); inner() },
         )
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).clickable { show = !show }.testTag("${tag}_eye"),
+            contentAlignment = Alignment.Center,
+        ) { Icon(AppIcons.get(if (show) "eyeoff" else "eye"), if (show) "Hide PIN" else "Show PIN", tint = Ink.textSecondary, modifier = Modifier.size(20.dp)) }
+    }
+}
+
+@Composable
+private fun PinDialog(change: Boolean, save: (String, String) -> String?, dismiss: () -> Unit) {
+    var a by remember { mutableStateOf("") }
+    var b by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    Dialog(onDismissRequest = dismiss) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp).testTag("pin_dialog"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(if (change) "New backup PIN" else "Set a backup PIN", style = T.bar, color = Ink.text)
+            Text("4 digits. It locks every backup saved to your phone folder.", style = T.label, color = Ink.textSecondary)
+            PinField(a, { a = it; problem = null }, "PIN", "pin_1")
+            PinField(b, { b = it; problem = null }, "Type it again", "pin_2")
+            val live = when { b.length == 4 && a.length == 4 && a != b -> "The two PINs are not the same."; else -> problem }
+            live?.let { Text(it, style = T.label, color = Ink.warning, modifier = Modifier.testTag("pin_problem")) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                Icon(TrackitIcons.Warning, null, tint = Ink.spend, modifier = Modifier.size(18.dp))
+                Text(
+                    "If you forget this PIN, the backups cannot be opened. There is no way to recover it." +
+                        if (change) " Older backups still need the old PIN." else "",
+                    style = T.label, color = Ink.spend,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(dismiss) { Text("Cancel", color = Ink.textSecondary) }
+                TextButton({ problem = save(a, b) }, Modifier.testTag("pin_save"), enabled = a.length == 4 && b.length == 4) { Text("Save PIN", color = if (a.length == 4 && b.length == 4) Ink.wealth else Ink.textMuted) }
+            }
+        }
     }
 }
 
 @Composable
 private fun StatusCard(s: BackupState) {
     val st = s.status
-    val dest = when (s.dest) { "drive" -> "your Google Drive"; "folder" -> "a folder on this phone"; else -> null }
-    InkCard {
+    val err = if (s.folderReady) st.error else null
+    InkCard(modifier = Modifier.testTag("backup_status")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(if (st.error != null) Ink.surfaceRaised else Ink.wealthTint), contentAlignment = Alignment.Center) {
-                Icon(if (st.error != null) TrackitIcons.Warning else TrackitIcons.Cloud, null, tint = if (st.error != null) Ink.warning else Ink.wealth, modifier = Modifier.size(22.dp))
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(if (err != null) Ink.surfaceRaised else Ink.wealthTint), contentAlignment = Alignment.Center) {
+                Icon(if (err != null) TrackitIcons.Warning else TrackitIcons.Cloud, null, tint = if (err != null) Ink.warning else Ink.wealth, modifier = Modifier.size(22.dp))
             }
             Column(Modifier.weight(1f)) {
+                val last = listOfNotNull(st.lastOk.takeIf { s.folderReady }, st.driveLastOk.takeIf { s.driveReady }).maxOrNull()
                 val title = when {
-                    st.error != null && st.lastOk == null -> "Last backup did not finish"
-                    st.lastOk == null -> "Not backed up yet"
+                    !s.canBackUp -> "Backups are off"
+                    last == null -> "Not backed up yet"
                     else -> {
-                        val d = Instant.ofEpochMilli(st.lastOk).atZone(ZoneId.systemDefault())
+                        val d = Instant.ofEpochMilli(last).atZone(ZoneId.systemDefault())
                         val today = java.time.LocalDate.now()
-                        when (d.toLocalDate()) { today -> "Backed up today"; today.minusDays(1) -> "Backed up last night"; else -> "Backed up on ${Fmt.date(d.toLocalDate(), today)}" }
+                        when (d.toLocalDate()) { today -> "Backed up today, ${timeText(d.toLocalTime())}"; today.minusDays(1) -> "Backed up yesterday"; else -> "Backed up on ${Fmt.date(d.toLocalDate(), today)}" }
                     }
                 }
-                Text(title, style = T.bodyM, color = Ink.text)
+                Text(title, style = T.bodyM, color = Ink.text, modifier = Modifier.testTag("backup_title"))
                 val sub = when {
-                    st.error != null -> st.error
-                    st.lastOk != null -> listOfNotNull(timeText(Instant.ofEpochMilli(st.lastOk).atZone(ZoneId.systemDefault()).toLocalTime()), st.size?.let { "%.1f MB".format(it / 1_000_000.0) }, dest).joinToString(" · ")
-                    dest == null -> "Choose where backups go"
-                    else -> "Next at ${timeText(s.time)} to $dest"
+                    err != null -> err
+                    !s.canBackUp -> "Turn on a phone folder or Google Drive below"
+                    s.on -> "Every day at ${timeText(s.time)}" + listOfNotNull(" · phone folder".takeIf { s.folderReady }, " · Drive".takeIf { s.driveReady }).joinToString("")
+                    else -> "Daily backup is off. Back up now still works."
                 }
-                Text(sub, style = T.small, color = if (st.error != null) Ink.warning else Ink.textMuted)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SetUpBackup(u: BackupUi, vm: BackupVm, back: () -> Unit, go: (String) -> Unit) {
-    var pass by remember { mutableStateOf("") }
-    var again by remember { mutableStateOf("") }
-    ScreenFrame(
-        top = { TopBar("Backup", back) },
-        bottom = { BottomActions { PrimaryButton(u.busy ?: "Set passphrase", { vm.setUp(pass, again) }, enabled = u.busy == null && pass.isNotEmpty() && again.isNotEmpty()); app.trackit.ui.component.LinkButton("Restore a backup instead", { go(Routes.RESTORE) }) } },
-    ) {
-        Text("Encrypted nightly backups", style = T.title, color = Ink.text)
-        Text(
-            "Pick a passphrase of at least ${BackupCrypto.MIN_PASSPHRASE} characters. Every backup is locked with it on this phone before it leaves. A few words you will remember work well.",
-            style = T.body, color = Ink.textSecondary,
-        )
-        InkField(pass, { pass = it }, "Passphrase", secret = true)
-        InkField(again, { again = it }, "The same passphrase again", secret = true)
-        u.message?.let { Text(it, style = T.label, color = Ink.warning) }
-        Text("Next you get a recovery key. Keep it somewhere safe: it opens your backups if you forget the passphrase.", style = T.small, color = Ink.textMuted)
-    }
-    u.recovery?.let { RecoveryDialog(it, vm::recoverySaved) }
-}
-
-@Composable
-private fun RecoveryDialog(key: String, saved: () -> Unit) {
-    val ctx = LocalContext.current
-    Dialog(onDismissRequest = {}) {
-        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Your recovery key", style = T.titleS, color = Ink.text)
-            Text("Write it down or keep it in a password manager. It is shown only now. With it, your backups open even without the passphrase.", style = T.label, color = Ink.textSecondary)
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surface).padding(16.dp), contentAlignment = Alignment.Center) {
-                Text(RecoveryKey.format(key), style = T.mono, color = Ink.text)
-            }
-            SecondaryButton("Copy", {
-                val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-                val clip = android.content.ClipData.newPlainText("Track-it recovery key", RecoveryKey.format(key))
-                if (android.os.Build.VERSION.SDK_INT >= 24) clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-                cm?.setPrimaryClip(clip)
-            })
-            PrimaryButton("I have saved it", saved)
-        }
-    }
-}
-
-@Composable
-fun PassphraseDialog(title: String, text: String, u: BackupUi, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
-    var pass by remember { mutableStateOf("") }
-    var again by remember { mutableStateOf("") }
-    Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = T.titleS, color = Ink.text)
-            Text(text, style = T.label, color = Ink.textSecondary)
-            InkField(pass, { pass = it }, "Passphrase", secret = true)
-            InkField(again, { again = it }, "The same again", secret = true)
-            u.message?.let { Text(it, style = T.label, color = Ink.warning) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryButton("Cancel", onDismiss, Modifier.weight(1f))
-                PrimaryButton(u.busy ?: "Save", { onSave(pass, again) }, Modifier.weight(1f), enabled = u.busy == null)
+                Text(sub, style = T.small, color = if (err != null) Ink.warning else Ink.textMuted)
+                if (s.driveReady && st.driveError != null) Text("Drive: ${st.driveError}", style = T.small, color = Ink.warning)
             }
         }
     }
 }
 
 data class RestoreState(
-    val source: String? = null,          // "drive" or "file"
+    val source: String? = null,          // "drive", "file" or "folder"
     val files: List<app.trackit.backup.StoredBackup> = emptyList(),
-    val picked: app.trackit.backup.StoredBackup? = null,
+    val folderItems: List<app.trackit.backup.BackupFolder.Item> = emptyList(),
+    val picked: String? = null,          // id of the picked Drive file or folder item path
     val bytes: ByteArray? = null,
     val fileName: String? = null,
+    val needsPin: Boolean = false,
     val busy: String? = null,
     val message: String? = null,
     val confirm: Boolean = false,
     val done: Boolean = false,
 )
 
-/** Screen 20b, BK-4: open a backup from Drive or a file with the passphrase or recovery key. */
+/** Screen 20b, R5-8: bring back a daily zip, a zip of the whole backups folder, a folder, or a Drive backup. */
 class RestoreVm(private val c: AppContainer, private val m: BackupManager, private val appContext: Context) : ViewModel() {
     val state = MutableStateFlow(RestoreState())
     private var drive: app.trackit.backup.DriveStore? = null
+    private var folder: app.trackit.backup.BackupFolder? = null
 
     fun fromDrive(needsUser: (IntentSenderRequest) -> Unit) {
         state.update { RestoreState(source = "drive", busy = "Connecting to Google Drive…") }
@@ -414,54 +447,95 @@ class RestoreVm(private val c: AppContainer, private val m: BackupManager, priva
                     is DriveAuth.Outcome.Token -> list(r.value)
                     is DriveAuth.Outcome.NeedsUser -> { state.update { it.copy(busy = null) }; needsUser(IntentSenderRequest.Builder(r.intent.intentSender).build()) }
                 }
-            }.onFailure { state.update { RestoreState(message = "Google Drive sign-in is not set up in this build yet. Pick the backup file instead.") } }
+            }.onFailure { e -> state.update { RestoreState(message = DriveAuth.words(e)) } }
         }
     }
 
     fun driveResult(data: Intent?) {
-        val t = DriveAuth.fromIntent(appContext, data)
-        if (t == null) state.update { RestoreState(message = "Google Drive was not connected.") } else viewModelScope.launch { list(t) }
+        DriveAuth.fromIntent(appContext, data).onSuccess { t -> viewModelScope.launch { list(t) } }.onFailure { e -> state.update { RestoreState(message = DriveAuth.words(e)) } }
     }
 
     private suspend fun list(token: String) {
         state.update { it.copy(busy = "Looking for backups…") }
         val d = app.trackit.backup.DriveStore(token).also { drive = it }
         val r = withContext(Dispatchers.IO) { runCatching { d.list().sortedByDescending { it.name } } }
-        r.onSuccess { l -> state.update { it.copy(busy = null, files = l, message = if (l.isEmpty()) "No Track-it backups in your Google Drive." else null) } }
+        r.onSuccess { l -> state.update { it.copy(busy = null, files = l, message = if (l.isEmpty()) "No Track-it backups in your Google Drive." else null) }; l.firstOrNull()?.let(::pickDrive) }
             .onFailure { e -> state.update { it.copy(busy = null, message = BackupManager.words(e)) } }
     }
 
-    fun pick(f: app.trackit.backup.StoredBackup) = state.update { it.copy(picked = f, message = null) }
+    fun pickDrive(f: app.trackit.backup.StoredBackup) {
+        state.update { it.copy(picked = f.id, bytes = null, busy = "Reading the backup…", message = null) }
+        load(f.name) { drive!!.get(f.id) }
+    }
 
-    fun fromFile(uri: Uri) {
-        state.update { RestoreState(source = "file", busy = "Reading the file…") }
+    /** A folder: lists every daily backup in it, newest picked. Works on Track-it, backups, or any folder above them. */
+    fun fromFolder(uri: Uri) = fromFolder(app.trackit.backup.BackupFolder(appContext, uri))
+
+    fun fromFolder(f: app.trackit.backup.BackupFolder) {
+        folder = f
+        state.update { RestoreState(source = "folder", busy = "Looking for backups…") }
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) {
-                runCatching {
-                    val name = appContext.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null }
-                    name to (appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read that file."))
-                }
-            }
-            r.onSuccess { (n, b) -> state.update { it.copy(busy = null, bytes = b, fileName = n ?: "Backup file") } }
-                .onFailure { e -> state.update { it.copy(busy = null, message = e.message ?: "Could not read that file.") } }
+            val r = withContext(Dispatchers.IO) { runCatching { f.list() } }
+            r.onSuccess { l ->
+                state.update { it.copy(busy = null, folderItems = l, message = if (l.isEmpty()) "No Track-it backups in that folder. Pick the Track-it folder, or a zip of it." else null) }
+                l.firstOrNull()?.let(::pickItem)
+            }.onFailure { e -> state.update { it.copy(busy = null, message = BackupManager.words(e)) } }
         }
     }
 
+    fun pickItem(i: app.trackit.backup.BackupFolder.Item) {
+        state.update { it.copy(picked = i.path, bytes = null, busy = "Reading the backup…", message = null) }
+        load(i.file.name ?: i.path) { folder!!.read(i) }
+    }
+
+    /** A single daily zip, or a zip of the whole Track-it folder (the newest backup inside is used). */
+    fun fromFile(uri: Uri) {
+        state.update { RestoreState(source = "file", busy = "Reading the file…") }
+        val name = runCatching {
+            appContext.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null }
+        }.getOrNull()
+        load(name ?: "Backup file") { appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read that file.") }
+    }
+
+    fun fromBytes(name: String, bytes: ByteArray) {
+        state.update { RestoreState(source = "file") }
+        load(name) { bytes }
+    }
+
+    private fun load(name: String, read: () -> ByteArray) = viewModelScope.launch {
+        val r = withContext(Dispatchers.IO) {
+            runCatching {
+                val b = read()
+                val needs = withContext(Dispatchers.Default) {
+                    try { BackupZip.open(b, null); false } catch (e: app.trackit.core.backup.BackupException) {
+                        if (e.reason == app.trackit.core.backup.BackupException.Reason.NEEDS_PIN) true else throw e
+                    }
+                }
+                b to needs
+            }
+        }
+        r.onSuccess { (b, needs) -> state.update { it.copy(busy = null, bytes = b, fileName = name, needsPin = needs) } }
+            .onFailure { e -> state.update { it.copy(busy = null, bytes = null, message = BackupManager.words(e)) } }
+    }
+
     /** First press asks to confirm when this phone already has data; the second restores. */
-    fun restore(secret: String, confirmed: Boolean) {
-        if (secret.isBlank()) return state.update { it.copy(message = "Type the passphrase or the recovery key.") }
+    fun restore(pin: String, confirmed: Boolean) {
+        val s0 = state.value
+        if (s0.needsPin && !DailyBackups.validPin(pin)) return state.update { it.copy(message = "Type the 4-digit backup PIN.") }
         viewModelScope.launch {
             if (!confirmed && c.repo.observeSettingsOnce()[Settings.ONBOARDED] == "1") { state.update { it.copy(confirm = true) }; return@launch }
             state.update { it.copy(confirm = false, busy = "Restoring…", message = null) }
             val r = runCatching {
-                val s = state.value
-                val bytes = s.bytes ?: withContext(Dispatchers.IO) { drive!!.get(s.picked!!.id) }
-                m.restore(bytes, secret)
+                val man = m.restore(s0.bytes ?: error("Pick a backup first."), pin.ifBlank { null })
                 c.repo.putSetting(Settings.ONBOARDED, "1")
                 BackupWorker.schedule(appContext)
+                man
             }
-            r.onSuccess { c.bus.say("Restored. Everything from the backup is back."); state.update { it.copy(busy = null, done = true) } }
-                .onFailure { e -> state.update { it.copy(busy = null, message = BackupManager.words(e)) } }
+            r.onSuccess { man ->
+                val n = man.counts["txn"]
+                c.bus.say("Restored the backup from ${man.created.take(10)}" + (n?.let { ", $it transactions" } ?: "") + ".")
+                state.update { it.copy(busy = null, done = true) }
+            }.onFailure { e -> state.update { it.copy(busy = null, message = BackupManager.words(e)) } }
         }
     }
 
@@ -472,51 +546,64 @@ class RestoreVm(private val c: AppContainer, private val m: BackupManager, priva
 fun RestoreRoute(vm: RestoreVm, back: () -> Unit, done: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::fromFile) }
+    val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.fromFolder(it) } }
     val google = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r -> vm.driveResult(if (r.resultCode == Activity.RESULT_OK) r.data else null) }
     LaunchedEffect(s.done) { if (s.done) done() }
-    RestoreScreen(s, back, fromDrive = { vm.fromDrive { google.launch(it) } }, fromFile = { file.launch(arrayOf("*/*")) }, pick = vm::pick,
-        restore = vm::restore, cancelConfirm = vm::cancelConfirm)
+    RestoreScreen(
+        s, back, fromDrive = { vm.fromDrive { google.launch(it) } }, fromFile = { file.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")) },
+        fromFolder = { tree.launch(null) }, pickDrive = vm::pickDrive, pickItem = vm::pickItem, restore = vm::restore, cancelConfirm = vm::cancelConfirm,
+    )
 }
 
 @Composable
 fun RestoreScreen(
-    s: RestoreState, back: () -> Unit, fromDrive: () -> Unit, fromFile: () -> Unit,
-    pick: (app.trackit.backup.StoredBackup) -> Unit, restore: (String, Boolean) -> Unit, cancelConfirm: () -> Unit,
+    s: RestoreState, back: () -> Unit, fromDrive: () -> Unit, fromFile: () -> Unit, fromFolder: () -> Unit,
+    pickDrive: (app.trackit.backup.StoredBackup) -> Unit, pickItem: (app.trackit.backup.BackupFolder.Item) -> Unit,
+    restore: (String, Boolean) -> Unit, cancelConfirm: () -> Unit,
 ) {
-    var secret by remember { mutableStateOf("") }
-    val chosen = s.bytes != null || s.picked != null
+    var pin by remember { mutableStateOf("") }
+    val chosen = s.bytes != null
+    val today = java.time.LocalDate.now()
     ScreenFrame(
         top = { TopBar("Restore", back) },
         bottom = {
-            if (chosen) BottomActions { PrimaryButton(s.busy ?: "Restore", { restore(secret, false) }, enabled = s.busy == null && secret.isNotBlank()) }
+            if (chosen) BottomActions {
+                PrimaryButton(s.busy ?: "Restore", { restore(pin, false) }, Modifier.testTag("restore_go"), enabled = s.busy == null && (!s.needsPin || pin.length == 4))
+            }
         },
     ) {
         Text("Bring back a backup", style = T.title, color = Ink.text)
-        Text("Pick where the backup is, then type the passphrase you set, or your recovery key.", style = T.body, color = Ink.textSecondary)
+        Text("Pick a backup zip, a zip of the whole Track-it folder, or the folder itself. Phone folder backups ask for your 4-digit PIN.", style = T.body, color = Ink.textSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SecondaryButton("From Google Drive", fromDrive, Modifier.weight(1f))
-            SecondaryButton("From a file", fromFile, Modifier.weight(1f))
+            SecondaryButton("From a file", fromFile, Modifier.weight(1f).testTag("restore_file"))
+            SecondaryButton("From a folder", fromFolder, Modifier.weight(1f).testTag("restore_folder"))
         }
+        SecondaryButton("From Google Drive", fromDrive, Modifier.testTag("restore_drive"))
         if (s.busy != null && !chosen) Text(s.busy, style = T.label, color = Ink.textSecondary)
-        if (s.files.isNotEmpty()) {
-            InkCard(padding = PaddingValues(0.dp)) {
+        if (s.folderItems.isNotEmpty() || s.files.isNotEmpty()) {
+            InkCard(padding = PaddingValues(0.dp), modifier = Modifier.testTag("restore_list")) {
                 Column {
-                    s.files.take(30).forEachIndexed { i, f ->
+                    s.folderItems.take(40).forEachIndexed { i, f ->
                         if (i > 0) Divider(Modifier.padding(horizontal = 16.dp))
-                        val whenText = app.trackit.core.backup.BackupPlan.timeOf(f.name)?.let { t -> "${Fmt.date(t.toLocalDate(), java.time.LocalDate.now())}, ${timeText(t.toLocalTime())}" } ?: f.name
-                        FieldRow(TrackitIcons.Cloud, whenText, "%.1f MB".format(f.size / 1_000_000.0), { pick(f) },
-                            valueColor = if (s.picked?.id == f.id) Ink.wealth else Ink.textMuted, chevron = false)
+                        FieldRow(TrackitIcons.File, Fmt.date(f.day, today), if (s.picked == f.path) "Picked" else "", { pickItem(f) },
+                            valueColor = Ink.wealth, chevron = false)
+                    }
+                    s.files.take(40).forEachIndexed { i, f ->
+                        if (i > 0) Divider(Modifier.padding(horizontal = 16.dp))
+                        val whenText = DailyBackups.dayOf(f.name)?.let { Fmt.date(it, today) } ?: f.name
+                        FieldRow(TrackitIcons.Cloud, whenText, if (s.picked == f.id) "Picked" else "%.1f MB".format(f.size / 1_000_000.0), { pickDrive(f) },
+                            valueColor = if (s.picked == f.id) Ink.wealth else Ink.textMuted, chevron = false)
                     }
                 }
             }
         }
-        s.fileName?.let { Text("File: $it", style = T.bodyM, color = Ink.text) }
-        s.picked?.let { Text("Backup: ${it.name}", style = T.bodyM, color = Ink.text) }
-        if (chosen) InkField(secret, { secret = it }, "Passphrase or recovery key", secret = true)
-        s.message?.let { Text(it, style = T.label, color = Ink.warning) }
+        s.fileName?.let { if (chosen) Text("Backup: $it", style = T.bodyM, color = Ink.text, modifier = Modifier.testTag("restore_name")) }
+        if (chosen && s.needsPin) PinField(pin, { pin = it }, "4-digit backup PIN", "restore_pin")
+        if (chosen && !s.needsPin) Text("This backup has no PIN.", style = T.label, color = Ink.textSecondary)
+        s.message?.let { Text(it, style = T.label, color = Ink.warning, modifier = Modifier.testTag("restore_message")) }
     }
     if (s.confirm) app.trackit.ui.component.ConfirmDialog(
         "Replace what is on this phone?", "Everything in Track-it on this phone is replaced by the backup. This cannot be undone.", "Replace",
-        { restore(secret, true) }, cancelConfirm, danger = true,
+        { restore(pin, true) }, cancelConfirm, danger = true,
     )
 }

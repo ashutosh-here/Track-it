@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-/** BK-2..BK-4 and BK-7 through the real database and BackupManager, and the CSV export (EX-3). Sample figures only. */
+/** R5-4..R5-8 through the real database and BackupManager, and the CSV export (EX-3). Sample figures only. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class BackupRestoreTest {
@@ -33,7 +33,6 @@ class BackupRestoreTest {
     private val now = LocalDateTime.parse("2026-12-11T02:00").atZone(zone).toInstant().toEpochMilli()
     private lateinit var c: AppContainer
     private lateinit var m: BackupManager
-    private val pass = "sample passphrase one"
 
     @Before fun setUp() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -58,46 +57,46 @@ class BackupRestoreTest {
     }
 
     @Test fun restoreBringsBackDataAndKeepsThisPhonesBackupSettings() = runBlocking {
-        m.setUp(pass)
+        m.setPin("0420")
         hold("Sample FD", 50_000)
-        val (name, file) = m.makeFile()
-        assertTrue(name.endsWith(".tib"))
+        val file = m.zip("0420")
         hold("Made after the backup", 1_000)
         c.repo.putSetting(Settings.BACKUP_TIME, "03:30")
         c.repo.putSetting(Settings.LOCK_AFTER_MIN, "5")
-        m.restore(file, pass)
+        val man = m.restore(file, "0420")
         assertEquals(listOf("Sample FD"), names())
         assertEquals("03:30", c.repo.setting(Settings.BACKUP_TIME))
         assertNull(c.repo.setting(Settings.LOCK_AFTER_MIN))
+        assertTrue(man.counts.getValue("holding") >= 1)
     }
 
-    @Test fun recoveryKeyOpensTheBackupWithSpacesAndLowerCase() = runBlocking {
-        val key = m.setUp(pass)
+    @Test fun wrongOrMissingPinChangesNothing() = runBlocking {
+        m.setPin("0420")
         hold("Sample FD", 50_000)
-        val (_, file) = m.makeFile()
+        val file = m.zip("0420")
         hold("Extra", 1)
-        m.restore(file, app.trackit.core.backup.RecoveryKey.format(key).lowercase())
-        assertEquals(listOf("Sample FD"), names())
-    }
-
-    @Test fun wrongSecretChangesNothing() = runBlocking {
-        m.setUp(pass)
-        hold("Sample FD", 50_000)
-        val (_, file) = m.makeFile()
-        hold("Extra", 1)
-        try { m.restore(file, "not the passphrase"); fail() } catch (e: BackupException) { assertEquals(BackupException.Reason.WRONG_SECRET, e.reason) }
+        try { m.restore(file, "0421"); fail() } catch (e: BackupException) { assertEquals(BackupException.Reason.WRONG_PIN, e.reason) }
+        try { m.restore(file, null); fail() } catch (e: BackupException) { assertEquals(BackupException.Reason.NEEDS_PIN, e.reason) }
         assertEquals(listOf("Extra", "Sample FD"), names())
     }
 
-    @Test fun newPassphraseOpensNewBackupsAndOldOnesStillOpenWithTheOld() = runBlocking {
-        m.setUp(pass)
+    @Test fun driveZipHasNoPinAndFreshPhoneTakesThePin() = runBlocking {
         hold("Sample FD", 50_000)
-        val (_, old) = m.makeFile()
-        m.changePassphrase("a different sample phrase")
-        val (_, new) = m.makeFile()
-        m.restore(old, pass)
-        m.restore(new, "a different sample phrase")
-        try { m.restore(new, pass); fail() } catch (e: BackupException) { assertEquals(BackupException.Reason.WRONG_SECRET, e.reason) }
+        val drive = m.zip(null)
+        hold("Extra", 1)
+        m.restore(drive, null)
+        assertEquals(listOf("Sample FD"), names())
+        assertTrue(!c.vault.hasBackupPin)
+        val locked = m.zip("7302")
+        m.restore(locked, "7302")
+        assertEquals("7302", c.vault.backupPin())
+    }
+
+    @Test fun oldDestinationBecomesTheTwoSwitches() = runBlocking {
+        c.repo.putSetting(Settings.BACKUP_DEST, "folder")
+        c.repo.putSetting(Settings.BACKUP_FOLDER, "content://sample/tree/1")
+        assertEquals(true to false, m.targets())
+        assertNull(c.repo.setting(Settings.BACKUP_DEST))
     }
 
     @Test fun csvHasAHeaderAndEachHolding() = runBlocking {

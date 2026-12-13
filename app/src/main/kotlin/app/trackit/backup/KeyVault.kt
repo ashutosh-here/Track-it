@@ -4,7 +4,6 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import app.trackit.core.backup.KeyEnvelope
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -54,7 +53,7 @@ class PlainSealer : Sealer {
 }
 
 /**
- * Keeps the database key and the backup key on this phone, each sealed by its own Keystore key (SC-1, BK-3).
+ * Keeps the database key and the backup PIN on this phone, each sealed by its own Keystore key (SC-1, BK-3).
  * The prefs file is excluded from Android's own backups, so the sealed keys never leave the phone.
  */
 class KeyVault(context: Context, private val dbSealer: Sealer, private val backupSealer: Sealer) {
@@ -72,16 +71,13 @@ class KeyVault(context: Context, private val dbSealer: Sealer, private val backu
         return hex
     }
 
-    val hasBackupKey: Boolean get() = prefs.contains("backup_dk") && prefs.contains("backup_env")
+    /** R5-6: the 4-digit PIN that locks phone-folder backups, sealed by its own Keystore key. */
+    fun backupPin(): String? = get("backup_pin")?.let { String(backupSealer.open(it), Charsets.US_ASCII) }
 
-    fun backupKey(): ByteArray? = get("backup_dk")?.let(backupSealer::open)
+    val hasBackupPin: Boolean get() = prefs.contains("backup_pin")
 
-    fun envelope(): KeyEnvelope? = prefs.getString("backup_env", null)?.let { runCatching { KeyEnvelope.decode(it) }.getOrNull() }
-
-    fun storeBackupKey(dk: ByteArray, envelope: KeyEnvelope) {
-        put("backup_dk", backupSealer.seal(dk))
-        prefs.edit().putString("backup_env", envelope.encode()).commit()
+    fun storeBackupPin(pin: String) {
+        put("backup_pin", backupSealer.seal(pin.toByteArray(Charsets.US_ASCII)))
+        prefs.edit().remove("backup_dk").remove("backup_env").commit() // the round 2-4 passphrase keys are no longer used
     }
-
-    fun storeEnvelope(envelope: KeyEnvelope) { prefs.edit().putString("backup_env", envelope.encode()).commit() }
 }

@@ -319,7 +319,7 @@ class Round3Test {
 
         // ---- Settings, Hide, Search, Net worth ----
         show(Routes.SETTINGS)
-        item("Design 23", "Settings list: accounts, categories, budget, SMS, backup, hide", listOf("Accounts", "Categories and tags", "Budget", "Bank SMS", "Backup to Google Drive", "Hide amounts").all { has(it) }, seen())
+        item("Design 23", "Settings list: accounts, categories, budget, SMS, backup, hide", listOf("Accounts", "Categories and tags", "Budget", "Bank SMS", "Backup", "Hide amounts").all { has(it) }, seen())
         item("#21", "Accounts are reached from Settings", has("Banks, cards, cash"))
         tap(text = "Hide amounts")
         item("R3-48", "Hide sheet has three checkboxes", has("Wealth") && has("Spends") && has("Transactions"), seen())

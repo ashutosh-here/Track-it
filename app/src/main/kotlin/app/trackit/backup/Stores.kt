@@ -3,6 +3,7 @@ package app.trackit.backup
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import app.trackit.core.backup.DailyBackups
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -10,38 +11,93 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** One backup file at a destination. */
+/** One backup file in Google Drive. */
 data class StoredBackup(val id: String, val name: String, val size: Long)
 
-/** Where backup files go (BK-1). */
-interface BackupStore {
-    val label: String
-    fun list(): List<StoredBackup>
-    fun put(name: String, bytes: ByteArray)
-    fun get(id: String): ByteArray
-    fun delete(id: String)
-}
+/**
+ * R5-4: the phone folder the user picked (a Storage Access Framework tree, so it lasts across app updates), or any
+ * [DocumentFile] in tests. Backups go to Track-it/backups/YYYY/MM/track-it-YYYY-MM-DD.zip, one per day, so the whole
+ * Track-it folder can be zipped and carried to another phone.
+ */
+class BackupFolder(private val ctx: Context, private val root: DocumentFile) {
+    data class Item(val day: java.time.LocalDate, val file: DocumentFile, val path: String)
 
-/** A folder the user picked through Android's file picker; the fallback when Google Drive sign-in is not set up. */
-class FolderStore(private val ctx: Context, private val tree: Uri) : BackupStore {
-    override val label = "a folder on this phone"
-    private fun dir() = DocumentFile.fromTreeUri(ctx, tree)?.takeIf { it.canWrite() } ?: throw IOException("The backup folder can no longer be opened. Pick it again.")
+    constructor(ctx: Context, tree: Uri) : this(ctx, DocumentFile.fromTreeUri(ctx, tree) ?: throw IOException("The backup folder can no longer be opened. Pick it again."))
 
-    override fun list() = dir().listFiles().filter { it.isFile && it.name?.endsWith(".tib") == true }.map { StoredBackup(it.uri.toString(), it.name!!, it.length()) }
+    private fun checkRoot(): DocumentFile = root.takeIf { it.exists() && it.canWrite() } ?: throw IOException("The backup folder can no longer be opened. Pick it again.")
 
-    override fun put(name: String, bytes: ByteArray) {
-        val f = dir().createFile("application/octet-stream", name) ?: throw IOException("Could not make a file in the backup folder.")
-        ctx.contentResolver.openOutputStream(f.uri)?.use { it.write(bytes) } ?: throw IOException("Could not write to the backup folder.")
+    private fun dir(parent: DocumentFile, name: String): DocumentFile =
+        parent.findFile(name)?.takeIf { it.isDirectory } ?: parent.createDirectory(name) ?: throw IOException("Could not make the $name folder.")
+
+    private fun write(f: DocumentFile, bytes: ByteArray) {
+        (ctx.contentResolver.openOutputStream(f.uri, "wt") ?: throw IOException("Could not write to the backup folder.")).use { it.write(bytes) }
     }
 
-    override fun get(id: String): ByteArray = ctx.contentResolver.openInputStream(Uri.parse(id))?.use { it.readBytes() } ?: throw IOException("Could not read that file.")
+    /** Writes the day's backup, replacing one already made that day. Returns where it went, for the status line. */
+    fun put(day: java.time.LocalDate, bytes: ByteArray): String {
+        var d = dir(dir(checkRoot(), DailyBackups.ROOT), DailyBackups.DIR)
+        DailyBackups.monthDirs(day).forEach { d = dir(d, it) }
+        val name = DailyBackups.fileName(day)
+        val f = d.findFile(name) ?: d.createFile("application/zip", name) ?: throw IOException("Could not make a file in the backup folder.")
+        write(f, bytes)
+        readme()
+        return DailyBackups.path(day)
+    }
 
-    override fun delete(id: String) { DocumentFile.fromSingleUri(ctx, Uri.parse(id))?.delete() }
+    private fun readme() {
+        val top = dir(checkRoot(), DailyBackups.ROOT)
+        if (top.findFile("README.txt") != null) return
+        val f = top.createFile("text/plain", "README.txt") ?: return
+        runCatching { write(f, README.toByteArray()) }
+    }
+
+    /** Every daily backup under the picked folder, newest first. Also works when the picked folder is Track-it, backups or a year. */
+    fun list(): List<Item> {
+        val out = ArrayList<Item>()
+        fun walk(f: DocumentFile, path: String, depth: Int) {
+            if (depth > 5) return
+            for (k in f.listFiles()) {
+                val n = k.name ?: continue
+                if (k.isDirectory) walk(k, "$path$n/", depth + 1)
+                else DailyBackups.dayOf(n)?.let { out += Item(it, k, path + n) }
+            }
+        }
+        walk(root, "", 0)
+        return out.sortedByDescending { it.day }
+    }
+
+    fun read(item: Item): ByteArray = ctx.contentResolver.openInputStream(item.file.uri)?.use { it.readBytes() } ?: throw IOException("Could not read that backup.")
+
+    /** R5-4: 30 days of daily backups, then the last one of each month. Empty month folders go too. */
+    fun prune(today: java.time.LocalDate): Int {
+        val all = list()
+        val gone = DailyBackups.toDelete(all.map { it.day }, today).toSet()
+        var n = 0
+        all.filter { it.day in gone }.forEach { item ->
+            val parent = item.file.parentFile
+            if (item.file.delete()) n++
+            if (parent != null && parent.listFiles().isEmpty()) parent.delete()
+        }
+        return n
+    }
+
+    companion object {
+        const val README = """Track-it backups
+
+One backup a day, in backups/YEAR/MONTH/track-it-YEAR-MONTH-DAY.zip.
+Each file is a zip locked with your 4-digit backup PIN (AES-256), so 7-Zip or WinRAR opens it with the same PIN.
+Inside: track-it-data.json (everything in Track-it) and manifest.json (what it holds).
+
+To move to another phone: zip this whole Track-it folder (or copy one daily file), put it on the new phone,
+then in Track-it choose Restore a backup > From a file or folder, and type the PIN.
+The PIN cannot be recovered. Without it these files cannot be opened.
+Track-it keeps every day for 30 days, then the last backup of each month.
+"""
+    }
 }
 
 /** Google Drive REST v3 with the drive.file scope: the app sees only files it made, in a "Track-it backups" folder. */
-class DriveStore(private val token: String) : BackupStore {
-    override val label = "your Google Drive"
+class DriveStore(private val token: String) {
     private val api = "https://www.googleapis.com/drive/v3"
     private val folderName = "Track-it backups"
     private var folderId: String? = null
@@ -80,14 +136,16 @@ class DriveStore(private val token: String) : BackupStore {
         return id
     }
 
-    override fun list(): List<StoredBackup> {
+    fun list(): List<StoredBackup> {
         val a = JSONObject(String(call("GET", "$api/files?q=" + q("'${folder()}' in parents and trashed = false") + "&fields=files(id,name,size)&pageSize=200&orderBy=name desc")))
             .getJSONArray("files")
-        return (0 until a.length()).map { a.getJSONObject(it) }.filter { it.getString("name").endsWith(".tib") }
+        return (0 until a.length()).map { a.getJSONObject(it) }.filter { DailyBackups.isBackupName(it.getString("name")) }
             .map { StoredBackup(it.getString("id"), it.getString("name"), it.optString("size", "0").toLongOrNull() ?: 0) }
     }
 
-    override fun put(name: String, bytes: ByteArray) {
+    /** Uploads the day's zip, replacing one with the same name. */
+    fun put(name: String, bytes: ByteArray) {
+        list().filter { it.name == name }.forEach { runCatching { delete(it.id) } }
         val boundary = "trackit" + System.nanoTime()
         val meta = JSONObject().put("name", name).put("parents", org.json.JSONArray().put(folder())).toString()
         val body = ByteArrayOutputStream().apply {
@@ -98,7 +156,7 @@ class DriveStore(private val token: String) : BackupStore {
         call("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", body, "multipart/related; boundary=$boundary")
     }
 
-    override fun get(id: String): ByteArray = call("GET", "$api/files/${q(id)}?alt=media")
+    fun get(id: String): ByteArray = call("GET", "$api/files/${q(id)}?alt=media")
 
-    override fun delete(id: String) { call("DELETE", "$api/files/${q(id)}") }
+    fun delete(id: String) { call("DELETE", "$api/files/${q(id)}") }
 }

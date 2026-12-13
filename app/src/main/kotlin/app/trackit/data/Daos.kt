@@ -30,6 +30,8 @@ interface TxnDao {
     @Update fun update(t: TxnEntity)
     @Query("DELETE FROM txn WHERE id = :id") fun delete(id: Long)
     @Query("SELECT * FROM txn WHERE id = :id") fun get(id: Long): TxnEntity?
+    /** R5-8: every payee typed or read so far, most used first, for suggestions while typing. */
+    @Query("SELECT payee AS name, COUNT(*) AS n FROM txn WHERE payee != '' GROUP BY payee ORDER BY n DESC LIMIT 3000") fun payeeCounts(): List<PayeeCount>
 
     @Transaction
     @Query("SELECT * FROM txn WHERE id = :id")
@@ -269,3 +271,6 @@ interface SnapshotDao {
     @Query("SELECT * FROM networth_snapshot ORDER BY date") fun observeAll(): Flow<List<NetWorthSnapshotEntity>>
     @Query("DELETE FROM networth_snapshot WHERE date < :date") fun deleteBefore(date: String)
 }
+
+/** R5-8: a payee and how often it was used. */
+data class PayeeCount(val name: String, val n: Int)

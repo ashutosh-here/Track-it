@@ -24,8 +24,10 @@ biometric = "1.1.0"
 playAuth = "21.2.0"
 documentfile = "1.0.1"
 fragment = "1.8.5"
+zip4j = "2.11.5"
 
 [libraries]
+zip4j = { module = "net.lingala.zip4j:zip4j", version.ref = "zip4j" }
 sqlcipher = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }
 androidx-sqlite = { module = "androidx.sqlite:sqlite-ktx", version.ref = "sqlite" }
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }

@@ -36,6 +36,7 @@ object Routes {
     const val EXPORT_PDF = "export/pdf"
     const val LINKS = "links"
     const val NOTIFY = "settings/notify"
+    const val MONTHS = "spends/months?m={m}"
 
     fun drill(kind: String, id: Long, p: app.trackit.core.period.Period) = "spends/drill?kind=$kind&id=$id&p=${app.trackit.ui.component.PeriodCode.of(p)}"
     fun add(type: String = "EXPENSE") = "add?type=$type&id=0&repeat=false"
@@ -46,5 +47,6 @@ object Routes {
     fun search(q: String = "") = "search?q=" + android.net.Uri.encode(q)
     fun accountEdit(id: Long) = "accounts/edit?id=$id"
     fun report(month: String) = "report?month=$month"
+    fun months(m: java.time.YearMonth? = null) = "spends/months?m=" + (m?.toString() ?: "")
     fun breakdown(p: app.trackit.core.period.Period) = "spends/breakdown?p=${app.trackit.ui.component.PeriodCode.of(p)}"
 }
