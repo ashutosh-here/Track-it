@@ -1,0 +1,8 @@
+01-Spends-December.html: ok
+02-Months.html: ok
+03-Category.html: ok
+04-Add-payee.html: ok
+05-Insights.html: ok
+06-Backup.html: ok
+07-Backup-PIN.html: ok
+08-Restore.html: ok
