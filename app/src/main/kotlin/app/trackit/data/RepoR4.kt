@@ -70,6 +70,12 @@ internal fun Repo.mergeSmsCopiesNow(): Int {
             .minByOrNull { abs(it.atMillis - s.atMillis) } ?: continue
         taken += twin.id
         val edited = s.updatedAt != s.createdAt
+        val tags = db.txns().allTxnTags()
+        val union = (tags.filter { it.txnId == twin.id } + tags.filter { it.txnId == s.id }).map { it.tagId }.toSet()
+        val records = db.sms().forTxn(s.id)
+        // The SMS copy goes first: its SMS link and repeating date are unique, so the import can take them only after.
+        db.txns().clearTags(s.id)
+        db.txns().delete(s.id)
         db.txns().update(twin.copy(
             smsId = s.smsId,
             accountId = twin.accountId ?: s.accountId,
@@ -78,12 +84,8 @@ internal fun Repo.mergeSmsCopiesNow(): Int {
             recurringId = twin.recurringId ?: s.recurringId,
             recurringDue = twin.recurringDue ?: s.recurringDue,
         ))
-        val tags = db.txns().allTxnTags()
-        val union = (tags.filter { it.txnId == twin.id } + tags.filter { it.txnId == s.id }).map { it.tagId }.toSet()
         db.txns().setTags(twin.id, union)
-        for (r in db.sms().forTxn(s.id)) db.sms().update(r.copy(txnId = twin.id))
-        db.txns().clearTags(s.id)
-        db.txns().delete(s.id)
+        for (r in records) db.sms().update(r.copy(txnId = twin.id))
         n++
     }
     return n

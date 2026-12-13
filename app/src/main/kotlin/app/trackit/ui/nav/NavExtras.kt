@@ -118,10 +118,11 @@ fun NavGraphBuilder.laterRoutes(c: AppContainer, nav: NavHostController, go: (St
             navArgument("id") { type = NavType.LongType; defaultValue = 0L },
             navArgument("fromTxn") { type = NavType.LongType; defaultValue = 0L },
             navArgument("fromSms") { type = NavType.LongType; defaultValue = 0L },
+            navArgument("fromCat") { type = NavType.LongType; defaultValue = 0L },
         ),
     ) { e ->
         val a = e.arguments!!
-        RecurringEditRoute(viewModel { RecurringEditVm(c.repo, c.bus, a.getLong("id"), a.getLong("fromTxn")) }, back, go)
+        RecurringEditRoute(viewModel { RecurringEditVm(c.repo, c.bus, a.getLong("id"), a.getLong("fromTxn"), a.getLong("fromCat")) }, back, go)
     }
     composable(Routes.REVIEW) { ReviewRoute(viewModel { ReviewVm(c.repo, c.sms, c.bus) }, back, go) }
     composable(Routes.BREAKDOWN, arguments = listOf(navArgument("p") { type = NavType.StringType; defaultValue = "m" })) { e ->

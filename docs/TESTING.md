@@ -267,3 +267,13 @@ The database only adds columns in round 3; nothing is dropped.
 **Core check added in round 3:** `NormalizeTest`: a holding saved today with older values recorded
 afterwards counts its invested amount from its first value, so Market over 3 months, 6 months and
 all time is the real gain (+₹20,000, +₹30,000, +₹40,000 in the sample), not minus the invested sum.
+
+## 9. Round 4: per-item checks (R4-*)
+
+| Test | What it does | Checks |
+|---|---|---|
+| `Round4Test` (device run, log tag `TrackitR4`, `r4-report.txt`) | Sample data plus a made-up owner "Riya Verma": a deposit payout, a UPI from the owner's own ID and a friend's payment imported; a spend imported and also made from an SMS; a new SMS from the owner's UPI ID | R4-1 (payout and own UPI are transfers in, the friend's payment stays income, Spends "Came in" equals real income), R4-2 (one row left), R4-8 (All time line, period kept across tabs on Spends and Wealth), R4-4 (Home opens every time after Spends ×5, the card and the chart), R4-5 (ring figure without paise), R4-6 (gear), R4-7 (Settings → Monthly plan), R4-3 (a big income on an account with no balance leaves past points unchanged), R4-9 (Home cards, Net worth opens Wealth, banks-only "not complete" on Home and Wealth, Rent "Set date") |
+| `OwnMoneyTest`, `WorthHistoryTest` (core unit tests) | Text rules for own money; history per bank from readings and moves | Payout patterns, owner name and UPI IDs, a stranger's name; readings before and after a month end, walking back before the first reading, holdings and card dues |
+
+Round 3's `Round3Test`, `LayoutAuditTest` and `EndToEndTest` run again unchanged except for the
+Home card's header text.

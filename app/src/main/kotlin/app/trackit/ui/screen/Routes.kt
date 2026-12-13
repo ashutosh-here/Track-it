@@ -19,7 +19,7 @@ object Routes {
     const val NEW_ITEM = "new?kind={kind}&id={id}"
     const val ADD = "add?type={type}&id={id}&repeat={repeat}"
     const val RECURRING = "recurring"
-    const val RECURRING_EDIT = "recurring/edit?id={id}&fromTxn={fromTxn}&fromSms={fromSms}"
+    const val RECURRING_EDIT = "recurring/edit?id={id}&fromTxn={fromTxn}&fromSms={fromSms}&fromCat={fromCat}"
     const val ASSET_TYPES = "asset/types"
     const val ASSET_EDIT = "asset/edit?id={id}&type={type}"
     const val GROWTH = "growth"
@@ -41,7 +41,7 @@ object Routes {
     fun add(type: String = "EXPENSE") = "add?type=$type&id=0&repeat=false"
     fun edit(id: Long) = "add?type=&id=$id&repeat=false"
     fun newItem(kind: String, id: Long = 0) = "new?kind=$kind&id=$id"
-    fun recurringEdit(id: Long = 0, fromTxn: Long = 0, fromSms: Long = 0) = "recurring/edit?id=$id&fromTxn=$fromTxn&fromSms=$fromSms"
+    fun recurringEdit(id: Long = 0, fromTxn: Long = 0, fromSms: Long = 0, fromCat: Long = 0) = "recurring/edit?id=$id&fromTxn=$fromTxn&fromSms=$fromSms&fromCat=$fromCat"
     fun assetEdit(id: Long = 0, type: Long = 0) = "asset/edit?id=$id&type=$type"
     fun search(q: String = "") = "search?q=" + android.net.Uri.encode(q)
     fun accountEdit(id: Long) = "accounts/edit?id=$id"

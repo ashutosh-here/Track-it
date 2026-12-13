@@ -895,7 +895,7 @@ class EndToEndTest {
     /** R2-25: the eye hides any mix of wealth, spend and transaction amounts, chosen with three checkboxes. */
     @Test fun a16_hideAmounts() {
         val worth = rs(runBlocking { c.repo.netWorthParts() }.sumOf { it.signed.paise })
-        val spentNow = rs(spent(Period.ThisMonth))
+        val spentNow = rs(spent(Period.ThisMonth) / 100 * 100)  // the ring shows whole rupees (round 4)
         val vet = rs(txns().first { it.payee == "Vet clinic" }.amountPaise)
         fun setting(k: String) = runBlocking { c.repo.observeSettings().first()[k] }
         show(Routes.HOME)

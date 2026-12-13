@@ -101,7 +101,21 @@ data class HomeState(
     val alreadyImported: Int,
     val repeats: List<RepeatLine>,
     val recent: List<TxnRowData>,
+    /** Round 4 (R4-9): where this month's money went, biggest first, at most four parts. */
+    val spendMix: List<Slice> = emptyList(),
+    /** What net worth is made of: banks and cash, then each kind of investment. */
+    val worthMix: List<Slice> = emptyList(),
+    val cardDues: Money? = null,
+    /** False until an investment is added: net worth is then banks and cash only and says so. */
+    val hasHoldings: Boolean = false,
+    /** Net worth at each of the last 12 month ends that are known, oldest first, for the small line. */
+    val spark: List<Long> = emptyList(),
+    /** Fixed budget categories (Rent) with no repeating item yet, offered as "Set date" (R4-9). */
+    val fixedNoDate: List<RepeatLine> = emptyList(),
 )
+
+/** One part of a bar: a name, its colour and its amount. */
+data class Slice(val name: String, val color: Color, val paise: Long)
 
 /** The numbers the Home and Plan screens share: free to spend this month (PL-2, PL-3). */
 object MonthMath {
@@ -123,13 +137,13 @@ class HomeVm(val repo: Repo) : ViewModel() {
     val hide: StateFlow<HideState> = repo.observeHide().stateIn(viewModelScope, SharingStarted.Eagerly, HideState(false, true, true, false))
 
     val state: StateFlow<HomeState?> = combine(
-        combine(repo.observeMonth(month), repo.observePlans(), repo.observeRecurring()) { m, p, _ -> m to p },
+        combine(repo.observeMonth(month), repo.observePlans(), repo.observeRecurring(), repo.db.snapshots().observeAll()) { m, p, r, _ -> Triple(m, p, r) },
         combine(repo.observeToCheck(), repo.observeAlreadyImported()) { a, b -> a to b },
         combine(repo.observeAccounts(), repo.observeCategories(), repo.observeTags(), repo.db.wealth().observeValues()) { a, c, t, _ -> Triple(a, c, t) },
         repo.observeRecent(3),
     ) { mp, counts, act, recent -> HomeQuad(mp, counts, act, recent) }
         .mapLatest { (mp, counts, act, recent) ->
-            val (monthTxns, plans) = mp
+            val (monthTxns, plans, rules) = mp
             val (accounts, cats, tags) = act
             val today = clock.today()
             val parts = repo.netWorthParts()
@@ -153,6 +167,33 @@ class HomeVm(val repo: Repo) : ViewModel() {
             val ups = repo.upcomingRepeats().filter { it.next != null }.sortedBy { it.next }
             val look = Lookups.of(cats, tags, accounts)
             val hour = clock.now().hour
+            // Where this month's spending went: spends that count in the budget, less refunds, by category.
+            val byCat = HashMap<Long?, Long>()
+            for (t in monthTxns.map { it.txn }) when {
+                t.type == TxnType.EXPENSE && t.countsInCap -> byCat.merge(t.categoryId, t.amountPaise) { a, b -> a + b }
+                t.type == TxnType.REFUND -> byCat.merge(t.categoryId, -t.amountPaise) { a, b -> a + b }
+            }
+            val ranked = byCat.filter { it.value > 0 }.entries.sortedByDescending { it.value }
+            val mix = ranked.take(3).map { (id, v) -> val cat = id?.let { catMap[it] }; Slice(cat?.name ?: "Other", cat?.let { colorOf(it.color) } ?: OTHER, v) }.let { top ->
+                val rest = ranked.drop(3).sumOf { it.value }
+                if (rest > 0) top + Slice("Other", OTHER, rest) else top
+            }
+            // What net worth is made of.
+            val banks = parts.filter { it.kind == PartKind.ACCOUNT || it.kind == PartKind.CASH }.sumOf { it.amount?.paise ?: 0L }
+            val held = parts.filter { it.kind == PartKind.HOLDING && it.amount != null }.groupBy { it.group }.mapValues { e -> e.value.sumOf { it.amount!!.paise } }
+                .entries.filter { it.value > 0 }.sortedByDescending { it.value }
+            val worthMix = buildList {
+                if (banks > 0) add(Slice("Banks and cash", BANKS, banks))
+                held.take(3).forEachIndexed { i, (g, v) -> add(Slice(g, HELD[i], v)) }
+                val rest = held.drop(3).sumOf { it.value }
+                if (rest > 0) add(Slice("Other", OTHER, rest))
+            }
+            val dues = parts.filter { it.kind == PartKind.CARD_DUE }.sumOf { it.amount?.paise ?: 0L }.takeIf { it > 0 }?.let(::Money)
+            val snaps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.db.snapshots().all() }
+            val spark = snaps.groupBy { it.date.take(7) }.toSortedMap().values.map { it.maxBy { s -> s.date }.paise }.takeLast(12)
+            val dated = rules.mapNotNull { it.rule.categoryId }.toSet()
+            val fixed = cats.filter { !it.archived && it.kind == app.trackit.core.model.CategoryKind.SPEND && it.budgetMode == app.trackit.core.model.BudgetMode.FIXED && it.id !in dated }
+                .map { RepeatLine(it.id, it.name, it.icon.ifBlank { "home" }, colorOf(it.color), "Fixed each month", Money(it.budgetPaise ?: 0L)) }
             HomeState(
                 today = today,
                 greeting = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" },
@@ -160,6 +201,8 @@ class HomeVm(val repo: Repo) : ViewModel() {
                 budget = budget, toCheck = counts.first, alreadyImported = counts.second,
                 repeats = ups.take(3).map(::line),
                 recent = recent.map { look.row(it, clock, showTime = true) },
+                spendMix = mix, worthMix = worthMix, cardDues = dues, hasHoldings = parts.any { it.kind == PartKind.HOLDING && it.amount != null },
+                spark = spark, fixedNoDate = fixed,
             )
         }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
@@ -176,7 +219,7 @@ fun HomeRoute(vm: HomeVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
     if (sheet) HideSheet(h, { w, sp, t -> scope.launch { vm.repo.setHide(w, sp, t) } }) { sheet = false }
 }
 
-/** Home, round 3 (R3-14a, R3-18, R3-30, R3-43): budget first, then what needs checking, net worth, next repeats and recent. */
+/** Home, round 4 (R4-9): two cards, Spends and Net worth, each opening its tab; then what needs checking, what is coming up and recent. */
 @Composable
 fun HomeScreen(s: HomeState, h: HideState, go: (String) -> Unit, tab: (Tab) -> Unit, onEye: () -> Unit = {}, onHideSettings: () -> Unit = {}) {
     MainFrame(Tab.HOME, tab, onAdd = { go(Routes.add()) }, top = {
@@ -190,7 +233,8 @@ fun HomeScreen(s: HomeState, h: HideState, go: (String) -> Unit, tab: (Tab) -> U
             GearBtn { go(Routes.SETTINGS) }
         }
     }) {
-        BudgetCard3(s.budget, h.hideSpends, Fmt.monthName(YearMonth.from(s.today)), onOpen = { go(Routes.SPENDS) }, onSet = { go(Routes.PLAN) })
+        SpendsCard4(s.budget, s.spendMix, h.hideSpends, Fmt.monthName(YearMonth.from(s.today)), onOpen = { tab(Tab.SPENDS) }, onSet = { go(Routes.PLAN) })
+        WorthCard4(s, h.hideWealth, onOpen = { tab(Tab.WEALTH) }, onAdd = { go(Routes.ASSET_TYPES) })
         if (s.toCheck > 0) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CardShape).background(Ink.wealthTint)
@@ -206,10 +250,15 @@ fun HomeScreen(s: HomeState, h: HideState, go: (String) -> Unit, tab: (Tab) -> U
                 Chev()
             }
         }
-        NetWorthRow(s, h.hideWealth) { go(Routes.NET_WORTH) }
-        Caption("Repeating, subscriptions and SIPs", "All") { go(Routes.RECURRING) }
+        Caption("Coming up", "All") { go(Routes.RECURRING) }
         RowsCard {
-            if (s.repeats.isEmpty()) Row3("Add rent, bills and SIPs", "They show here with their next date", lead = { Tile("repeat", Ink.wealth) }, onClick = { go(Routes.RECURRING) }) { Chev() }
+            if (s.repeats.isEmpty() && s.fixedNoDate.isNotEmpty()) RowsOf(s.fixedNoDate.take(2)) { l ->
+                // A Fixed budget (Rent) with no date yet: give it a date instead of a blank "add" row (R4-9).
+                Row3(l.name, if (l.amount.paise > 0) "${moneyText(l.amount, h.hideSpends)} each month · no date yet" else "No date yet", lead = { Tile(l.icon, l.color) }, onClick = { go(Routes.recurringEdit(fromCat = l.id)) }) {
+                    SmallButton("Set date", { go(Routes.recurringEdit(fromCat = l.id)) })
+                }
+            }
+            else if (s.repeats.isEmpty()) Row3("Add rent, bills and SIPs", "They show here with their next date", lead = { Tile("repeat", Ink.wealth) }, onClick = { go(Routes.RECURRING) }) { Chev() }
             RowsOf(s.repeats) { l ->
                 Row3(l.name, l.sub, lead = { Tile(l.icon, l.color) }, onClick = { go(Routes.recurringEdit(l.id)) }) {
                     Text(moneyText(l.amount, h.hideSpends), style = T.amount, color = Ink.text, maxLines = 1)
@@ -234,25 +283,6 @@ fun TxnRow3(d: TxnRowData, onClick: () -> Unit) {
             TxnType.EXPENSE -> "−" to Ink.text
         }
         Text(moneyText(d.amount, LocalHide.current.hideTxns, sign), style = T.amount, color = color, maxLines = 1)
-    }
-}
-
-@Composable
-private fun NetWorthRow(s: HomeState, hidden: Boolean, onClick: () -> Unit) {
-    RowsCard {
-        val g = s.growth
-        val ch = g.change
-        val sub = when {
-            s.netWorth == null -> "Add a balance to see it"
-            g.enough && ch != null && hidden -> (g.percentText() ?: "") + " in ${g.windowText()}"
-            g.enough && ch != null -> (if (ch.isNegative) "−" else "+") + Rupees.format(Money(kotlin.math.abs(ch.paise))) + " in ${g.windowText()}"
-            else -> "Growth shows after a few weeks"
-        }
-        Row3("Net worth", sub, lead = { Tile("trend", Ink.wealth) }, onClick = onClick, subColor = if (g.enough && ch?.isNegative == true) Ink.warning else if (g.enough) Ink.wealth else Ink.textMuted) {
-            if (s.netWorth != null) FitText(if (hidden) "••••" else Rupees.format(s.netWorth), T.amountM.copy(fontSize = 19.sp), modifier = Modifier.widthIn(max = 170.dp))
-            Spacer(Modifier.width(4.dp))
-            Chev()
-        }
     }
 }
 

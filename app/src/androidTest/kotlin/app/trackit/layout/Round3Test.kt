@@ -170,7 +170,7 @@ class Round3Test {
         tap(tag = Tags.FAB)
         item("#16", "Floating + opens Add on Expense", waitHas("Expense") && has("Category"), seen())
         show(Routes.HOME)
-        waitHas("Spent in")
+        waitHas("Spends · ")
         // A real touch on the card's header row, where a person would tap.
         runCatching { rule.onAllNodes(hasTestTag("budget_card"), useUnmergedTree = true)[0].performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.3f, 40f)) } }
         settle(1_200)

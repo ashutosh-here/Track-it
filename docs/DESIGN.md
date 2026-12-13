@@ -468,3 +468,30 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
   title (repeating items that are due are counted on both), with "1 message was already in your
   Axio import" under it.
 
+
+## 14. Round 4 build notes (R4-*)
+
+- **Own money (R4-1).** `core/categorise/OwnMoney` decides from the text of a credit (payee, note,
+  SMS body): a money-back pattern (redeem, maturity, "prin and int", closure), the owner's name (all
+  words, or a UPI ID that starts with the first name) or one of the owner's UPI IDs (accounts' VPA
+  plus the saved list). `AxioMapper.plan` turns such credits into transfers in (no "from" account);
+  `SmsInbox.place` does the same for new SMS, first joining an existing transfer of the same amount.
+  `Repo.repairOwnMoneyNow` fixes saved entries once (`r4_fix` flag), only ones never edited
+  (`updatedAt == createdAt`), not repeating, not on a card. Saving the owner's name runs it again.
+- **SMS copies (R4-2).** `Repo.mergeSmsCopiesNow` matches each SMS-made entry with the nearest
+  imported entry without an SMS link: same amount, same side, within 2 days, same account, an
+  account-less import, or the same bank with the same card-ness. The import is kept and takes the
+  SMS link, account, edited category, note, repeating link and tags.
+- **Wealth history (R4-3).** `core/wealth/WorthHistory` works per bank: the last reading before a
+  month end plus the bank's own moves after it, or the first reading walked back by its moves.
+  `Repo.backfillHistory` replaces points before the first app open (`first_day` setting) and keeps
+  the app's own daily points.
+- **Tabs (R4-4).** One plain tab navigation for the bottom bar and for links to a tab:
+  `popUpTo(HOME)` with `launchSingleTop`, no saved or restored state. Saved and restored state was
+  what left Home unable to open after Spends and its chart. Each screen's period lives in
+  `Repo.memory` (`ScreenMemory`), not in the back stack (R4-8).
+- **Home (R4-9).** `HomeR4.kt`: `SpendsCard4` and `WorthCard4`, both tapping to their tab. The
+  category bar uses the month's budget spends less refunds by category (top three and Other); the
+  worth bar groups banks and cash, then holdings by type. The small line uses the last snapshot of
+  each of the last 12 months. "Set date" opens a new repeating bill with the category, name and
+  amount filled (`recurringEdit(fromCat = …)`).

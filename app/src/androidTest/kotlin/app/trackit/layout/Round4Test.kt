@@ -123,6 +123,11 @@ class Round4Test {
         while (System.currentTimeMillis() < end) { if (has(s)) return true; Thread.sleep(250) }
         return has(s)
     }
+    private fun waitTag(tag: String, ms: Long = 6_000): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { if (count(tag) > 0) return true; Thread.sleep(250) }
+        return count(tag) > 0
+    }
     private fun count(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
     private fun seen() = texts().distinct().take(40).joinToString(" | ")
 
@@ -223,23 +228,31 @@ class Round4Test {
 
         // ---- 2. Home is not stuck after Spends and the chart ----
         show(Routes.HOME)
-        waitHas("Spent in")
+        waitTag("worth_card")
         repeat(5) { tabTap("Spends") }
         tabTap("Home")
-        val homeAfterTabs = waitHas("Spent in", 4_000)
+        val homeAfterTabs = waitTag("worth_card", 4_000)
         runCatching { rule.onAllNodes(hasTestTag("budget_card"), useUnmergedTree = true)[0].performClick() }
         settle(1_000)
         val onSpends = waitHas("Came in", 4_000)
         repeat(3) { tabTap("Spends") }
         tabTap("Home")
-        val homeAgain = waitHas("Spent in", 4_000)
+        val homeAgain = waitTag("worth_card", 4_000)
         tabTap("Wealth"); tabTap("Home")
-        val homeThird = waitHas("Spent in", 4_000)
+        val homeThird = waitTag("worth_card", 4_000)
         item("R4-4", "Home opens every time after Spends and the chart", homeAfterTabs && onSpends && homeAgain && homeThird, "tabs=$homeAfterTabs spends=$onSpends again=$homeAgain third=$homeThird · ${seen()}")
 
         // ---- 3. The ring shows whole rupees inside the ring ----
         val ring = textOf("ring_amount").orEmpty()
         item("R4-3", "Ring amount has no paise", ring.isNotBlank() && !Regex("""\.\d""").containsMatchIn(ring), "ring=$ring")
+
+        // ---- 9. Home shows spending and net worth, each opening its tab ----
+        val spendsCard = count("budget_card") == 1 && count("spend_mix") == 1 && !has("Per day") && !has("Came in")
+        val worthCard = count("worth_card") == 1 && textOf("growth_line").orEmpty().isNotBlank()
+        item("R4-9", "Home has a simple Spends card and a Net worth card", spendsCard && worthCard, "spends=$spendsCard worth=$worthCard growth=${textOf("growth_line")} · ${seen()}")
+        tap(tag = "worth_card")
+        item("R4-9", "Tapping Net worth opens Wealth", waitHas("Bank accounts and cash") || waitHas("Put in"), seen())
+        tabTap("Home"); waitTag("worth_card")
 
         // ---- 5. The gear ----
         item("R4-5", "Settings gear on Home", count(Tags.GEAR) == 1)
@@ -264,6 +277,21 @@ class Round4Test {
         runBlocking { for (h in c.db.wealth().holdings()) c.db.wealth().updateHolding(h.copy(archived = true)) }
         show(Routes.WEALTH)
         item("R4-9", "Wealth without investments says it is not complete", waitHas("not complete") && has("Bank accounts and cash only") && count("add_elsewhere") == 1 && !has("Put in"), seen())
+
+        show(Routes.HOME)
+        waitTag("worth_card")
+        item("R4-9", "Home without investments says net worth is not complete", count("investments_missing") == 1 && has("not complete") && textOf("growth_line") == "Bank accounts and cash only", seen())
+        runBlocking {
+            c.db.recurring().all().forEach { c.db.recurring().delete(it.rule.id) }
+            val rent = c.db.categories().all().firstOrNull { it.name == "Rent" }
+            if (rent == null) c.db.categories().insert(app.trackit.data.CategoryEntity(name = "Rent", color = 0xFFE8C07A, budgetMode = app.trackit.core.model.BudgetMode.FIXED, budgetPaise = 22_000_00))
+            else c.db.categories().update(rent.copy(budgetMode = app.trackit.core.model.BudgetMode.FIXED, budgetPaise = 22_000_00, archived = false))
+        }
+        show(Routes.HOME)
+        waitTag("worth_card")
+        item("R4-9", "With no repeating items, Rent offers Set date", has("Set date") && !has("Add rent, bills and SIPs"), seen())
+        tap(text = "Set date")
+        item("R4-9", "Set date opens a monthly bill for Rent", waitHas("Rent") && (has("Save") || has("Day")), seen())
 
         val out = File(tapp.getExternalFilesDir(null), "r4-report.txt")
         out.writeText(report.toString())

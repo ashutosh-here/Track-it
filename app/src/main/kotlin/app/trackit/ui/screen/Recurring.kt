@@ -322,7 +322,7 @@ data class RecurringEditState(
     }
 }
 
-class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fromTxn: Long) : ViewModel() {
+class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fromTxn: Long, fromCat: Long = 0) : ViewModel() {
     private val form = MutableStateFlow(RecurringForm())
     private val extra = MutableStateFlow<Pair<Boolean, String?>>(false to null)
     private val holdings = MutableStateFlow<List<HoldingEntity>>(emptyList())
@@ -339,7 +339,16 @@ class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fr
         viewModelScope.launch {
             holdings.value = repo.holdings()
             if (id != 0L) load(id) else if (fromTxn != 0L) fromTxn(fromTxn)
-            else form.update { it.copy(day = repo.today().dayOfMonth, start = repo.today()) }
+            else {
+                // Round 4: "Set date" on a Fixed category (Rent) starts a monthly bill with that category, name and amount.
+                val cat = if (fromCat != 0L) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.db.categories().get(fromCat) } else null
+                form.update {
+                    it.copy(day = repo.today().dayOfMonth, start = repo.today()).let { f ->
+                        if (cat == null) f else f.copy(name = cat.name, categoryId = cat.id, kind = RecurringKind.BILL,
+                            amount = cat.budgetPaise?.let { b -> Money(b).toBigDecimal().stripTrailingZeros().toPlainString() } ?: f.amount)
+                    }
+                }
+            }
         }
         bus.created.value = null  // made earlier, not for this form
         viewModelScope.launch {
