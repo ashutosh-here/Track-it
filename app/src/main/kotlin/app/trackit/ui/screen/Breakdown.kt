@@ -76,7 +76,7 @@ class BreakdownVm(private val repo: Repo, start: Period) : ViewModel() {
         val today = clock.today()
         val range = p.range(today)
         val items = list.map { t ->
-            BreakItem(clock.dateTime(t.txn.atMillis).toLocalDate(), t.txn.type, Money(t.txn.amountPaise), t.txn.categoryId, t.tags.map { it.id }.toSet(), t.txn.accountId)
+            BreakItem(clock.dateTime(t.txn.atMillis).toLocalDate(), t.txn.type, Money(t.txn.amountPaise), t.txn.categoryId, t.tags.map { it.id }.toSet(), t.txn.accountId, t.txn.toAccountId)
         }
         val b = Breakdown.of(items, range)
         fun lines(rows: List<BreakRow>, name: (Long?) -> Pair<String, Color>) = rows.filter { it.amount.paise > 0 }.map { r ->

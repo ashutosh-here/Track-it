@@ -83,6 +83,7 @@ data class BreakItem(
     val categoryId: Long?,
     val tagIds: Set<Long> = emptySet(),
     val accountId: Long? = null,
+    val toAccountId: Long? = null,
 )
 
 data class BreakRow(val key: Long?, val amount: Money, val count: Int, val share: Double)
@@ -112,7 +113,10 @@ data class Breakdown(
             val spends = inRange.filter { it.type == TxnType.EXPENSE || it.type == TxnType.REFUND }
             val spent = spends.sumOf(::signed)
             val cameIn = inRange.filter { it.type == TxnType.INCOME }.sumOf { it.amount.paise }
-            val moved = inRange.filter { it.type.isMove }.sumOf { it.amount.paise }
+            // R5-3: a move seen from both accounts counts once.
+            val moved = app.trackit.core.moves.Moves.summarise(inRange.mapIndexedNotNull { n, it ->
+                if (it.type.isMove) app.trackit.core.moves.MoveItem(n.toLong(), it.date, it.type, it.amount, it.accountId, it.toAccountId) else null
+            }).total.paise
             val months = range.months
             val byMonth = months.map { m -> m to Money(spends.filter { YearMonth.from(it.date) == m }.sumOf(::signed)) }
             fun rows(keys: (BreakItem) -> Collection<Long?>): List<BreakRow> {
