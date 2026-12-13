@@ -37,6 +37,7 @@ object AppIcons {
         "eyeoff" to listOf("M3 3l18 18", "M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6", "M9.9 9.9a3 3 0 0 0 4.2 4.2"),
         "search" to listOf("M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0", "m20 20-3.5-3.5"),
         "plus" to listOf("M12 5v14M5 12h14"),
+        "refresh" to listOf("M21 4v6h-6", "M3 20v-6h6", "M5.1 9a8 8 0 0 1 13.2-3l2.7 4", "M3 14l2.7 4a8 8 0 0 0 13.2-3"),
         "chev" to listOf("m9 6 6 6-6 6"),
         "chevd" to listOf("m6 9 6 6 6-6"),
         "back" to listOf("m15 6-6 6 6 6"),

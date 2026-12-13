@@ -123,11 +123,26 @@ fun AddFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 fun MainFrame(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, top: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Ink.bg)) {
-        ScreenFrame(top = top, bottom = { BottomBar(tab, onTab) }) {
-            content()
-            Spacer(Modifier.height(80.dp))
+        val sc = androidx.compose.foundation.rememberScrollState()
+        // R6-3: the + steps aside while the page moves down, so it never sits on the text being read, and comes
+        // back on the way up, at the top and at the end of the page (where the spacer below keeps it clear).
+        var showFab by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+        androidx.compose.runtime.LaunchedEffect(sc) {
+            var last = sc.value
+            androidx.compose.runtime.snapshotFlow { sc.value }.collect { v ->
+                showFab = v <= 0 || v >= sc.maxValue || v < last
+                last = v
+            }
         }
-        AddFab(onAdd, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 20.dp, bottom = 64.dp + 16.dp))
+        ScreenFrame(top = top, bottom = { BottomBar(tab, onTab) }, scrollState = sc) {
+            content()
+            Spacer(Modifier.height(96.dp))
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            showFab, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 20.dp, bottom = 64.dp + 16.dp),
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(),
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(),
+        ) { AddFab(onAdd) }
     }
 }
 

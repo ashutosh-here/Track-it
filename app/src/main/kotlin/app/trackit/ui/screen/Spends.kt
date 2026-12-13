@@ -387,7 +387,10 @@ class DrillVm(repo: Repo, val kind: String, val id: Long, start: Period) : ViewM
             }
         })
         val startMs = clock.millis(start.atStartOfDay())
-        val inPeriod = all.filter { it.txn.atMillis >= startMs && (pk == null || YearMonth.from(clock.dateTime(it.txn.atMillis)) == pk) }.sortedByDescending { it.txn.atMillis }
+        // R6-1: a tapped bar shows that whole month, even when the bar sits before the period's start
+        // (the bars always reach back at least six months). Before, the period start still applied, so an
+        // earlier month's bar listed nothing and showed ₹0.
+        val inPeriod = all.filter { if (pk == null) it.txn.atMillis >= startMs else YearMonth.from(clock.dateTime(it.txn.atMillis)) == pk }.sortedByDescending { it.txn.atMillis }
         val byMonth = all.groupBy { YearMonth.from(clock.dateTime(it.txn.atMillis)) }
         val bars = generateSequence(barsFrom) { it.plusMonths(1) }.takeWhile { it <= barsTo }.map { m -> m to net(byMonth[m].orEmpty()) }.toList()
         val cur = YearMonth.from(today)

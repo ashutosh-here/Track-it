@@ -6,8 +6,11 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 import kotlin.math.roundToLong
 
-/** One spend for the Insights analysis (R5-9). [paise] is positive for a spend and negative for a refund. */
-data class SpendItem(val at: LocalDateTime, val paise: Long, val payee: String, val categoryId: Long?)
+/**
+ * One spend for the Insights analysis (R5-9). [paise] is positive for a spend and negative for a refund.
+ * [fixed] marks a cost paid once a month (rent, a bill, a subscription, a repeating item): R6-2 never stretches it.
+ */
+data class SpendItem(val at: LocalDateTime, val paise: Long, val payee: String, val categoryId: Long?, val fixed: Boolean = false)
 
 /** R5-9: the deeper Insights. Every figure here is drawn as a chart that can be tapped. Pure, so it is tested on the JVM. */
 object Analysis {
@@ -63,28 +66,63 @@ object Analysis {
 
     // ---- Categories: this month against the usual ----
     /**
-     * [now] is the category's spend in the month; [pace] is the same scaled to a whole month when the month is under
-     * way (else equal to [now]); [usual] is the average of the full months before it.
+     * [now] is the category's spend in the month; [usual] is the average of the full months before it.
+     * [compareTo] is what [now] is held against: the usual whole month for a finished month or a fixed cost that is
+     * already paid, and for day-to-day spends in the month under way the usual amount by this day of the month
+     * (R6-2). Null when there is nothing fair to compare yet, such as a fixed cost not paid so far this month.
+     * [fixed] says the category is a cost paid once a month. [byDay] is set while the month is under way.
      */
-    data class Trend(val categoryId: Long?, val now: Long, val usual: Long, val months: List<Pair<YearMonth, Long>>, val pace: Long = now) {
-        /** Percent above (positive) or below the usual month, by pace. Null when there is no usual yet. */
-        val changePct: Int? get() = if (usual <= 0) null else ((pace - usual) * 100.0 / usual).roundToLong().toInt()
+    data class Trend(
+        val categoryId: Long?, val now: Long, val usual: Long, val months: List<Pair<YearMonth, Long>>,
+        val compareTo: Long? = usual.takeIf { it > 0 }, val fixed: Boolean = false, val byDay: Int? = null,
+    ) {
+        /** Percent above (positive) or below [compareTo]. Null when there is nothing to compare. */
+        val changePct: Int? get() = compareTo?.takeIf { it > 0 }?.let { c -> ((now - c) * 100.0 / c).roundToLong().toInt() }
+    }
+
+    /**
+     * Categories whose cost is paid once a month (R6-2): any item marked [SpendItem.fixed], or a category with exactly
+     * one spend in each of the [back] months before [cur] (rent or a subscription that came in through an import).
+     */
+    fun fixedCategories(items: List<SpendItem>, cur: YearMonth, back: Int = 3): Set<Long?> {
+        val marked = items.filter { it.fixed }.map { it.categoryId }.toSet()
+        val past = (1..back).map { cur.minusMonths(it.toLong()) }
+        val regular = items.filter { it.paise > 0 }.groupBy { it.categoryId }.filter { (k, l) ->
+            k != null && past.all { m -> l.count { YearMonth.from(it.at) == m } == 1 }
+        }.keys
+        return marked + regular
+    }
+
+    /** What was spent in [m] up to and including [day] (capped at the month's length). */
+    private fun upTo(l: List<SpendItem>, m: YearMonth, day: Int): Long {
+        val d = minOf(day, m.lengthOfMonth())
+        return l.filter { YearMonth.from(it.at) == m && it.at.dayOfMonth <= d }.sumOf { it.paise }.coerceAtLeast(0)
     }
 
     /**
      * Each category's spend in [cur] against its usual month, the average of the [back] full months before it.
-     * When [cur] is the month under way, give [dayOfMonth]: the spend so far is scaled to a whole month for the
-     * comparison only, so the 13th is not read as "down 60%".
+     * When [cur] is the month under way, give [dayOfMonth]. Nothing is stretched to a whole month (R6-2):
+     * a day-to-day category is held against what it usually costs by this day of the month, and a fixed cost
+     * (rent, a bill, a subscription) is counted once, against its usual month, as soon as it is paid.
      */
     fun trends(items: List<SpendItem>, cur: YearMonth, back: Int = 3, dayOfMonth: Int? = null): List<Trend> {
         val months = (back downTo 1).map { cur.minusMonths(it.toLong()) } + cur
+        val fixedCats = fixedCategories(items, cur, back)
+        val underWay = dayOfMonth != null && dayOfMonth in 1 until cur.lengthOfMonth()
         return items.groupBy { it.categoryId }.map { (cat, l) ->
             val per = months.map { m -> m to l.filter { YearMonth.from(it.at) == m }.sumOf { it.paise }.coerceAtLeast(0) }
+            val pastMonths = months.dropLast(1)
             val past = per.dropLast(1).map { it.second }
             val now = per.last().second
             val usual = if (past.all { it == 0L }) 0 else past.average().roundToLong()
-            val pace = if (dayOfMonth != null && dayOfMonth in 1 until cur.lengthOfMonth()) (now * cur.lengthOfMonth().toDouble() / dayOfMonth).roundToLong() else now
-            Trend(cat, now, usual, per, pace)
+            val fixed = cat in fixedCats
+            val compareTo: Long? = when {
+                usual <= 0 -> null
+                !underWay -> usual
+                fixed -> if (now > 0) usual else null
+                else -> pastMonths.map { upTo(l, it, dayOfMonth!!) }.average().roundToLong().takeIf { it > 0 }
+            }
+            Trend(cat, now, usual, per, compareTo, fixed, if (underWay) dayOfMonth else null)
         }.filter { it.now > 0 || it.usual > 0 }.sortedByDescending { maxOf(it.now, it.usual) }
     }
 
@@ -106,20 +144,48 @@ object Analysis {
     }
 
     // ---- This month against the budget ----
-    data class Pace(val spent: Long, val budget: Long, val day: Int, val daysInMonth: Int) {
-        /** What would have been spent by today at an even pace through the month. */
-        val expectedByNow: Long get() = (budget.toDouble() * day / daysInMonth).roundToLong()
-        /** Where the month ends if the rest goes like the days so far. */
-        val projected: Long get() = if (day <= 0) spent else (spent.toDouble() * daysInMonth / day).roundToLong()
+    /**
+     * [projected] is where the month is likely to end (R6-2): fixed costs counted once, at what was paid or their
+     * usual amount if not paid yet, plus day-to-day spends so far and what they usually add after this day.
+     * [fixedPaid] and [fixedDue] split the fixed part, so an even pace leaves them out.
+     */
+    data class Pace(
+        val spent: Long, val budget: Long, val day: Int, val daysInMonth: Int,
+        val projected: Long = if (day <= 0) spent else (spent.toDouble() * daysInMonth / day).roundToLong(),
+        val fixedPaid: Long = 0, val fixedDue: Long = 0,
+    ) {
+        /** What would have been spent by today: fixed costs paid so far, plus the rest of the budget at an even pace. */
+        val expectedByNow: Long get() = fixedPaid + ((budget - fixedPaid - fixedDue).coerceAtLeast(0).toDouble() * day / daysInMonth).roundToLong()
         val left: Long get() = budget - spent
-        val perDayLeft: Long get() = (daysInMonth - day + 1).let { d -> if (d <= 0 || left <= 0) 0 else (left.toDouble() / d).roundToLong() }
-        val ahead: Boolean get() = spent > expectedByNow
+        val perDayLeft: Long get() = (daysInMonth - day + 1).let { d -> if (d <= 0) 0 else (left - fixedDue).let { f -> if (f <= 0) 0 else (f.toDouble() / d).roundToLong() } }
+        val ahead: Boolean get() = projected > budget
     }
 
-    fun pace(items: List<SpendItem>, month: YearMonth, today: LocalDate, budget: Long): Pace {
-        val spent = items.filter { YearMonth.from(it.at) == month && !it.at.toLocalDate().isAfter(today) }.sumOf { it.paise }.coerceAtLeast(0)
-        val day = if (YearMonth.from(today) == month) today.dayOfMonth else month.lengthOfMonth()
-        return Pace(spent, budget, day, month.lengthOfMonth())
+    fun pace(items: List<SpendItem>, month: YearMonth, today: LocalDate, budget: Long, back: Int = 3): Pace {
+        val inMonth = items.filter { YearMonth.from(it.at) == month && !it.at.toLocalDate().isAfter(today) }
+        val spent = inMonth.sumOf { it.paise }.coerceAtLeast(0)
+        val len = month.lengthOfMonth()
+        val day = if (YearMonth.from(today) == month) today.dayOfMonth else len
+        if (day >= len) return Pace(spent, budget, day, len, spent)
+        val fixedCats = fixedCategories(items, month, back)
+        val pastMonths = (1..back).map { month.minusMonths(it.toLong()) }
+        var projected = 0L; var fixedPaid = 0L; var fixedDue = 0L
+        for ((cat, l) in items.groupBy { it.categoryId }) {
+            val now = l.filter { it in inMonth }.sumOf { it.paise }.coerceAtLeast(0)
+            val history = pastMonths.map { m -> l.filter { YearMonth.from(it.at) == m }.sumOf { it.paise }.coerceAtLeast(0) }
+            val hasHistory = history.any { it > 0 }
+            if (cat in fixedCats) {
+                val usual = if (hasHistory) history.average().roundToLong() else 0
+                fixedPaid += now
+                if (now == 0L) fixedDue += usual
+                projected += maxOf(now, usual)
+            } else {
+                val rest = if (hasHistory) pastMonths.map { m -> (l.filter { YearMonth.from(it.at) == m }.sumOf { it.paise } - upTo(l, m, day)).coerceAtLeast(0) }.average().roundToLong()
+                else (now.toDouble() * (len - day) / day).roundToLong()
+                projected += now + rest
+            }
+        }
+        return Pace(spent, budget, day, len, projected, fixedPaid, fixedDue)
     }
 
     // ---- Helpers ----

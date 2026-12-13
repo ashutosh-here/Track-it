@@ -106,9 +106,16 @@ class InsightsVm(val repo: Repo) : ViewModel() {
         val from = minOf(r.from, trendMonth.minusMonths(3).atDay(1))
         combine(repo.observeRange(from, r.to), repo.observeCategories(), repo.observeRecurring(), repo.observeSettings()) { t, c, rec, s -> InsQuad(t, c, rec, s) }
             .mapLatest { (allTxns, cats, rec, settings) ->
+                // R6-2: costs paid once a month are never stretched: Fixed budget categories, categories of repeating
+                // bills and subscriptions, and anything a repeating item posted.
+                val fixedCatIds = cats.filter { it.budgetMode == app.trackit.core.model.BudgetMode.FIXED }.map { it.id }.toSet() +
+                    rec.map { it.rule }.filter { !it.paused && (it.kind == RecurringKind.BILL || it.kind == RecurringKind.SUBSCRIPTION) }.mapNotNull { it.categoryId }
                 val spendItems = allTxns.mapNotNull {
                     val sign = when (it.txn.type) { app.trackit.core.model.TxnType.EXPENSE -> 1; app.trackit.core.model.TxnType.REFUND -> -1; else -> 0 }
-                    if (sign == 0) null else SpendItem(repo.clock.dateTime(it.txn.atMillis), sign * it.txn.amountPaise, it.txn.payee, it.txn.categoryId)
+                    if (sign == 0) null else SpendItem(
+                        repo.clock.dateTime(it.txn.atMillis), sign * it.txn.amountPaise, it.txn.payee, it.txn.categoryId,
+                        fixed = it.txn.recurringId != null || (it.txn.categoryId != null && it.txn.categoryId in fixedCatIds),
+                    )
                 }
                 val inPeriod = spendItems.filter { !it.at.toLocalDate().isBefore(r.from) && !it.at.toLocalDate().isAfter(r.to) }
                 val txns = allTxns.filter { val d = repo.clock.dateTime(it.txn.atMillis).toLocalDate(); !d.isBefore(r.from) && !d.isAfter(r.to) }
@@ -245,7 +252,7 @@ fun InsightsScreen(
                     val left = Money(pc.left)
                     Text(
                         (if (left.isNegative) "${m(-left)} over the budget. " else "${m(left)} left, about ${r(pc.perDayLeft)} a day. ") +
-                            "Day ${pc.day} of ${pc.daysInMonth}. At this pace the month ends near ${r(pc.projected)}.",
+                            "Day ${pc.day} of ${pc.daysInMonth}. Going by your usual months, it ends near ${r(pc.projected)}.",
                         style = T.small, color = if (pc.ahead) Ink.warning else Ink.textSecondary, modifier = Modifier.testTag("ins_pace"),
                     )
                 }
@@ -259,16 +266,26 @@ fun InsightsScreen(
                 Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HBars(st.trends.map { t ->
                         val ch = t.changePct
+                        // R6-2: nothing is stretched. A day-to-day spend is held against what it usually costs by
+                        // this day; a fixed cost against its usual month once paid.
+                        val byDay = t.byDay?.let { d -> if (t.fixed) "" else " by the ${ordinal(d)}" } ?: ""
                         val sub = when {
                             t.usual <= 0 -> "New this month"
-                            ch == null -> ""
-                            ch >= 10 -> "Up $ch% on the usual ${r(t.usual)}"
-                            ch <= -10 -> "Down ${-ch}% on the usual ${r(t.usual)}"
-                            else -> "About the usual ${r(t.usual)}"
-                        } + if (st.trendMonth == cur && t.usual > 0) " (by pace)" else ""
+                            t.byDay != null && t.fixed && t.now == 0L -> "Not paid yet · usually ${r(t.usual)}"
+                            t.byDay != null && t.now == 0L && ch == null -> "Nothing yet · usually ${r(t.usual)} a month"
+                            ch == null -> "Usually ${r(t.usual)} a month"
+                            ch >= 10 -> "Up $ch% on the usual ${r(t.compareTo ?: t.usual)}$byDay"
+                            ch <= -10 -> "Down ${-ch}% on the usual ${r(t.compareTo ?: t.usual)}$byDay"
+                            else -> "About the usual ${r(t.compareTo ?: t.usual)}$byDay"
+                        }
                         HBar(catName(t.categoryId), Money(t.now), sub, if ((ch ?: 0) >= 10 || t.usual <= 0) Ink.warning else catColor(t.categoryId), (t.categoryId ?: 0L).toString())
                     }, hidden, onTap = { b -> drill(b.key.toLong().takeIf { it != 0L }, st.trendMonth) }, tag = "ins_trend_bars")
-                    Text("Usual is the average of the 3 months before. Tap a category to see its spends.", style = T.small, color = Ink.textMuted)
+                    Text(
+                        "Usual is the average of the 3 months before" +
+                            (if (st.trendMonth == cur) ", up to the same day for day-to-day spends. Rent, bills and subscriptions count once." else ".") +
+                            " Tap a category to see its spends.",
+                        style = T.small, color = Ink.textMuted,
+                    )
                 }
             }
         }
@@ -401,3 +418,4 @@ internal fun MonthBars(bars: List<Pair<YearMonth, Money>>, budget: Money, cur: Y
         }
     }
 }
+

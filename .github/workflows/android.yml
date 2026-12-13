@@ -112,7 +112,7 @@ jobs:
             adb uninstall app.trackit || true
             adb uninstall app.trackit.test || true
             ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.trackit.layout.Round5Test#freshInstallRestore -Pandroid.testInstrumentationRunnerArguments.freshRestore=1 --stacktrace || (touch device-out/failed)
-            adb logcat -d -s TrackitE2E:V TrackitR3:V TrackitR4:V TrackitR5:V > device-out/e2e-log.txt || true
+            adb logcat -d -s TrackitE2E:V TrackitR3:V TrackitR4:V TrackitR5:V TrackitR6:V > device-out/e2e-log.txt || true
             adb logcat -d '*:E' > device-out/errors.txt || true
             adb pull /sdcard/Download/trackit-shots device-out/shots || true
             adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -128,6 +128,7 @@ jobs:
           echo "===== round 3 items"; cat device-out/shots/r3-report.txt || true
           echo "===== round 4 items"; cat device-out/shots/r4-report.txt || true
           echo "===== round 5 items"; cat device-out/shots/r5-report.txt || true
+          echo "===== round 6 items"; cat device-out/shots/r6-report.txt || true
           echo "===== round 5 fresh install restore"; cat device-out/shots/r5-fresh-report.txt || true
       - name: Screenshots for review
         if: always()

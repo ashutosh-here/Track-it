@@ -42,12 +42,14 @@ fun ScreenFrame(
     top: @Composable () -> Unit = {},
     bottom: @Composable () -> Unit = {},
     scroll: Boolean = true,
+    scrollState: androidx.compose.foundation.ScrollState? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Ink.bg).statusBarsPadding().imePadding()) {
         top()
+        val sc = scrollState ?: rememberScrollState()
         Column(
-            Modifier.weight(1f).fillMaxWidth().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            Modifier.weight(1f).fillMaxWidth().then(if (scroll) Modifier.verticalScroll(sc) else Modifier)
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,

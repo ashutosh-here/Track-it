@@ -87,6 +87,16 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         val received = clock.dateTime(receivedMillis)
         val parsed = when (val r = SmsReader.read(sender, body, received.toLocalDate())) {
             is SmsResult.Ignored -> {
+                // R6-4: a bank's answer to a balance enquiry moves no money; it only updates that account's balance.
+                app.trackit.core.balance.BalanceReplies.read(sender, body)?.let { reply ->
+                    io {
+                        repo.accountForBalanceReply(reply, receivedMillis)?.let { id ->
+                            db.accounts().get(id)?.let { a ->
+                                if ((a.balanceAt ?: 0) <= receivedMillis) db.accounts().update(a.copy(balancePaise = reply.balance.paise, balanceAt = receivedMillis, balanceSource = "SMS"))
+                            }
+                        }
+                    }
+                }
                 // Remember only that it was seen, not what it said.
                 io { db.sms().insert(SmsRecordEntity(sender = BankDirectory.header(sender), body = "", bodyHash = hash, receivedAt = receivedMillis, status = SmsStatus.IGNORED, bank = null, type = null, amountPaise = null, last4 = null, instrument = null, payee = null, ref = null, balancePaise = null)) }
                 return null

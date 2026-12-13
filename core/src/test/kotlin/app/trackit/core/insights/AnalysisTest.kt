@@ -6,6 +6,8 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** R5-9 with sample figures only. */
@@ -33,19 +35,63 @@ class AnalysisTest {
         assertEquals(1, Analysis.untimed(items))
     }
 
-    @Test fun `category this month against its usual uses the pace of a month under way`() {
+    @Test fun `a day-to-day category is held against its usual by this day, not stretched`() {
         val items = listOf(
-            s("2026-09-05T10:00", 3000), s("2026-10-05T10:00", 3000), s("2026-11-05T10:00", 3000),
-            s("2026-12-05T10:00", 1500), // by 15 Dec: pace ₹3,100 for 31 days
+            // Food: two spends a month, ₹1,000 by the 10th and ₹2,000 later
+            s("2026-09-04T10:00", 1000), s("2026-09-20T10:00", 2000),
+            s("2026-10-04T10:00", 1000), s("2026-10-20T10:00", 2000),
+            s("2026-11-04T10:00", 1000), s("2026-11-20T10:00", 2000),
+            s("2026-12-05T10:00", 1500), // by 15 Dec
             s("2026-11-10T10:00", 800, cat = 2),
         )
         val t = Analysis.trends(items, YearMonth.of(2026, 12), dayOfMonth = 15)
         val food = t.first { it.categoryId == 1L }
         assertEquals(150_000, food.now)
         assertEquals(300_000, food.usual)
-        assertEquals(3, food.changePct)
+        assertEquals(100_000, food.compareTo)   // ₹1,000 usually spent by the 15th
+        assertEquals(50, food.changePct)
+        assertFalse(food.fixed)
         val other = t.first { it.categoryId == 2L }
         assertEquals(0, other.now); assertTrue(other.usual > 0)
+    }
+
+    @Test fun `R6-2 rent paid on day 1 is not up mid-month`() {
+        val rent = (9..12).map { m -> s("2026-${"%02d".format(m)}-01T09:00", 22_000, "Riya Verma", cat = 7) }
+        val t = Analysis.trends(rent, YearMonth.of(2026, 12), dayOfMonth = 13).single()
+        assertTrue(t.fixed)
+        assertEquals(2_200_000, t.now)
+        assertEquals(2_200_000, t.compareTo)
+        assertEquals(0, t.changePct)
+    }
+
+    @Test fun `R6-2 a subscription not paid yet this month is not down 100 percent`() {
+        val sub = (9..11).map { m -> s("2026-${"%02d".format(m)}-20T09:00", 1999, "Sample AI", cat = 8) }
+        val t = Analysis.trends(sub, YearMonth.of(2026, 12), dayOfMonth = 13).single()
+        assertTrue(t.fixed)
+        assertEquals(0, t.now)
+        assertNull(t.changePct)
+    }
+
+    @Test fun `R6-2 an item marked fixed is never stretched even with no history`() {
+        val items = listOf(SpendItem(LocalDateTime.parse("2026-12-02T09:00"), 1999_00, "Sample AI", 8, fixed = true))
+        val p = Analysis.pace(items, YearMonth.of(2026, 12), LocalDate.parse("2026-12-13"), 35_000 * 100)
+        assertEquals(199_900, p.projected)
+    }
+
+    @Test fun `R6-2 month end counts rent once and adds the usual rest of day-to-day spends`() {
+        val items = (9..12).flatMap { m ->
+            val mm = "%02d".format(m)
+            listOf(s("2026-$mm-01T09:00", 22_000, "Riya Verma", cat = 7), s("2026-$mm-05T12:00", 2_000, cat = 1)) +
+                (if (m < 12) listOf(s("2026-$mm-25T12:00", 3_000, cat = 1)) else emptyList())
+        }
+        val p = Analysis.pace(items, YearMonth.of(2026, 12), LocalDate.parse("2026-12-13"), 35_000 * 100)
+        assertEquals(2_400_000, p.spent)
+        // rent ₹22,000 once + food ₹2,000 so far + the ₹3,000 food usually adds after the 13th
+        assertEquals(2_700_000, p.projected)
+        assertFalse(p.ahead)
+        assertEquals(2_200_000, p.fixedPaid)
+        // even pace: rent paid + the other ₹13,000 of budget at 13 of 31 days
+        assertEquals(2_200_000 + 545_161, p.expectedByNow)
     }
 
     @Test fun `categories on the same day`() {

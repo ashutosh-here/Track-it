@@ -156,6 +156,9 @@ object SmsReader {
         return bareAmountRx.find(t)?.let { money(it.groupValues[1]) }
     }
 
+    /** R6-4: the balance a message states, for a balance-only reply. */
+    fun balanceOf(t: String): Money? = balance(t)
+
     private fun balance(t: String): Money? {
         for (m in balanceRx.findAll(t)) {
             val s = m.value.lowercase()
