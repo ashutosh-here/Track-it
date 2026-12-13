@@ -10,6 +10,12 @@ GitHub Actions workflow whenever a screen changes.
 
 All amounts, names and account numbers in the screens are **sample data**.
 
+## Later rounds
+
+Each later round has its own folder with a `README.md` that maps screens to requirement ids:
+`v2/` (round 2), `v3/` (round 3, 411 dp wide), `v4/` (round 4, the new Home) and `v5/` (round 5:
+month by month, tappable charts, the new Insights, and the backup to a phone folder or Drive).
+
 ## Screens and flow
 
 | # | Screen | What it is for |

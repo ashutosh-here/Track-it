@@ -38,7 +38,7 @@ class BackupFolder(private val ctx: Context, private val root: DocumentFile) {
         var d = dir(dir(checkRoot(), DailyBackups.ROOT), DailyBackups.DIR)
         DailyBackups.monthDirs(day).forEach { d = dir(d, it) }
         val name = DailyBackups.fileName(day)
-        val f = d.findFile(name) ?: d.createFile("application/zip", name) ?: throw IOException("Could not make a file in the backup folder.")
+        val f = d.findFile(name) ?: d.createFile(OCTET, name) ?: throw IOException("Could not make a file in the backup folder.")
         write(f, bytes)
         readme()
         return DailyBackups.path(day)
@@ -47,7 +47,7 @@ class BackupFolder(private val ctx: Context, private val root: DocumentFile) {
     private fun readme() {
         val top = dir(checkRoot(), DailyBackups.ROOT)
         if (top.findFile("README.txt") != null) return
-        val f = top.createFile("text/plain", "README.txt") ?: return
+        val f = top.createFile(OCTET, "README.txt") ?: return
         runCatching { write(f, README.toByteArray()) }
     }
 
@@ -82,6 +82,8 @@ class BackupFolder(private val ctx: Context, private val root: DocumentFile) {
     }
 
     companion object {
+        /** A type with no extension of its own, so the file keeps exactly the name given, in Android's folder picker and in plain folders. */
+        private const val OCTET = "application/octet-stream"
         const val README = """Track-it backups
 
 One backup a day, in backups/YEAR/MONTH/track-it-YEAR-MONTH-DAY.zip.

@@ -157,12 +157,12 @@ screen disagree, this document wins and the screen is updated.
 | SC-2 | Optional app lock with fingerprint or the phone's screen lock, after a chosen idle time (immediately, 1, 5 or 15 minutes). |
 | SC-3 | Screens are hidden in the recent-apps view when app lock is on. |
 | BK-1 | Backup to the user's own Google Drive, in a Track-it folder, every night at a time the user sets (default 2:00 AM). Options: only on Wi-Fi, only while charging. **Back up now** runs one immediately. |
-| BK-2 | Every backup is encrypted on the phone with AES-256-GCM before it is uploaded. |
-| BK-3 | The backup key is protected by a passphrase the user sets once (minimum 10 characters) and by a recovery key shown once at setup. The phone keeps the key in the Android Keystore, so nightly backups need nothing from the user. |
-| BK-4 | Restore (on a new phone or from Welcome) asks for the passphrase or the recovery key. A wrong passphrase gives a clear error and changes nothing. |
-| BK-5 | The last 7 nightly backups and the last of each month are kept on Drive; older ones are deleted. |
+| BK-2 | *Replaced in round 5 by R5-4 … R5-8.* Was: Every backup is encrypted on the phone with AES-256-GCM before it is uploaded. |
+| BK-3 | *Replaced in round 5 by R5-4 … R5-8.* Was: The backup key is protected by a passphrase the user sets once (minimum 10 characters) and by a recovery key shown once at setup. The phone keeps the key in the Android Keystore, so nightly backups need nothing from the user. |
+| BK-4 | *Replaced in round 5 by R5-4 … R5-8.* Was: Restore (on a new phone or from Welcome) asks for the passphrase or the recovery key. A wrong passphrase gives a clear error and changes nothing. |
+| BK-5 | *Replaced in round 5 by R5-4 … R5-8.* Was: The last 7 nightly backups and the last of each month are kept on Drive; older ones are deleted. |
 | BK-6 | Backup status (last success, size, next run, last error) is shown on the Backup screen and in Settings. A failed nightly backup is retried, and after 3 nights of failure a notification says so. |
-| BK-7 | Changing the passphrase re-protects the key; old backups stay readable with the old passphrase or the recovery key. |
+| BK-7 | *Replaced in round 5 by R5-4 … R5-8.* Was: Changing the passphrase re-protects the key; old backups stay readable with the old passphrase or the recovery key. |
 | EX-1 | **Export everything as CSV** writes transactions, holdings and repeating items to files the user picks. |
 | EX-2 | **Export as PDF** (screen 23): the user picks a date range (quick choices or From and To), optionally narrows to some categories or tags, and chooses whether income and moves between accounts are included. The PDF opens with the period, totals and a category summary, then lists every transaction with date and time, payee, account, category, tags, note and amount, with page numbers. It can be saved through the system file picker or shared. Nothing is uploaded. |
 
@@ -331,3 +331,24 @@ the Spends card on Home uncluttered.
 | R4-7 | **Monthly plan can be changed later**: Settings → "Monthly plan" opens take-home pay, spending cap and saving split to edit. |
 | R4-8 | **All time shows its start date in full** ("Since 3 Aug 2025"), and the period each screen shows (Spends, Wealth, Insights) is kept when switching tabs and coming back. |
 | R4-9 | **Home is an overview.** Two cards, each opening its tab: **Spends** (spent of the budget, what is left, a small ring with % used, a bar of the top categories with names only; no per-day pace, came in or per-category amounts, which stay on Spends) and **Net worth** (amount, growth on its own line and never cut, a small line of the last 12 month ends, what it is made of, card dues). Before any investment is added the card says "not complete", "Bank accounts and cash only" and "Investments not added yet", and Wealth says the same with a card listing what to add. A Fixed budget category (Rent) with no repeating item offers "Set date" instead of a blank "Add rent, bills and SIPs". Screens: `design/v4/`. |
+
+## 17. Round 5: fixes from testing 0.1.75, a new backup, and a deeper Insights
+
+The owner tested 0.1.75 on 13 Dec 2026 and sent a list with five screenshots. He then changed the
+backup plan twice the same day (no passphrase or recovery key; a phone folder with a 4-digit PIN;
+Drive with no PIN, set up later) and said "build everything, test everything properly". Screens:
+`design/v5/` (drawn for the record; he judges them on the phone).
+
+| ID | Requirement |
+|----|-------------|
+| R5-1 | **Category bars can be tapped.** In a category, tag or account view, each month's bar shows its amount and can be tapped to show that month only (total, transactions), with **Clear** to go back. |
+| R5-2 | **The Spends ring opens month by month.** A bar per month (with the budget line), the picked month's total, what came in and how it did against the budget, and its **Categories**, **Tags** and **Transactions**. |
+| R5-3 | **The Spends header adds up.** Money moved between the owner's own accounts is counted once when both sides are seen (a debit on one account and a credit of the same amount on another within 3 days, or one row with both accounts). Tapping the moved line shows what it is made of (deposits paid out, between banks, card bills). Early in the month, if less than a quarter of the planned take-home has come in, it says "Salary not in yet". "Left" says "of ₹35,000" (the month's budget). |
+| R5-4 | **Phone-folder backup.** The owner picks a folder once (Android's folder picker; the permission is kept across updates). Each day the app writes `Track-it/backups/YYYY/MM/track-it-YYYY-MM-DD.zip`, a zip locked with a 4-digit PIN using AES-256 (opens in 7-Zip or WinRAR), holding `track-it-data.json` and `manifest.json` (app version, schema, time, rows per table), plus a `README.txt`. Keeps every day for 30 days, then the last backup of each month. |
+| R5-5 | **Google Drive backup**, with no PIN and no passphrase: Google sign-in, then daily zips in a `Track-it backups` folder. Until the Google Cloud setup in `docs/DRIVE_SETUP.md` is done, the Drive option says "Needs a one-time Google setup" and stays off; it never sits on "Choose". Folder, Drive, or both. |
+| R5-6 | **Backup PIN.** Set once, 4 digits, number keypad, autocorrect off, an eye to show it, typed twice and must match, saying so in words if not. Said once when set: a lost PIN means the backups cannot be opened. "Back up now" never asks for it again; the phone keeps it sealed by the Android Keystore. No recovery key, passphrase or emailed code (dropped at the owner's request). |
+| R5-7 | **Daily at a chosen time** (default 2:00 AM). A day missed because the phone was off or offline is backed up when the app or phone is next running; Drive waits for a network (Wi-Fi only if chosen). After 3 failed days a notification says so. |
+| R5-8 | **Restore anywhere.** On a new phone: pick a daily zip, or a zip of the whole Track-it folder (the newest day inside is used), or a backup on Drive; type the PIN for a folder backup. Everything comes back as it was: transactions, accounts, categories, tags and colours, repeating items, holdings and wealth history, the monthly plan, settings, SMS rules and links, hide choices. A wrong or missing PIN, a damaged file or a newer app's file changes nothing and says why. This phone's own backup settings are kept; a phone with no PIN takes the PIN that opened the backup. |
+| R5-9 | **Payee suggestions.** Typing a payee on Add or Edit lists payees used before that match, most used first, with how often; one tap fills it. |
+| R5-10 | **Insights you can tap.** Spent each month (tap a month: its total against the budget, its categories, a link to it in full); this month's budget pace (spent so far vs. where an even pace would be, where the month is heading, per day left); category trends against the usual for the same point in the month; weekdays and weekends (per day, by weekday, tap a day); time of day (share and top payees; spends with no time are left out and counted); categories often spent on the same day; top payees (tap to see their spends). Every bar shows or reveals its amount. |
+| R5-11 | **Money to trading is not spending.** On Add or Edit, a spend whose payee or category looks like a trading or investment account (trading, demat, broker, mutual fund, SIP and similar) offers **Make it a transfer**. Nothing is changed without the tap. |

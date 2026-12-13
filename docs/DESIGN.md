@@ -276,6 +276,10 @@ food, health, subscriptions; user can override the monthly figure).
 
 ## 7. Backup (BK-*)
 
+> **Round 5 replaced this section** (owner's request, 13 Dec 2026): no passphrase, recovery key or
+> `.tib` files any more. See §15 for the phone-folder zip with a 4-digit PIN and Drive with no PIN.
+> The text below is kept as the record of rounds 1 to 4.
+
 ### Keys
 
 ```
@@ -495,3 +499,52 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
   worth bar groups banks and cash, then holdings by type. The small line uses the last snapshot of
   each of the last 12 months. "Set date" opens a new repeating bill with the category, name and
   amount filled (`recurringEdit(fromCat = …)`).
+
+## 15. Round 5 build notes (R5-*)
+
+- **Moves once (R5-3).** `core/moves/Moves.summarise` takes the period's transfers and card bills
+  and pairs a debit-only leg (from an account, no "to") with a credit-only leg (to an account, no
+  "from") of the same amount within 3 days on different accounts; a pair, or one row with both
+  accounts, counts once. It splits the total into deposits paid out, between banks and card bills
+  (`MoveSummary`). `Breakdown` and Spends both use it. "Salary not in yet" shows on the current
+  month when less than a quarter of the plan's take-home has come in.
+- **Tappable bars (R5-1, R5-2, R5-10).** `ui/component/R5Charts.kt`: `TapBars` (vertical, amount on
+  each bar, picked bar solid, others faded, optional budget line; each bar is a button tagged
+  `bar_<key>`), `HBars` (rows with a bar, tagged `hbar_<key>`) and `PickedLine` (what is picked, its
+  amount, Clear). The category drill (`drill_bars`) narrows its total and rows to the picked month.
+  `Months.kt` (`spends/months?m=`) is opened by the Spends ring: a bar for each month (up to the last 24, at least 6), the
+  picked month's total, came in, against the budget, and its categories, tags and transactions.
+- **Insights (R5-10).** `core/insights/Analysis`: `byWeekday` (per-day average over the days of
+  that weekday in the period), `weekSplit`, `byDayPart` (morning 5–11, afternoon 12–16, evening
+  17–21, night; a time of exactly midnight means "no time" and is counted apart), `trends` (this
+  month so far against the average of the last 3 months at the same day of the month), `together`
+  (category pairs often on the same day), `pace` (spent so far, even pace by today, projected month
+  end, per day left) and `payees`. The Insights view model reads from 3 months before the period so
+  trends have their history, and filters back to the period for the rest.
+- **Payees (R5-9).** `TxnDao.payeeCounts` (payee and count, most used first); `PayeeMatch.find`
+  matches what is typed at the start of the payee or of any word, up to 5.
+- **Trading hint (R5-11).** `InvestHint.looksLikeInvesting` checks payee and category words;
+  **Make it a transfer** only changes the type on screen, saved when the owner saves.
+- **Backup files (R5-4).** `core/backup/BackupZip` writes a zip with zip4j: `track-it-data.json`
+  (the `DbSnapshot` of every table) and `manifest.json` (app, version, schema, time, rows per
+  table), AES-256 when a PIN is given. `open` takes a daily zip or a zip of the whole folder (it
+  picks the newest `track-it-YYYY-MM-DD.zip` inside) and throws `BackupException` with a reason
+  (not a backup, newer version, needs PIN, wrong PIN, damaged). `DailyBackups` holds names, paths,
+  the keep rule (every day for 30 days, then the newest of each month) and catch-up.
+- **Where (R5-4, R5-5).** `BackupFolder` works on the picked tree (`DocumentFile`, persisted
+  permission), makes `Track-it/backups/YYYY/MM`, writes with "wt", adds `README.txt`, lists
+  recursively and prunes, removing empty month folders. Files are made as
+  `application/octet-stream` so the name stays exactly as given. `DriveStore` keeps the Drive REST
+  calls; `DriveAuth.words` turns Google's errors into plain words ("Needs a one-time Google setup"
+  when the app is not registered, which is the state until `docs/DRIVE_SETUP.md` is done).
+- **PIN (R5-6).** `KeyVault.storeBackupPin` seals the PIN with its own Keystore key and removes the
+  round 2–4 passphrase keys. The PIN field is `NumberPassword`, autocorrect off, digits only, max 4,
+  with an eye.
+- **Schedule (R5-7).** `BackupWorker` (`daily-backup`) is a one-time job delayed to the chosen
+  time that plans the next day each run; it writes the folder backup and starts
+  `DriveBackupWorker` (`drive-backup`, network: unmetered or connected, 5 retries). On app start
+  and at each run `catchUp` starts `backup-catch-up` at once when the last success is older than
+  today's planned time. 3 failed days post a notification.
+- **Restore (R5-8).** `BackupManager.restore` opens the file before touching anything, refuses a
+  newer schema, loads the snapshot, puts this phone's `backup_*` settings back, and keeps the PIN
+  that opened the backup on a phone that had none.

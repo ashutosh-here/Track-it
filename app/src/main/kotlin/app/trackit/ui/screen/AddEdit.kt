@@ -374,7 +374,7 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
                 textStyle = T.body.copy(color = Ink.text, fontSize = 17.sp),
                 cursorBrush = SolidColor(Ink.wealth),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp)).background(Ink.surface)
-                    .border(1.dp, Ink.outline, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 15.dp).semantics { contentDescription = "Payee" },
+                    .border(1.dp, Ink.outline, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 15.dp).semantics { contentDescription = "Payee" }.testTag("payee_field"),
                 decorationBox = { inner ->
                     androidx.compose.foundation.layout.Box {
                         if (f.payee.isEmpty()) Text(if (f.type == TxnType.INCOME) "e.g. salary" else "e.g. D-Mart", style = T.body.copy(fontSize = 17.sp), color = Ink.textMuted)

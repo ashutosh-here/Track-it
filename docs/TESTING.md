@@ -99,6 +99,7 @@ Robolectric's Android jars come through Gradle and run offline, so tests make no
 - Net worth, allocation shares, emergency fund months, growth split into money put in and market growth; FD maturity value (quarterly compounding) and RD maturity value.
 
 ### Backup crypto (BK-2 … BK-7)
+*Replaced in round 5 (see §10): these tests and `core/backup/Backup.kt` were removed.*
 - Round trip: snapshot → encrypt → decrypt with passphrase → identical bytes; same with the recovery key.
 - Wrong passphrase, wrong recovery key, flipped ciphertext bit, flipped header bit, truncated file: each fails with a typed error, never returns data.
 - Passphrase change: new files open with the new passphrase; an old file still opens with the old one.
@@ -114,7 +115,7 @@ Robolectric's Android jars come through Gradle and run offline, so tests make no
 - **DAOs** (Robolectric, in-memory Room): insert and query transactions with tags; month totals; unique `(recurring_id, recurring_due)`; unique `import_key`; deleting a category moves transactions (CT-3); case-insensitive unique names (CT-7).
 - **ViewModels**: Add screen validation (TX-3), save creates the transaction with tags, edit updates every field (TX-4), filters and periods on Spends (TX-6, TX-9).
 - **Wealth** (`WealthRepoTest`): a new holding starts with one value; a later edit adds a value with the extra money as put in; a SIP posts into its holding and counts as invested in the report; deleting a holding keeps its SIP.
-- **Backup and restore** (`BackupRestoreTest`, real database, plain key sealer in place of the Keystore): every table round-trips through the snapshot; restore brings data back and keeps this phone's backup settings; the recovery key works typed in lower case with spaces; a wrong secret changes nothing; after a passphrase change, new files open with the new one and old files with the old one; the CSV export has a header and each holding (EX-1).
+- **Backup and restore** (`BackupRestoreTest`, real database, plain key sealer in place of the Keystore): every table round-trips through the snapshot; restore brings data back and keeps this phone's backup settings; a wrong or missing PIN changes nothing; a Drive zip has no PIN and a fresh phone takes the PIN that opened a folder backup; the round 2–4 "dest" setting becomes the two switches (round 5); the CSV export has a header and each holding (EX-1).
 - **SMS ingest** (Robolectric, in-memory Room): an SMS for a manual transaction links instead of duplicating; a card bill pair becomes one card payment; an unsure transfer creates one question; the salary rule fills the category.
 - **Notifications** (Robolectric `ShadowNotificationManager`): one notification per detected transaction with amount, payee, category and tags; transfer and card bill wording; *Looks right* confirms and cancels; *Change category* opens the right screen; three within 5 minutes are grouped; the switch off and the spends-only choice are obeyed; nothing is posted without the permission on Android 13.
 - **Repeating items in Review** (`RecurringReviewTest`): an item set to wait for a look shows on each due date in the last 45 days; posting one adds it once and skipping one removes it (RC-2).
@@ -123,7 +124,7 @@ Robolectric's Android jars come through Gradle and run offline, so tests make no
 ## 3. Instrumented tests (`app/src/androidTest`)
 
 Run in CI on an Android 14 emulator (`reactivecircus/android-emulator-runner`, API 34, x86_64) in the `device` job.
-- `DeviceSecurityTest`: Keystore sealing round trip; the database key is the same from two vaults; the database file is not readable as plain SQLite and reopens with its data; a plain database from an older build is copied into an encrypted one with every row; a full backup and restore with the Keystore, where a wrong passphrase changes nothing (SC-1, BK-2 … BK-4).
+- `DeviceSecurityTest`: Keystore sealing round trip; the database key is the same from two vaults; the database file is not readable as plain SQLite and reopens with its data; a plain database from an older build is copied into an encrypted one with every row; a full backup and restore with the Keystore, where a wrong or missing PIN changes nothing (SC-1, R5-6, R5-8).
 - `DeviceSmsTest`: a bank SMS handed to the receiver as a real GSM PDU with a letters-only sender lands in Review and shows a notification (SM-5, SM-14).
 - `AppStartTest`: the app opens its encrypted database and shows the first screen; turning on app lock sets `FLAG_SECURE`, turning it off clears it (ON-1, SC-3).
 - `PdfExportTest`: a 60-line statement writes three or more A4 pages with a valid PDF header (EX-2).
@@ -195,9 +196,9 @@ Run after each stage that touches the area. Install the APK from the latest gree
 
 **Security and backup (stage 5)**
 - [ ] App lock asks for fingerprint after the idle time; recent-apps view is blank.
-- [ ] Set a nightly time 5 minutes ahead; a backup appears in Drive.
-- [ ] Restore on a second phone (or after clearing data) with the passphrase, then with the recovery key.
-- [ ] A wrong passphrase is refused and nothing changes.
+- [ ] Pick a folder, set a 4-digit PIN, set the time 5 minutes ahead; a zip appears in Track-it/backups/YEAR/MONTH.
+- [ ] Zip the Track-it folder, restore it on a second phone (or after clearing data) with the PIN.
+- [ ] A wrong PIN is refused and nothing changes.
 
 ## 6. Traceability
 
@@ -277,3 +278,15 @@ all time is the real gain (+₹20,000, +₹30,000, +₹40,000 in the sample), no
 
 Round 3's `Round3Test`, `LayoutAuditTest` and `EndToEndTest` run again unchanged except for the
 Home card's header text.
+
+## 10. Round 5: per-item checks (R5-*)
+
+| Test | What it does | Checks |
+|---|---|---|
+| `Round5Test.round5Items` (device run, log tag `TrackitR5`, `r5-report.txt`) | Sample data, a move seen from both accounts, this month's salary removed; then about 2,400 more spends over 16 months at all times of day for scale | R5-3 (moved total counts the pair once, "Salary not in yet", left "of ₹35,000", the moved line opens the split), R5-2 (ring opens month by month, last month's bar shows last month, its transactions), R5-1 (category bar picks a month, Clear), R5-9 (typing "Swi" suggests Swiggy, one tap fills it), R5-11 (payee "Trading" offers Make it a transfer), R5-10 (every Insights section; tapping a month, a weekday, a time of day and a payee), R5-6 (the PIN eye, two different PINs refused in words, the same PIN saved), R5-5 (Drive says it needs the one-time Google setup), R5-7 (daily work planned at the chosen time, a missed day caught up), R5-4 (the file lands at `Track-it/backups/YYYY/MM/track-it-YYYY-MM-DD.zip` with README, is locked, the keep rule), R5-8 (wipe the phone and its PIN, then restore from a zip of the whole folder: a wrong or missing PIN changes nothing; every table's rows, money totals and every setting match; Spends and Wealth show the same figures) |
+| `Round5Test.freshInstallRestore` (device run after `adb uninstall`, `r5-fresh-report.txt`) | The workflow uninstalls the app, installs it again and runs only this test with `freshRestore=1`, using the folder zip and the expected figures that `round5Items` left in Downloads | R5-8 on a truly fresh install: no data and no PIN before; a wrong PIN refused; every table, total and setting the same as the old phone; Spends and Wealth the same; the PIN came with the restore |
+| `MovesTest`, `AnalysisTest`, `DailyBackupsTest`, `BackupZipTest` (core unit tests) | Pairing moves; weekday, time of day, trends, together and pace; names, paths, keep rule, catch-up; zip with and without PIN | A pair within 3 days counts once, not across 4 days or on the same account; weekend share, midnight left out; trend at the same day of month; 32 kept for 1 Sep–13 Dec; AES-256 read by plain zip4j, a folder zip picks the newest, wrong PIN, cut-off file, newer schema |
+| `BackupRestoreTest` (Robolectric) | Real database through the new manager | Restore round trip, wrong or missing PIN changes nothing, Drive zip without PIN, old "dest" setting migrated |
+
+Round 4's `Round4Test`, `Round3Test`, `LayoutAuditTest`, `EndToEndTest` and `DeviceSecurityTest`
+run again; the end-to-end moved totals now count a move once, and the backup checks use the PIN.

@@ -33,12 +33,14 @@ Needs JDK 17+ and the Android SDK.
 ./gradlew :app:assembleDebug    # APK in app/build/outputs/apk/debug/
 ```
 
-## Backups to Google Drive
+## Backups
 
-Backups are encrypted on the phone with your passphrase before they leave it. Saving them
-to Google Drive needs a one-time Google Cloud setup by whoever builds the app; see
-[docs/DRIVE_SETUP.md](docs/DRIVE_SETUP.md). Without it, backups can go to any folder you
-pick on the phone.
+Track-it backs up once a day, at a time you choose, to a folder on the phone, to Google Drive,
+or both. In the folder each day is a zip in `Track-it/backups/YEAR/MONTH/`, locked with a
+4-digit PIN (AES-256, so 7-Zip or WinRAR opens it too). Zip the whole `Track-it` folder to move
+everything to another phone and restore it there with the PIN. The PIN cannot be recovered.
+Drive backups have no PIN and need a one-time Google Cloud setup by whoever builds the app; see
+[docs/DRIVE_SETUP.md](docs/DRIVE_SETUP.md).
 
 ## License
 

@@ -1,9 +1,9 @@
 # Google Drive backups: one-time setup
 
-Track-it saves encrypted backups to Google Drive through Google's own sign-in. Google only
+Track-it can save its daily backup to Google Drive through Google's own sign-in. Google only
 allows that for an app it knows about, so the owner of a build registers it once. Until this
-is done, the Backup screen offers a folder on the phone instead (pick any folder, including
-one that the Google Drive or Files app syncs).
+is done, the Backup screen says "Needs a one-time Google setup" and the folder on the phone
+does the backups (pick any folder, including one that the Google Drive or Files app syncs).
 
 You need a Google account and about ten minutes.
 
@@ -25,7 +25,9 @@ You need a Google account and about ten minutes.
 5. Save. Nothing needs to go into the app: Google matches the package name and certificate.
    It can take a few minutes to start working.
 
-Then in Track-it open **Settings > Encrypted backup > Save to > Google Drive** and pick your
+Then in Track-it open **Settings > Backup**, switch on **Google Drive** and pick your
 account. Backups go into a `Track-it backups` folder in your Drive.
 
-The passphrase and recovery key never leave the phone. Google only ever sees encrypted files.
+Since round 5 (13 Dec 2026) Drive backups have no PIN or passphrase, as the owner asked: your
+Google account protects them, and anyone who can open your Drive can read them. Restoring from
+Drive is: sign in to Google, pick the backup.
