@@ -12,6 +12,8 @@ import app.trackit.data.HoldingEntity
 import app.trackit.data.RecurringEntity
 import app.trackit.data.RecurringKind
 import app.trackit.data.Settings
+import app.trackit.data.SmsRecordEntity
+import app.trackit.data.SmsStatus
 import app.trackit.data.TagEntity
 import app.trackit.data.TxnDraft
 import app.trackit.data.backfillHistory
@@ -99,6 +101,17 @@ object SampleData {
             c.sms.ingest("VM-HDFCBK", "Payment of Rs 5,000.00 has been received on your HDFC Bank Credit Card XX4417 on $ddMMyy. Thank you.", t0 - 40_000)
             c.sms.ingest("AD-ICICIB", "INR 2,499.00 spent using ICICI Bank Card XX9021 on $ddMMMyy on Amazon. Avl Limit: INR 1,23,456.00. If not you, call 1800 2662", t0 - 30_000)
             c.sms.ingest("VM-HDFCBK", "Update! INR 85,000.00 deposited in HDFC Bank A/c XX2207 on ${ddMMMyy.uppercase()} for NEFT Cr-SAMPLE EMPLOYER PVT LTD-SALARY. Avl bal INR 2,31,500.00", t0 - 20_000)
+        }
+        // Month-end balances from bank SMS, so the Wealth chart has known points (R3-42, R4-3).
+        for (m in 1L..7L) {
+            val end = YearMonth.from(today.minusMonths(m)).atEndOfMonth()
+            val at = c.clock.millis(end.atTime(20, 0))
+            fun bal(bank: String, last4: String, paise: Long) = c.db.sms().insert(SmsRecordEntity(
+                sender = "VM-SAMPLE", body = "Sample balance $bank $last4 $end", bodyHash = "sample-$bank-$last4-$end", receivedAt = at,
+                status = SmsStatus.DISMISSED, bank = bank, type = null, amountPaise = null, last4 = last4, instrument = "BANK", payee = null, ref = null, balancePaise = paise,
+            ))
+            bal("HDFC", "2207", (1_80_000_00L + (7 - m) * 7_000_00L))
+            bal("KOTAK", "1188", (90_000_00L + (7 - m) * 4_000_00L))
         }
         c.repo.recordSnapshot()
         c.repo.backfillHistory()

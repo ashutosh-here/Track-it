@@ -108,3 +108,8 @@ suspend fun Repo.saveOwnerName(name: String?) = withContext(Dispatchers.IO) {
         repairOwnMoneyNow()
     }
 }
+
+/** Joins SMS copies with the import, then moves own money out of income; returns how many of each (R4-1, R4-2). */
+suspend fun Repo.cleanUpIncome(): Pair<Int, Int> = withContext(Dispatchers.IO) {
+    db.withTransaction { mergeSmsCopiesNow() to repairOwnMoneyNow() }
+}

@@ -44,14 +44,14 @@ def spark(vals, w=112, h=40, colour=SAGE):
 FOOD, GROC, SHOP, OTHER = "#F7A26B", "#B9E66A", "#C59BFF", "#8A8073"
 
 def spends_card():
-    """Tap anywhere: Spends for this month."""
-    top = (f'<div style="display: flex; align-items: center; gap: 16px">'
-           + ring(62, 92, 9, SAFF, f'<span style="font-size: 16px; font-weight: 650">62%</span><span style="font-size: 11px; color: {MUTED}">used</span>')
+    """Tap anywhere: Spends for this month. Kept to three things: what was spent against the budget, how much is
+    left, and where most of it went. Per-day pace, came in and amounts per category live on Spends."""
+    top = (f'<div style="display: flex; align-items: center; gap: 14px">'
            + f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">'
            + f'<div style="display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap">{hero("₹21,640", 28)}<span style="font-size: 13px; color: {MUTED}">of ₹35,000</span></div>'
-           + f'<div style="font-size: 13px; color: {SUB}"><span style="color: {SAGE}; font-weight: 600">₹13,360 left</span> · ₹703 a day for 19 days</div>'
-           + f'<div style="font-size: 13px; color: {SUB}">Came in <span style="color: {SAGE}; font-weight: 600">₹1,20,000</span></div></div></div>')
-    mix = bar([(29, FOOD), (22, GROC), (18, SHOP), (31, OTHER)]) + legend([("Food ₹6,200", FOOD), ("Groceries ₹4,800", GROC), ("Shopping ₹3,900", SHOP), ("Other ₹6,740", OTHER)])
+           + f'<div style="font-size: 13px; color: {SAGE}; font-weight: 600">₹13,360 left</div></div>'
+           + ring(62, 64, 7, SAFF, f'<span style="font-size: 13px; font-weight: 650">62%</span>') + '</div>')
+    mix = bar([(29, FOOD), (22, GROC), (18, SHOP), (31, OTHER)]) + legend([("Food", FOOD), ("Groceries", GROC), ("Shopping", SHOP), ("Other", OTHER)])
     return card(head("Spends · December") + top + mix, 16, 12, href="V3-Spends.dc.html")
 
 BANK, FUNDS, FD, EPF = "#7AA7FF", "#7AD3A8", "#E8C07A", "#6FC3FF"

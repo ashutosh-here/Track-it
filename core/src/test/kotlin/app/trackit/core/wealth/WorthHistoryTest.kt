@@ -11,19 +11,22 @@ class WorthHistoryTest {
     private val cuts = listOf(cut("2026-08-31"), cut("2026-09-30"), cut("2026-10-31"), cut("2026-11-30"))
 
     @Test
-    fun banksUseTheLastKnownBalanceAndUnknownMonthsAreLeftOut() {
-        val salary = WorthHistory.Bank(listOf(WorthHistory.Reading(ms("2026-09-10"), 1_00_000_00), WorthHistory.Reading(ms("2026-11-02"), 1_40_000_00)), ms("2026-08-01"))
-        val rent = WorthHistory.Bank(listOf(WorthHistory.Reading(ms("2026-10-05"), 20_000_00)), ms("2026-10-01"))
-        val p = WorthHistory.points(cuts, listOf(salary, rent), emptyList(), emptyList())
-        // August: the salary account was used but no balance was known yet, so August is left out.
-        assertEquals(listOf(LocalDate.parse("2026-09-30"), LocalDate.parse("2026-10-31"), LocalDate.parse("2026-11-30")), p.map { it.first })
-        assertEquals(listOf(1_00_000_00L, 1_20_000_00L, 1_60_000_00L), p.map { it.second })
+    fun banksStartFromTheNearestKnownBalance() {
+        // Salary account: ₹1,00,000 on 10 Sep, ₹1,40,000 on 2 Nov; ₹30,000 rent paid on 1 Oct and ₹70,000 salary on 1 Nov.
+        val salary = WorthHistory.Bank(
+            listOf(WorthHistory.Reading(ms("2026-09-10"), 1_00_000_00), WorthHistory.Reading(ms("2026-11-02"), 1_40_000_00)),
+            listOf(ms("2026-08-20") to -5_000_00L, ms("2026-10-01") to -30_000_00L, ms("2026-11-01") to 70_000_00L),
+        )
+        val p = WorthHistory.points(cuts, listOf(salary), emptyList(), emptyList())
+        assertEquals(cuts.map { it.first }, p.map { it.first })
+        // August is worked back from 10 Sep; the 20 Aug spend is before the cut, so it does not change it.
+        assertEquals(listOf(1_00_000_00L, 1_00_000_00L, 70_000_00L, 1_40_000_00L), p.map { it.second })
     }
 
     @Test
     fun incomeNeverMakesUpGrowth() {
-        // A big credit with no balance line changes nothing: only balances move the line.
-        val bank = WorthHistory.Bank(listOf(WorthHistory.Reading(ms("2026-08-20"), 50_000_00), WorthHistory.Reading(ms("2026-11-20"), 52_000_00)), ms("2026-08-01"))
+        // A credit counted as income elsewhere (another account, or none) never changes this account's line.
+        val bank = WorthHistory.Bank(listOf(WorthHistory.Reading(ms("2026-08-20"), 50_000_00), WorthHistory.Reading(ms("2026-11-20"), 52_000_00)))
         val p = WorthHistory.points(cuts, listOf(bank), emptyList(), emptyList())
         assertEquals(listOf(50_000_00L, 50_000_00L, 50_000_00L, 52_000_00L), p.map { it.second })
     }

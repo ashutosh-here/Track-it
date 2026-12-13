@@ -349,8 +349,7 @@ fun WealthScreen(
                 }
                 if (known) {
                     WorthChart(l, Modifier.fillMaxWidth().height(140.dp).testTag("worth_chart"))
-                    if (partial) Text("Months with no known balance are left out.", style = T.label, color = Ink.textMuted)
-                    else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (!partial) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Legend("Worth", false); Legend("Put in", true)
                         Text(
                             "${Groups.monthYear(l.worth.first().first)} to ${Groups.monthYear(s.today)}", style = T.small, color = Ink.textMuted,

@@ -259,8 +259,8 @@ fun Repo.monthlyBase(settings: Map<String, String>, today: LocalDate, average: M
 /** What one transaction did to net worth: income and refunds add, spends take away, moves change nothing. */
 /**
  * Net worth at each month end before the app was first opened (R3-42, R4-3), rebuilt from known balances by
- * [WorthHistory]: SMS balance lines and balances set by hand for banks, cash and card dues worked back from now, and
- * investments at their recorded values. Months with no known balance are left out. Points the app saved itself from
+ * [WorthHistory]: each bank from its nearest SMS balance line or balance set by hand and its own movements, cash and
+ * card dues worked back from now, and investments at their recorded values. Points the app saved itself from
  * its first day on are kept; everything before that day is rebuilt each time, so a wrong older point goes away.
  */
 suspend fun Repo.backfillHistory(): Int = r3io {
@@ -292,8 +292,6 @@ suspend fun Repo.backfillHistory(): Int = r3io {
             } ?: continue
         readings.getOrPut(id) { ArrayList() } += WorthHistory.Reading(r.receivedAt, bal)
     }
-    val firstUse = HashMap<Long, Long>()
-    for (t in txns) for (id in listOfNotNull(t.accountId, t.toAccountId)) firstUse[id] = minOf(firstUse[id] ?: Long.MAX_VALUE, t.atMillis)
 
     val banks = ArrayList<WorthHistory.Bank>()
     val worked = ArrayList<WorthHistory.Worked>()
@@ -310,7 +308,7 @@ suspend fun Repo.backfillHistory(): Int = r3io {
             a.balancePaise == null -> Unit
             else -> banks += WorthHistory.Bank(
                 (readings[a.id].orEmpty() + listOfNotNull(a.balanceAt?.let { WorthHistory.Reading(it, a.balancePaise) })).distinct(),
-                firstUse[a.id],
+                txns.filter { it.accountId == a.id || it.toAccountId == a.id }.map { it.atMillis to cashDelta(it, a.id).paise }.filter { it.second != 0L },
             )
         }
     }

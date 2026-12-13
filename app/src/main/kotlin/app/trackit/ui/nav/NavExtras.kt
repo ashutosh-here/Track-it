@@ -72,7 +72,7 @@ fun SettingsRoute(c: AppContainer, go: (String) -> Unit, back: () -> Unit) {
         sms = when { s[app.trackit.data.Settings.SMS_ENABLED] == "0" -> "Off"; senders == 0 -> "Which banks to read"; else -> "Which banks to read · $senders on" },
         backup = app.trackit.ui.screen.backupLine(c, s),
         plan = plan?.let { p ->
-            val f = app.trackit.core.format.Rupees::format
+            val f = { m: app.trackit.core.model.Money -> app.trackit.core.format.Rupees.format(m) }
             "Take-home ${f(p.income)} · spend ${f(p.cap)} · invest ${f(app.trackit.core.model.Money(p.income.paise * p.investPct / 100))}"
         } ?: "Take-home, spending and investing · tap to set",
         hide = listOfNotNull("wealth".takeIf { h.wealth }, "spends".takeIf { h.spends }, "transactions".takeIf { h.txns })

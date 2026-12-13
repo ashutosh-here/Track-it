@@ -109,7 +109,7 @@ jobs:
             adb logcat -G 16M || true
             adb shell settings put global hide_error_dialogs 1 || true
             ./gradlew :app:connectedDebugAndroidTest --stacktrace || (touch device-out/failed)
-            adb logcat -d -s TrackitE2E:V TrackitR3:V > device-out/e2e-log.txt || true
+            adb logcat -d -s TrackitE2E:V TrackitR3:V TrackitR4:V > device-out/e2e-log.txt || true
             adb logcat -d '*:E' > device-out/errors.txt || true
             adb pull /sdcard/Download/trackit-shots device-out/shots || true
             adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -123,6 +123,7 @@ jobs:
         run: |
           cat device-out/e2e-log.txt || true
           echo "===== round 3 items"; cat device-out/shots/r3-report.txt || true
+          echo "===== round 4 items"; cat device-out/shots/r4-report.txt || true
       - name: Screenshots for review
         if: always()
         run: bash scripts/dump_shots.sh device-out
