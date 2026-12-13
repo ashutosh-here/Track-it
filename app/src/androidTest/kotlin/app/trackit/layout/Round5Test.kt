@@ -191,7 +191,7 @@ class Round5Test {
             buildList { while (cur.moveToNext()) add(cur.getString(0)) }
         }
         for (t in tables) out["rows.$t"] = db.query("SELECT COUNT(*) FROM `$t`").use { it.moveToFirst(); it.getLong(0).toString() }
-        out["sum.txns"] = db.query("SELECT COALESCE(SUM(amountPaise), 0) || '/' || COUNT(DISTINCT payee) FROM txns").use { it.moveToFirst(); it.getString(0) }
+        out["sum.txns"] = db.query("SELECT COALESCE(SUM(amountPaise), 0) || '/' || COUNT(DISTINCT payee) FROM txn").use { it.moveToFirst(); it.getString(0) }
         c.db.settings().all().filter { !it.key.startsWith("backup_") }.forEach { out["set.${it.key}"] = it.value.replace("\n", "\\n").replace("\t", "\\t") }
         out
     }
@@ -451,9 +451,9 @@ class Round5Test {
         val manifest = runBlocking { bm.restore(folderZip, pin) }
         val took = System.currentTimeMillis() - t0
         val afterData = fingerprint()
-        item("R5-8", "Restoring the zipped folder brings every table back the same (${beforeData["rows.txns"]} transactions, ${extra} added for scale)",
+        item("R5-8", "Restoring the zipped folder brings every table back the same (${beforeData["rows.txn"]} transactions, ${extra} added for scale)",
             beforeData == afterData, diff(beforeData, afterData))
-        item("R5-8", "The manifest counts match what was restored", manifest.counts["txns"]?.toString() == afterData["rows.txns"], "manifest=${manifest.counts["txns"]} rows=${afterData["rows.txns"]}")
+        item("R5-8", "The manifest counts match what was restored", manifest.counts["txn"]?.toString() == afterData["rows.txn"], "manifest=${manifest.counts["txn"]} rows=${afterData["rows.txn"]}")
         item("R5-8", "Restore takes the backup's PIN on a phone that had none", c.vault.backupPin() == pin, "")
         val afterScreens = screenFigures()
         item("R5-8", "Spends and Wealth show the same figures after restoring (${took / 1000}s)", beforeScreens == afterScreens && beforeScreens.values.all { it.isNotBlank() }, "before=$beforeScreens after=$afterScreens")
@@ -483,7 +483,7 @@ class Round5Test {
         runBlocking { bm.restore(zip, pin) }
         val data = fingerprint()
         val dataExpected = expected.filterKeys { !it.startsWith("spends.") && !it.startsWith("wealth.") }
-        item("R5-8", "Fresh phone: every table, total and setting matches the old phone (${data["rows.txns"]} transactions)", data == dataExpected, diff(dataExpected, data))
+        item("R5-8", "Fresh phone: every table, total and setting matches the old phone (${data["rows.txn"]} transactions)", data == dataExpected, diff(dataExpected, data))
         val screens = screenFigures()
         item("R5-8", "Fresh phone: Spends and Wealth show the same figures", screens == expected.filterKeys { it.startsWith("spends.") || it.startsWith("wealth.") }, "screens=$screens")
         show(Routes.BACKUP); waitTag("pin_state")
