@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
@@ -38,6 +40,7 @@ import app.trackit.core.model.AccountKind
 import app.trackit.core.model.CategoryKind
 import app.trackit.core.model.Money
 import app.trackit.core.model.TxnType
+import app.trackit.data.isCard
 import app.trackit.core.period.Period
 import app.trackit.data.SmsStatus
 import app.trackit.data.netWorthParts
@@ -135,6 +138,13 @@ class Round3Test {
         nodes[0].apply { runCatching { performScrollTo() } }.performClick(); settle(1_000); true
     }.getOrDefault(false)
 
+    /** Taps the node with exactly [text] inside the node tagged [tag], e.g. a row in a sheet over a screen. */
+    private fun tapIn(tag: String, text: String): Boolean = runCatching {
+        val nodes = rule.onAllNodes(hasText(text) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+        if (nodes.fetchSemanticsNodes().isEmpty()) return false
+        nodes[0].apply { runCatching { performScrollTo() } }.performClick(); settle(1_000); true
+    }.getOrDefault(false)
+
     private fun back() { runCatching { ins.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK) }; settle(900) }
 
     private fun db(block: suspend () -> Unit) = runBlocking { block() }
@@ -172,13 +182,17 @@ class Round3Test {
         waitHas(" to check")
         val reviewCount = numberBefore(" to check")
         item("#09", "Review shows the same count as Home", reviewCount != null && reviewCount == homeCount, "home=$homeCount review=$reviewCount · ${seen()}")
-        var billSeen = false; var refundSeen = false
+        var refundSeen = false
         repeat(8) {
-            if (has("Bill payment")) billSeen = true
             if (has("Refund")) refundSeen = true
-            if (!(billSeen && refundSeen)) runCatching { rule.onAllNodes(hasScrollAction(), useUnmergedTree = true)[0].performTouchInput { swipeUp() } }.also { settle(500) }
+            if (!refundSeen) runCatching { rule.onAllNodes(hasScrollAction(), useUnmergedTree = true)[0].performTouchInput { swipeUp() } }.also { settle(500) }
         }
-        item("#12", "A card credit is a bill payment or a refund", billSeen && refundSeen, seen())
+        // The sample card bill SMS pairs with the transfer out of the bank on its own, so it is already posted.
+        val cardIds = runBlocking { c.db.accounts().all().filter { it.kind.isCard() }.map { it.id }.toSet() }
+        val txAll = runBlocking { c.db.txns().all() }
+        val billPosted = txAll.any { it.type == TxnType.CARD_PAYMENT && it.accountId in cardIds || it.type == TxnType.CARD_PAYMENT && it.toAccountId in cardIds }
+        val incomeOnCard = txAll.any { it.type == TxnType.INCOME && it.accountId in cardIds }
+        item("#12", "A card credit is a bill payment or a refund, never income", refundSeen && billPosted && !incomeOnCard, "refund=$refundSeen bill=$billPosted incomeOnCard=$incomeOnCard")
         show(Routes.REVIEW)
         item("#05", "Refunds and money received do not ask for a spending category", !has("Goes back to Income") && (has("Income category") || pending.none { it.type == TxnType.INCOME }), seen())
         if (tap(text = "More")) {
@@ -249,8 +263,9 @@ class Round3Test {
         tap(text = "Salary account")
         item("#24", "Bank balance sheet: edit, remove, emergency", count("bank_sheet") >= 1 && has("Emergency") && has("Remove"), seen())
         if (count("bank_sheet") >= 1) {
-            tap(text = "Emergency money")
-            tap(text = "Save")
+            tapIn("bank_sheet", "Emergency money")
+            tapIn("bank_sheet", "Save")
+            settle(800)
             val em = runBlocking { c.db.accounts().get(ids.salary)?.emergency }
             item("#24", "Marking a bank as emergency money saves", em == true, "emergency=$em")
         }
@@ -266,9 +281,10 @@ class Round3Test {
         item("#23", "Aliases show in the list, original name under it", has("Everyday card") && has("HDFC Card 4417"), seen())
         show(Routes.accountEdit(ids.card))
         item("#21", "Account edit: name, kind bank or card, original name", count("alias") == 1 && count("kind") == 1 && count("original_name") == 1, seen())
-        runCatching { rule.onAllNodes(hasTestTag("alias"), useUnmergedTree = true)[0].performTextReplacement("Daily card") }
+        runCatching { rule.onAllNodes(hasSetTextAction() and (hasTestTag("alias") or hasAnyAncestor(hasTestTag("alias"))), useUnmergedTree = true)[0].performTextReplacement("Daily card") }
         settle(500)
         tap(tag = "save")
+        settle(800)
         val renamed = runBlocking { c.db.accounts().get(ids.card)?.name }
         item("#21", "Renaming an account saves", renamed == "Daily card", "name=$renamed")
         show(Routes.HOME)

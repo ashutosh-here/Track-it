@@ -297,7 +297,8 @@ fun UnderlineTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit,
 /** A compact number with a label, used in a row of three under a hero number. */
 @Composable
 fun Stat3(label: String, value: String, color: Color = Ink.text, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    // A little room on each side so a long figure never touches the dividers between the three.
+    Column(modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = T.small, color = Ink.textMuted, maxLines = 1)
         FitText(value, T.amountM.copy(fontSize = 17.sp), color, tag = "stat")
     }
