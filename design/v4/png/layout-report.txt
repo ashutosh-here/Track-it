@@ -1,0 +1,3 @@
+01-Home.html: ok
+02-Home-banks-only.html: ok
+03-Wealth-banks-only.html: ok
