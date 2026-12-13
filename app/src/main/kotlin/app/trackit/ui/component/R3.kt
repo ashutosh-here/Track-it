@@ -180,6 +180,46 @@ fun FitText(text: String, style: TextStyle, color: Color = Ink.text, modifier: M
     }
 }
 
+/**
+ * A short label under an icon square: up to two centred lines, never split inside a word. When the
+ * longest word is wider than the space, the font steps down (to 80% at most) until it fits; past that
+ * the label ends in "…" rather than breaking "Subscriptions" into "Subscriptio / ns".
+ */
+@Composable
+fun GridLabel(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, tag: String = "cell_label") {
+    val measurer = rememberTextMeasurer()
+    val shown = remember { mutableStateOf<TextLayoutResult?>(null) }
+    Layout(
+        content = {},
+        modifier = modifier
+            .semantics {
+                this.text = AnnotatedString(text)
+                getTextLayoutResult { out -> shown.value?.let { out.add(it) } != null }
+            }
+            .drawBehind { shown.value?.let { drawText(it, color = color) } }
+            .testTag(tag),
+    ) { _, c ->
+        val max = c.maxWidth
+        val words = text.split(' ').filter { it.isNotEmpty() }
+        fun widest(st: TextStyle) = words.maxOfOrNull { measurer.measure(it, st, softWrap = false, maxLines = 1).size.width } ?: 0
+        var st = style
+        var step = 0
+        while (max != Constraints.Infinity && widest(st) > max && step < 4) {
+            step++
+            st = style.copy(fontSize = style.fontSize * (1f - step * 0.05f), lineHeight = style.lineHeight * (1f - step * 0.05f))
+        }
+        val tooLong = max != Constraints.Infinity && widest(st) > max
+        val res = measurer.measure(
+            text, st, overflow = TextOverflow.Ellipsis, softWrap = !tooLong, maxLines = if (tooLong) 1 else 2,
+            constraints = if (max == Constraints.Infinity) Constraints() else Constraints(maxWidth = max),
+        )
+        val w = (if (max == Constraints.Infinity) res.size.width else max).coerceAtLeast(c.minWidth)
+        val laid = if (w != res.size.width) measurer.measure(text, st, overflow = TextOverflow.Ellipsis, softWrap = !tooLong, maxLines = if (tooLong) 1 else 2, constraints = Constraints.fixedWidth(w)) else res
+        shown.value = laid
+        layout(w, laid.size.height.coerceIn(c.minHeight, c.maxHeight)) {}
+    }
+}
+
 private val moneyPattern = Regex("^([+−-]?)₹([0-9,]+)(\\.[0-9]{1,2})?$")
 
 /** "+₹2,10,394.50" → ["+₹2,10,394", "+₹2.1L"]; nothing for text that is not an amount. */

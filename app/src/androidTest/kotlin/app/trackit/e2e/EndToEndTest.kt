@@ -219,10 +219,16 @@ class EndToEndTest {
 
     /** Opens the note row on Add or Edit, types [text] into its dialog and saves it. */
     private fun setNote(text: String) {
-        val row = rule.onAllNodes((hasText("Add a note") or hasText("Note")) and hasClickAction())
-        row[0].apply { runCatching { performScrollTo() } }.performClick()
-        settle(600)
-        rule.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))[0].performTextReplacement(text)
+        val field = hasSetTextAction() and hasAnyAncestor(isDialog())
+        // The dialog can take a moment to appear on a slow virtual phone; tap the row again if it has not.
+        for (attempt in 0 until 3) {
+            val row = rule.onAllNodes((hasText("Add a note") or hasText("Note")) and hasClickAction())
+            if (row.fetchSemanticsNodes().isNotEmpty()) row[0].apply { runCatching { performScrollTo() } }.performClick()
+            val end = System.currentTimeMillis() + 4_000
+            while (System.currentTimeMillis() < end && rule.onAllNodes(field).fetchSemanticsNodes().isEmpty()) { Thread.sleep(200); rule.waitForIdle() }
+            if (rule.onAllNodes(field).fetchSemanticsNodes().isNotEmpty()) break
+        }
+        rule.onAllNodes(field)[0].performTextReplacement(text)
         rule.onAllNodes(hasText("Save") and hasClickAction() and hasAnyAncestor(isDialog()))[0].performClick()
         settle(600)
     }

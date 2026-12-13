@@ -555,9 +555,8 @@ fun SquareCell(name: String, icon: String, color: Color, selected: Boolean, modi
             contentAlignment = Alignment.Center,
         ) { Icon(AppIcons.get(icon.ifBlank { "dots" }), null, tint = color, modifier = Modifier.size(22.dp)) }
         // Up to two centred lines, like the Add to wealth grid, so "Investment income" reads whole.
-        Text(name, style = (if (selected) T.labelM else T.small).copy(textAlign = TextAlign.Center, fontSize = 13.sp, lineHeight = 16.sp),
-            color = if (selected) Ink.text else Ink.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp).testTag("cell_label"))
+        app.trackit.ui.component.GridLabel(name, (if (selected) T.labelM else T.small).copy(textAlign = TextAlign.Center, fontSize = 13.sp, lineHeight = 16.sp),
+            if (selected) Ink.text else Ink.textSecondary, Modifier.fillMaxWidth().padding(horizontal = 2.dp))
     }
 }
 

@@ -601,7 +601,7 @@ private fun TypeCell(text: String, icon: String, color: Color, dashed: Boolean, 
             contentAlignment = Alignment.Center,
         ) { Icon(AppIcons.get(icon), null, tint = color, modifier = Modifier.size(22.dp)) }
         else Tile(icon, color, 48.dp)
-        Text(text, style = T.label, color = Ink.text, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("cell_label"))
+        app.trackit.ui.component.GridLabel(text, T.label.copy(textAlign = TextAlign.Center), Ink.text, Modifier.fillMaxWidth())
     }
 }
 

@@ -66,7 +66,7 @@ import kotlin.math.abs
  *
  * On every screen and sheet it fails when: a button's label takes two lines or spills out of the button; any text is
  * cut off without an ellipsis or runs outside the thing you tap; a hero number takes two lines; a shape meant to be
- * square is not; the underline tabs are cut off. All data is made-up sample data.
+ * square is not; the underline tabs are cut off; a word is split across two lines. All data is made-up sample data.
  */
 @RunWith(AndroidJUnit4::class)
 class LayoutAuditTest {
@@ -167,6 +167,12 @@ class LayoutAuditTest {
                     if (isButtonLabel && l.lineCount > 1) found += "button label on ${l.lineCount} lines: \"$t\""
                     val widest = (0 until l.lineCount).maxOfOrNull { l.getLineRight(it) - l.getLineLeft(it) } ?: 0f
                     if (isButtonLabel && !lastEllipsis && widest > b.width + 3) found += "button label does not fit: \"$t\""
+                    // A line that starts inside a word: "Subscriptio / ns".
+                    val raw = l.layoutInput.text.text
+                    for (li in 1 until l.lineCount) {
+                        val st = l.getLineStart(li)
+                        if (st in 1 until raw.length && raw[st - 1].isLetterOrDigit() && raw[st].isLetterOrDigit()) { found += "word split across lines: \"$t\""; break }
+                    }
                     if (tag == Tags.HERO && l.lineCount > 1) found += "number on ${l.lineCount} lines: \"$t\""
                     if (inTabs && (l.lineCount > 1 || widest > b.width + 3 || (tappable != null && !b.inside(real(tappable))))) found += "tab cut off: \"$t\""
                     // Compared with the node's real size: the layout a semantics query returns can be
