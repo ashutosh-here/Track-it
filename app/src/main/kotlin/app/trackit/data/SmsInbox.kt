@@ -1,5 +1,6 @@
 package app.trackit.data
 
+import app.trackit.core.categorise.OwnMoney
 import androidx.room.withTransaction
 import app.trackit.core.categorise.Categoriser
 import app.trackit.core.categorise.IncomeHints
@@ -176,9 +177,27 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         )
         val hour = 60 * 60 * 1000L
 
+        // 0. The owner's own money coming back (a deposit paying out, money from their own account) is a transfer in,
+        // never income (R4-1). If the import already has it, the message joins that row; otherwise it may still be
+        // the other side of a debit from another of their accounts (step 3), and if not, it is saved as money in.
+        val ownMoney = type == TxnType.INCOME && kind != AccountKind.CREDIT_CARD &&
+            repo.ownMoneyRulesNow().let { (owner, vpas) -> OwnMoney.isOwnMoney("$payee $body", owner, vpas) }
+        if (ownMoney) {
+            val w = app.trackit.core.insights.DuplicateGuard.window(atMillis)
+            val accounts = db.accounts().all().associateBy { it.id }
+            db.txns().withAmount(p.amount.paise, w.first, w.last).firstOrNull { t ->
+                t.type.isMove && t.smsId == null && t.accountId == null &&
+                    (t.toAccountId == null || t.toAccountId == accountId || accounts[t.toAccountId]?.bank.equals(bank, true))
+            }?.let { t ->
+                val id = db.sms().insert(rec.copy(status = SmsStatus.CONFIRMED, txnId = t.id, linkType = TxnType.TRANSFER, linkSure = true))
+                if (id > 0) db.txns().update(t.copy(smsId = id, toAccountId = t.toAccountId ?: accountId))
+                return id
+            }
+        }
+
         // 1a. Already in the Axio import (R3-7): the import may have its own account for the same bank, so the bank and
         // side are enough.
-        if (type == TxnType.EXPENSE || type == TxnType.INCOME) {
+        if (!ownMoney && (type == TxnType.EXPENSE || type == TxnType.INCOME)) {
             repo.importTwin(bank, p.instrument.name, p.amount.paise, atMillis, type == TxnType.EXPENSE)?.let { t ->
                 val id = db.sms().insert(rec.copy(status = SmsStatus.CONFIRMED, txnId = t.id))
                 if (id > 0) db.txns().update(t.copy(smsId = id, accountId = t.accountId ?: accountId))
@@ -186,7 +205,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
             }
         }
         // 1. Already recorded by hand or by import (same account, same amount, within 2 days): link, don't add (R2-14).
-        run {
+        if (!ownMoney) run {
             val w = app.trackit.core.insights.DuplicateGuard.window(atMillis)
             val pool = db.txns().withAmount(p.amount.paise, w.first, w.last)
                 .filter { it.smsId == null && it.source != TxnSource.RECURRING && sameDirection(it.type, type) }
@@ -202,6 +221,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
 
         // 2. A repeating item (RC-3).
         for (rw in db.recurring().all()) {
+            if (ownMoney) break
             val r = rw.rule
             if (r.paused) continue
             val wantsDebit = r.kind != RecurringKind.INCOME
@@ -241,6 +261,19 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
                 is LinkOutcome.Ask -> rec = o.rec
                 LinkOutcome.None -> Unit
             }
+        }
+
+        // Own money with no other side found: saved at once as money into this account.
+        if (ownMoney && rec.linkType == null) {
+            val id = db.sms().insert(rec.copy(linkType = TxnType.TRANSFER, linkSure = true))
+            if (id <= 0) return null
+            val now = clock.nowMillis()
+            val tid = db.txns().insert(TxnEntity(
+                type = TxnType.TRANSFER, amountPaise = p.amount.paise, atMillis = atMillis, payee = payee, accountId = null, toAccountId = accountId,
+                categoryId = null, countsInCap = false, source = TxnSource.SMS, smsId = id, createdAt = now, updatedAt = now,
+            ))
+            db.sms().update(rec.copy(id = id, status = SmsStatus.CONFIRMED, txnId = tid, linkType = TxnType.TRANSFER, linkSure = true))
+            return id
         }
 
         // 4. Smart category (SM-7, AC-*).

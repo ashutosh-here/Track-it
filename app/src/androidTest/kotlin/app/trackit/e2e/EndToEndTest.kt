@@ -622,7 +622,7 @@ class EndToEndTest {
             click(label)
             click("Apply")
             settle(800)
-            val s = rs(spent(p)); val i = rs(cameIn(p))
+            val s = rs(spent(p) / 100 * 100); val i = rs(cameIn(p))  // the ring shows whole rupees (round 4)
             val okS = waitFor(5_000) { rule.onAllNodes(hasTestTag("total-Spent")).fetchSemanticsNodes().isNotEmpty() && exists(s) }
             check("Spends $label: spent $s", okS == true && hasUnder("total-Spent", s), "screen shows ${textsUnder("total-Spent")}")
             check("Spends $label: came in $i", hasUnder("total-Came in", i), "screen shows ${textsUnder("total-Came in")}")

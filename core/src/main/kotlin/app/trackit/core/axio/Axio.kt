@@ -10,6 +10,7 @@ import app.trackit.core.accounts.AccountKey
 import app.trackit.core.accounts.AccountNames
 import app.trackit.core.categorise.CrKind
 import app.trackit.core.categorise.IncomeHints
+import app.trackit.core.categorise.OwnMoney
 import app.trackit.core.categorise.PayeeKeys
 import app.trackit.core.csv.Csv
 import app.trackit.core.model.AccountKind
@@ -38,7 +39,8 @@ data class AxioRow(
     val note: String,
 )
 
-data class AxioFile(val rows: List<AxioRow>, val skipped: Int)
+/** [owner] is the account holder's name from the export's "Name" line, used to spot money from their own accounts (R4-1). */
+data class AxioFile(val rows: List<AxioRow>, val skipped: Int, val owner: String? = null)
 
 class NotAnAxioExport : Exception("This file does not look like an Axio export: no DATE, TIME header row found.")
 
@@ -82,7 +84,8 @@ object AxioReader {
             }.getOrNull()
             if (row == null) skipped++ else rows += row
         }
-        return AxioFile(rows, skipped)
+        val owner = all.take(headerAt).firstOrNull { it.size >= 2 && it[0].trim().equals("Name", true) }?.get(1)?.trim()?.takeIf { it.isNotBlank() }
+        return AxioFile(rows, skipped, owner)
     }
 
     private fun yesNo(v: String?): Boolean? = when (v?.trim()?.trimStart('\'')?.lowercase()) {
@@ -179,10 +182,10 @@ object AxioMapper {
      * @param existingCategories names of the user's categories, used for matching.
      * @param learned looks up a learned category name for a payee; used when Axio has none (AC-4).
      */
-    fun plan(file: AxioFile, existingCategories: Collection<String>, learned: (payee: String) -> String? = { null }): ImportPlan {
+    fun plan(file: AxioFile, existingCategories: Collection<String>, owner: String? = file.owner, ownVpas: Set<String> = emptySet(), learned: (payee: String) -> String? = { null }): ImportPlan {
         val existing = existingCategories.associateBy { matchKey(it) }
         val newCats = linkedMapOf<String, String>()
-        val mapped = file.rows.map { r -> mapRow(r, existing, newCats, learned) }
+        val mapped = file.rows.map { r -> mapRow(r, existing, newCats, owner, ownVpas, learned) }
         val linked = linkRows(file.rows, mapped)
         val txns = linked.txns
         val accounts = file.rows.mapNotNull { AccountParser.parse(it.account) }.distinctBy { it.label.lowercase() + "|" + it.kind + "|" + it.last4 }
@@ -203,7 +206,7 @@ object AxioMapper {
         return ImportPlan(txns, preview, accounts, linked.questions)
     }
 
-    private fun mapRow(r: AxioRow, existing: Map<String, String>, newCats: MutableMap<String, String>, learned: (String) -> String?): ImportedTxn {
+    private fun mapRow(r: AxioRow, existing: Map<String, String>, newCats: MutableMap<String, String>, owner: String?, ownVpas: Set<String>, learned: (String) -> String?): ImportedTxn {
         val catKey = r.category.lowercase().trim()
         val account = AccountParser.parse(r.account)
         val isCash = account?.kind == AccountKind.CASH
@@ -216,6 +219,9 @@ object AxioMapper {
                 catKey in transferCats -> TxnType.TRANSFER
                 else -> TxnType.EXPENSE
             }
+        } else if (!isCard && OwnMoney.isOwnMoney(r.place + " " + r.note, owner, ownVpas)) {
+            // A deposit paying out or money from the owner's own account is their money moving, not income (R4-1).
+            TxnType.TRANSFER
         } else {
             // Axio's INCOME column is "No" on every real row, so credits are classified by category (R2-10).
             when (IncomeHints.axioCategory(r.category)) {
@@ -314,6 +320,12 @@ object AxioMapper {
                 out[l.creditId!!.toInt()] = credit.copy(type = type, category = null, countsInCap = false, account = null, toAccount = credit.account)
             }
             if (l.kind == LinkKind.CARD_BILL) bills++ else if (l.debitId != null && l.creditId != null) joined++
+        }
+        // A credit that stays a move on its own is money coming into its account (R4-2): it is stored as "to" that
+        // account, the same way a joined pair stores it, so balances worked back from it go the right way.
+        for (i in out.indices) {
+            val t = out[i] ?: continue
+            if (!rows[i].isDebit && t.type.isMove && t.toAccount == null && t.account != null) out[i] = t.copy(account = null, toAccount = t.account)
         }
         return Linked(out.filterNotNull(), bills, joined, questions)
     }

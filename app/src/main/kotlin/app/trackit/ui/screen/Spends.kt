@@ -126,7 +126,7 @@ data class SpendsState(
 class SpendsVm(val repo: Repo) : ViewModel() {
     private val clock = repo.clock
     private data class Ui(val period: Period = Period.ThisMonth, val view: SpendView = SpendView.CATEGORIES)
-    private val ui = MutableStateFlow(Ui())
+    private val ui = MutableStateFlow(Ui(repo.memory.spendsPeriod.value, runCatching { SpendView.valueOf(repo.memory.spendsView.value) }.getOrDefault(SpendView.CATEGORIES)))
     val hide: StateFlow<HideState> = repo.observeHide().stateIn(viewModelScope, SharingStarted.Eagerly, HideState(false, true, true, false))
 
     private val lookups = combine(repo.observeCategories(), repo.observeTags(), repo.observeAccounts()) { c, t, a -> Lookups.of(c, t, a) }
@@ -140,7 +140,7 @@ class SpendsVm(val repo: Repo) : ViewModel() {
         val range = u.period.range(today)
         val b = BudgetView.of(cap, t.map { it.txn }, if (isMonth) month else YearMonth.from(range.to), today)
         build(u.period, u.view, t, lk, b, isMonth && cap != null)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private fun build(period: Period, view: SpendView, txns: List<TxnWithTags>, lk: Lookups, b: BudgetView, ringIsBudget: Boolean): SpendsState {
         val today = clock.today()
@@ -180,8 +180,8 @@ class SpendsVm(val repo: Repo) : ViewModel() {
         )
     }
 
-    fun period(p: Period) = ui.update { it.copy(period = p) }
-    fun view(v: SpendView) = ui.update { it.copy(view = v) }
+    fun period(p: Period) { repo.memory.spendsPeriod.value = p; ui.update { it.copy(period = p) } }
+    fun view(v: SpendView) { repo.memory.spendsView.value = v.name; ui.update { it.copy(view = v) } }
 }
 
 @Composable
@@ -207,7 +207,8 @@ fun SpendsScreen(
     MainFrame(Tab.SPENDS, tab, onAdd = { go(Routes.add()) }, top = {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (s.period == Period.ThisMonth) Fmt.month(YearMonth.from(s.today)) else s.period.range(s.today).label(), style = T.small, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Round 4: the whole date line shows; All time reads "Since 31 Aug 2025", and a long range shrinks to fit.
+                FitText(headerPeriod(s.period, s.today), T.small, Ink.textMuted, Modifier.fillMaxWidth(), tag = "period_line")
                 FitText("Spends", T.titleS.copy(fontFamily = T.bar.fontFamily, fontSize = 24.sp, lineHeight = 29.sp), tag = "title")
             }
             IconBtn("search", "Search", { go(Routes.search()) })
@@ -432,6 +433,13 @@ private fun countWords(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${
 
 private fun periodWords(p: Period, today: LocalDate): String = when (p) {
     Period.ThisMonth -> today.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) + " so far"
+    else -> headerPeriod(p, today)
+}
+
+/** The line above a screen title (round 4): this month by name, All time as "Since 31 Aug 2025", other ranges in full. */
+fun headerPeriod(p: Period, today: LocalDate): String = when (p) {
+    Period.ThisMonth -> Fmt.month(YearMonth.from(today))
+    Period.AllTime -> p.range(today).from.let { "Since ${it.dayOfMonth} ${it.month.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() }} ${it.year}" }
     else -> p.range(today).label()
 }
 

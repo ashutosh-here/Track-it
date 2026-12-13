@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,7 +90,9 @@ fun BudgetRing(fraction: Double, top: String, bottom: String, size: Dp = 150.dp,
             if (sweep > 0) drawArc(if (fraction > 1) Ink.warning else color, -90f, sweep, false, Offset(inset, inset), arc, style = Stroke(w, cap = StrokeCap.Round))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(top, style = topStyle, color = Ink.text, maxLines = 1)
+            // Round 4: the figure inside the ring drops its paise and shrinks to fit inside the ring, never over it.
+            val whole = if (top.contains('.')) moneyShortForms(top).firstOrNull() ?: top else top
+            FitText(whole, topStyle, Ink.text, Modifier.widthIn(max = size * 0.7f), tag = "ring_amount")
             Text(bottom, style = T.label, color = Ink.textSecondary, maxLines = 1)
         }
     }

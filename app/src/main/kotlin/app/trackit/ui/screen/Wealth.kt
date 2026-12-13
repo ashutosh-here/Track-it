@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -145,6 +146,10 @@ object Groups {
     }
 
     private val monthYear = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
+    private val monthOnly = DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH)
+    /** "April", or "April 2025" when it is not this year. */
+    fun monthName(d: LocalDate, today: LocalDate): String =
+        if (d.year == today.year) d.format(monthOnly) else d.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
     fun monthYear(d: LocalDate): String = d.format(monthYear)
 }
 
@@ -176,7 +181,7 @@ data class WealthState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class WealthVm(val repo: Repo) : ViewModel() {
     private val clock = repo.clock
-    private val period = MutableStateFlow<Period?>(null)
+    private val period = repo.memory.wealthPeriod
     private val spend = repo.observeRange(clock.today().withDayOfMonth(1).minusMonths(3), clock.today())
     val hide: StateFlow<HideState> = repo.observeHide().stateIn(viewModelScope, SharingStarted.Eagerly, HideState(false, true, true, false))
 
@@ -310,33 +315,52 @@ fun WealthScreen(
             return@MainFrame
         }
         val l = s.line
+        // R4-3: without investments the figure is banks and cash only, so it says so and shows no Put in or Market.
+        val partial = !s.hasHoldings
+        val known = l.worth.size >= 2
         RowsCard {
             Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Net worth · " + periodText.lowercase(), style = T.label, color = Ink.textSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "Net worth · " + periodText.lowercase() + if (partial) " · not complete" else "",
+                        style = T.label, color = Ink.textSecondary, modifier = Modifier.weight(1f).testTag("net_worth_label"), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                     IconBtn("arrowr", "Where your net worth comes from", { go(Routes.NET_WORTH) }, Modifier.testTag("net_worth_sources"), bg = Ink.surfaceRaised)
                 }
                 FitText(if (hidden) (s.growthPct ?: "••••") else Rupees.format(s.netWorth), T.amountXL, Ink.text, Modifier.fillMaxWidth().testTag("net-worth"))
                 if (hidden) Text(if (s.growthPct != null) "growth in this period" else "growth shows after a few weeks", style = T.label, color = Ink.textMuted)
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                    Stat3("Grew", signed(l.grew), if (l.grew.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f))
+                if (partial) {
+                    val text = androidx.compose.ui.text.buildAnnotatedString {
+                        append("Bank accounts and cash only.")
+                        if (known && !hidden) {
+                            append(" ")
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = if (l.grew.isNegative) Ink.spend else Ink.wealth)); append(signed(l.grew)); pop()
+                            append(" since ${Groups.monthName(l.worth.first().first, s.today)}, from the balances in your bank SMS.")
+                        }
+                    }
+                    Text(text, style = T.body, color = Ink.textSecondary, modifier = Modifier.testTag("partial_line"))
+                } else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                    // R3-42: no data shows "–", never ₹0.
+                    Stat3("Grew", if (known) signed(l.grew) else "–", if (l.grew.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f))
                     VLine()
-                    Stat3("Put in", if (hidden) "••••" else (if (l.putIn.isNegative) "−" + Rupees.format(-l.putIn) else Rupees.format(l.putIn)), Ink.text, Modifier.weight(1f))
+                    Stat3("Put in", if (!known) "–" else if (hidden) "••••" else (if (l.putIn.isNegative) "−" + Rupees.format(-l.putIn) else Rupees.format(l.putIn)), Ink.text, Modifier.weight(1f))
                     VLine()
-                    Stat3("Market", signed(l.market), if (l.market.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f))
+                    Stat3("Market", if (known) signed(l.market) else "–", if (l.market.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f))
                 }
-                if (l.worth.size >= 2) {
+                if (known) {
                     WorthChart(l, Modifier.fillMaxWidth().height(140.dp).testTag("worth_chart"))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (partial) Text("Months with no known balance are left out.", style = T.label, color = Ink.textMuted)
+                    else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Legend("Worth", false); Legend("Put in", true)
                         Text(
                             "${Groups.monthYear(l.worth.first().first)} to ${Groups.monthYear(s.today)}", style = T.small, color = Ink.textMuted,
                             modifier = Modifier.weight(1f), textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                } else Text("The chart fills in after your first month of records.", style = T.label, color = Ink.textMuted)
+                } else Text("Your chart starts once 2 months of balances are known.", style = T.label, color = Ink.textMuted)
             }
         }
+        if (partial) AddElsewhereCard { go(Routes.ASSET_TYPES) }
         if (s.banks.isNotEmpty()) {
             Caption("Bank accounts and cash", "tap to edit", onLink = { s.banks.firstOrNull()?.let { onBank(it.id) } })
             RowsCard(Modifier.testTag("bank_rows")) {
@@ -382,6 +406,36 @@ fun WealthScreen(
     if (pickTarget) PickerDialog(
         "Emergency fund target", listOf(3, 6, 9, 12), { "$it months of spending" }, { target(it); pickTarget = false }, { pickTarget = false },
     )
+}
+
+/** Wealth without investments (R4-3): what to add for the real net worth. */
+@Composable
+private fun AddElsewhereCard(onAdd: () -> Unit) {
+    InkCard(Modifier.testTag("add_elsewhere"), padding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(AppIcons.get("info"), null, tint = Ink.warning, modifier = Modifier.size(20.dp))
+                Text("Add what you hold elsewhere", style = T.bodyM, color = Ink.text)
+            }
+            Text(
+                "Until they are added, this is not your full net worth, and the split between money you put in and market gains is not shown.",
+                style = T.body, color = Ink.textSecondary,
+            )
+            app.trackit.ui.component.ChipFlow {
+                for ((label, icon) in listOf("Mutual funds" to "trend", "FD" to "lock", "EPF" to "shield", "PPF" to "wallet", "NPS" to "chart")) {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).border(1.dp, Ink.outline, RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onAdd)
+                            .heightIn(min = 40.dp).padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(AppIcons.get(icon), null, tint = Ink.textSecondary, modifier = Modifier.size(16.dp))
+                        Text(label, style = T.body, color = Ink.text, maxLines = 1)
+                    }
+                }
+            }
+            PrimaryButton("Add to wealth", onAdd, Modifier.testTag("add_to_wealth"))
+        }
+    }
 }
 
 private fun plural(type: String, n: Int): String = type.lowercase().let { t ->

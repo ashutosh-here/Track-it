@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +32,7 @@ import app.trackit.data.Bus
 import app.trackit.data.Repo
 import app.trackit.data.Settings
 import app.trackit.data.SmsInbox
+import app.trackit.data.saveOwnerName
 import app.trackit.ui.component.CapsLabel
 import app.trackit.ui.component.Divider
 import app.trackit.ui.component.EmptyNote
@@ -62,11 +64,11 @@ data class LinkQuestion(val smsId: Long, val amount: Money, val from: String, va
 data class IncomeSource(val category: String, val line: String)
 data class OwnAccount(val a: AccountEntity, val label: String, val line: String)
 
-data class LinksState(val questions: List<LinkQuestion>, val income: List<IncomeSource>, val accounts: List<OwnAccount>)
+data class LinksState(val questions: List<LinkQuestion>, val income: List<IncomeSource>, val accounts: List<OwnAccount>, val owner: String? = null)
 
 /** Income, transfers and card bills (SM-8, SM-11, SM-12, SM-13). */
 class LinksVm(private val repo: Repo, private val inbox: SmsInbox, private val bus: Bus) : ViewModel() {
-    val state: StateFlow<LinksState?> = combine(inbox.observePending(), repo.observeRules(), repo.observeAccounts(), repo.observeCategories()) { pending, rules, accs, cats ->
+    val state: StateFlow<LinksState?> = combine(inbox.observePending(), repo.observeRules(), repo.observeAccounts(), repo.observeCategories(), repo.observeSettings()) { pending, rules, accs, cats, set ->
         val byId = accs.associateBy { it.id }
         val catName = cats.associate { it.id to it.name }
         fun name(id: Long?) = id?.let { byId[it] }?.let(Lookups::accountName)
@@ -90,12 +92,18 @@ class LinksVm(private val repo: Repo, private val inbox: SmsInbox, private val b
                     else -> "Savings" + (a.vpa?.let { " · $it" } ?: " · add your UPI ID")
                 })
             },
+            owner = set[Settings.OWNER_NAME],
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun answer(id: Long, yes: Boolean) = viewModelScope.launch {
         inbox.answer(id, yes)
         bus.say(if (yes) "Saved as a transfer." else "Kept as two separate entries.")
+    }
+
+    fun setOwner(name: String) = viewModelScope.launch {
+        repo.saveOwnerName(name)
+        bus.say(if (name.isBlank()) "Name removed." else "Saved. Money from your own accounts is now a transfer, not income.")
     }
 
     fun setVpa(a: AccountEntity, vpa: String) = viewModelScope.launch {
@@ -107,6 +115,7 @@ class LinksVm(private val repo: Repo, private val inbox: SmsInbox, private val b
 fun LinksRoute(vm: LinksVm, back: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     var edit by remember { mutableStateOf<AccountEntity?>(null) }
+    var editOwner by remember { mutableStateOf(false) }
     val st = s ?: return
     ScreenFrame(top = { TopBar("Income and transfers", back) }) {
         for (q in st.questions) InkCard(padding = PaddingValues(16.dp)) {
@@ -126,6 +135,9 @@ fun LinksRoute(vm: LinksVm, back: () -> Unit) {
                 }
             }
         }
+        // Money from the owner's own accounts and deposits paying out are transfers in, not income (R4-1).
+        CapsLabel("Your name, as your bank shows it")
+        Group(listOf(Triple(st.owner ?: "Add your name", "Money sent from your own accounts is not counted as income", { editOwner = true })))
         CapsLabel("Recognised income")
         if (st.income.isEmpty()) EmptyNote("Pick a category for a credit once, like Salary, and later credits from the same sender into the same account get it too.")
         else Group(st.income.map { Triple(it.category, it.line, null as (() -> Unit)?) })
@@ -133,6 +145,22 @@ fun LinksRoute(vm: LinksVm, back: () -> Unit) {
         Group(st.accounts.map { o -> Triple(o.label, o.line, if (o.a.kind == AccountKind.BANK) ({ edit = o.a }) else null) })
         Text("Your answers teach the app, the same way it learns categories.", style = T.label, color = Ink.textMuted)
         Spacer(Modifier.height(16.dp))
+    }
+    if (editOwner) {
+        var v by remember { mutableStateOf(st.owner ?: "") }
+        AlertDialog(
+            onDismissRequest = { editOwner = false },
+            containerColor = Ink.surfaceRaised,
+            title = { Text("Your name", style = T.bar, color = Ink.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("As it shows on your bank account. Credits from your own accounts and deposits paying out then count as transfers, not income.", style = T.label, color = Ink.textSecondary)
+                    InkField(v, { v = it }, "Full name", Modifier.testTag("owner_name"))
+                }
+            },
+            confirmButton = { TextButton({ vm.setOwner(v); editOwner = false }, Modifier.testTag("owner_save")) { Text("Save", color = Ink.wealth) } },
+            dismissButton = { TextButton({ editOwner = false }) { Text("Cancel", color = Ink.textSecondary) } },
+        )
     }
     edit?.let { a ->
         var v by remember(a.id) { mutableStateOf(a.vpa ?: "") }

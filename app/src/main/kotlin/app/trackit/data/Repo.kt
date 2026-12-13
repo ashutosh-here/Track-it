@@ -110,9 +110,17 @@ object Settings {
     const val R2_CLEANUP = "r2_cleanup"
     const val R3_CLEANUP = "r3_cleanup"
     const val R3_INCOME_SEEDED = "r3_income_seeded"
+    // Round 4.
+    /** The owner's name as banks show it, so money from their own accounts is not income (R4-1). */
+    const val OWNER_NAME = "owner_name"
+    const val R4_FIX = "r4_fix"
+    /** The first day the app saved a net worth point itself; history before it is rebuilt (R4-3). */
+    const val FIRST_DAY = "first_day"
 }
 
 class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
+    /** What the main screens were showing, so a tab switch keeps the period (round 4). */
+    val memory = ScreenMemory()
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
     private suspend fun <T> tx(block: suspend () -> T): T = io { db.withTransaction { block() } }
 
@@ -171,6 +179,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         }
         ensureRound2()
         ensureRound3()
+        ensureRound4()
     }
 
     // ---------- categories and tags (CT-*) ----------
@@ -419,7 +428,10 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
             if (catId != null && catId != misc && t.categoryFromSource && !t.payeeIsPlaceholder) learnNow(PayeeKeys.keysFor(t.payee), catId, tagIds, now)
             added++
         }
-        ImportResult(added, dup, newCats, newTags, db.accounts().all().size - accountsBefore, linked)
+        // SMS saved before the import on an account the export names differently, and own money typed as income (R4).
+        val merged = mergeSmsCopiesNow()
+        repairOwnMoneyNow()
+        ImportResult(added, dup, newCats, newTags, db.accounts().all().size - accountsBefore, linked + merged)
     }
 
     // ---------- plan (PL-*) ----------

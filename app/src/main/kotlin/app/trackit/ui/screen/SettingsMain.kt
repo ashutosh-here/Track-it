@@ -42,12 +42,14 @@ fun SettingsGroup(title: String, rows: List<SettingsRow>) {
 }
 
 /** What the Settings list shows on each row, worked out by its route. */
-data class SettingsFacts(val budget: String, val sms: String, val backup: String, val hide: String)
+data class SettingsFacts(val budget: String, val sms: String, val backup: String, val hide: String, val plan: String = "Take-home, spending and investing · tap to set")
 
 @Composable
 fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, facts: SettingsFacts, onHide: () -> Unit, safety: @Composable () -> Unit = {}) {
     ScreenFrame(top = { Bar3("Settings", back) }) {
         SettingsGroup("Your money", listOf(
+            // Round 4: the take-home pay and the spend and invest amounts from setup, editable any time.
+            SettingsRow("wallet", "Monthly plan", facts.plan, SetColors.green) { go(Routes.SETUP_PLAN + "?edit=true") },
             SettingsRow("bank", "Accounts", "Banks, cards, cash · names, merge, delete", SetColors.blue) { go(Routes.ACCOUNTS) },
             SettingsRow("pie", "Categories and tags", "Spending and income categories, your tags", SetColors.amber) { go(Routes.CATEGORIES) },
             SettingsRow("sliders", "Budget", facts.budget, SetColors.green) { go(Routes.PLAN) },

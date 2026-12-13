@@ -267,4 +267,5 @@ interface SnapshotDao {
     @Upsert fun put(s: NetWorthSnapshotEntity)
     @Query("SELECT * FROM networth_snapshot ORDER BY date") fun all(): List<NetWorthSnapshotEntity>
     @Query("SELECT * FROM networth_snapshot ORDER BY date") fun observeAll(): Flow<List<NetWorthSnapshotEntity>>
+    @Query("DELETE FROM networth_snapshot WHERE date < :date") fun deleteBefore(date: String)
 }

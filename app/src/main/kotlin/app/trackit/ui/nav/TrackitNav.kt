@@ -69,12 +69,20 @@ import app.trackit.ui.theme.Ink
 import app.trackit.ui.theme.T
 import kotlinx.coroutines.launch
 
+/** The tab whose page this route is, or null for any other page. */
+fun tabFor(route: String): Tab? = when (route) {
+    Routes.HOME -> Tab.HOME; Routes.SPENDS -> Tab.SPENDS; Routes.WEALTH -> Tab.WEALTH; Routes.INSIGHTS -> Tab.INSIGHTS
+    else -> null
+}
+
 fun NavHostController.tab(t: Tab) {
     val route = when (t) { Tab.HOME -> Routes.HOME; Tab.SPENDS -> Routes.SPENDS; Tab.WEALTH -> Routes.WEALTH; Tab.INSIGHTS -> Routes.INSIGHTS }
+    // Round 4: a tap on the tab that is already open does nothing, and tabs no longer save and restore whole back
+    // stacks, which could leave a tap on Home doing nothing. What each tab shows is kept in Repo.memory instead.
+    if (currentDestination?.route == route) return
     navigate(route) {
-        popUpTo(Routes.HOME) { saveState = true }
+        popUpTo(Routes.HOME)
         launchSingleTop = true
-        restoreState = true
     }
 }
 
@@ -100,10 +108,12 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     fun onMain(f: () -> Unit) { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) f() else main.post(f) }
     val back: () -> Unit = { onMain { if (!nav.popBackStack()) nav.navigate(Routes.HOME) } }
-    val go: (String) -> Unit = { r -> onMain { nav.navigate(r) } }
-    val tab: (Tab) -> Unit = { nav.tab(it) }
+    // Round 4: a link to a tab's own page (Home's budget card, "All", Insights rows) goes the way a tab tap does, so the
+    // tab pages never pile up on each other and a later tap on Home always lands on Home.
+    val go: (String) -> Unit = { r -> onMain { tabFor(r)?.let { nav.tab(it) } ?: nav.navigate(r) } }
+    val tab: (Tab) -> Unit = { t -> onMain { nav.tab(t) } }
     LaunchedEffect(open) {
-        if (open != null && s == Routes.HOME) { nav.navigate(open); opened() }
+        if (open != null && s == Routes.HOME) { go(open); opened() }
     }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()

@@ -84,7 +84,7 @@ data class InsightsState(
 /** Insights (R3-27, design 14): spent each month with average, saved and budget; where the money goes; top payees. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class InsightsVm(val repo: Repo) : ViewModel() {
-    private val period = MutableStateFlow<Period>(Period.LastMonths(6))
+    private val period = repo.memory.insightsPeriod
     val hide: StateFlow<HideState> = repo.observeHide().stateIn(viewModelScope, SharingStarted.Eagerly, HideState(false, true, true, false))
 
     val state: StateFlow<InsightsState?> = period.flatMapLatest { p ->

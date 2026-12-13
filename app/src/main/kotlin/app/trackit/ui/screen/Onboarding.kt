@@ -37,6 +37,9 @@ import app.trackit.core.axio.AxioReader
 import app.trackit.core.axio.ImportPlan
 import app.trackit.core.axio.NotAnAxioExport
 import app.trackit.data.Repo
+import app.trackit.data.Settings
+import app.trackit.data.ownMoneyRules
+import app.trackit.data.saveOwnerName
 import app.trackit.ui.component.BottomActions
 import app.trackit.ui.component.Divider
 import app.trackit.ui.component.InkCard
@@ -130,7 +133,10 @@ class ImportVm(private val repo: Repo) : ViewModel() {
                     val existing = repo.existingCategoryNames()
                     val learned = HashMap<String, String?>()
                     for (r in file.rows) if (r.place !in learned) learned[r.place] = repo.learnedCategoryName(r.place)
-                    AxioMapper.plan(file, existing) { learned[it] }
+                    // The export's "Name" line is the owner as banks show them: kept, so their own money is not income (R4-1).
+                    if (file.owner != null && repo.setting(Settings.OWNER_NAME) == null) repo.saveOwnerName(file.owner)
+                    val (owner, vpas) = repo.ownMoneyRules()
+                    AxioMapper.plan(file, existing, owner ?: file.owner, vpas) { learned[it] }
                 }
                 val (ask, cats) = withContext(Dispatchers.IO) {
                     val matches = repo.accountMatches(plan)

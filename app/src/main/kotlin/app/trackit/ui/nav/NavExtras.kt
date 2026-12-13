@@ -61,11 +61,20 @@ fun SettingsRoute(c: AppContainer, go: (String) -> Unit, back: () -> Unit) {
     val budget by androidx.compose.runtime.produceState<app.trackit.core.model.Money?>(null, s) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.repo.monthlyBase(s, c.repo.today(), app.trackit.core.model.Money.ZERO) }
     }
+    val plan by androidx.compose.runtime.produceState<app.trackit.core.plan.MonthPlan?>(null, s) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            app.trackit.core.plan.PlanMath.planFor(java.time.YearMonth.from(c.repo.today()), c.repo.plans())
+        }
+    }
     val senders = s[app.trackit.data.Settings.SMS_SENDERS]?.split(',')?.count { it.isNotBlank() } ?: 0
     val facts = app.trackit.ui.screen.SettingsFacts(
         budget = budget?.takeIf { it.paise > 0 }?.let { app.trackit.core.format.Rupees.format(it) + " a month" } ?: "Not set · tap to set one",
         sms = when { s[app.trackit.data.Settings.SMS_ENABLED] == "0" -> "Off"; senders == 0 -> "Which banks to read"; else -> "Which banks to read · $senders on" },
         backup = app.trackit.ui.screen.backupLine(c, s),
+        plan = plan?.let { p ->
+            val f = app.trackit.core.format.Rupees::format
+            "Take-home ${f(p.income)} · spend ${f(p.cap)} · invest ${f(app.trackit.core.model.Money(p.income.paise * p.investPct / 100))}"
+        } ?: "Take-home, spending and investing · tap to set",
         hide = listOfNotNull("wealth".takeIf { h.wealth }, "spends".takeIf { h.spends }, "transactions".takeIf { h.txns })
             .joinToString(", ").replaceFirstChar { it.uppercase() }.ifBlank { "Nothing is hidden" } + if (h.on) " · hidden now" else "",
     )

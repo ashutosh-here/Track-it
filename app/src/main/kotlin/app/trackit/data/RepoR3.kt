@@ -5,6 +5,7 @@ import app.trackit.core.accounts.AccountKey
 import app.trackit.core.accounts.KnownAccount
 import app.trackit.core.categorise.CategoryLooks
 import app.trackit.core.insights.NetWorth
+import app.trackit.core.wealth.WorthHistory
 import app.trackit.core.model.AccountKind
 import app.trackit.core.model.CategoryKind
 import app.trackit.core.model.Money
@@ -256,45 +257,85 @@ fun Repo.monthlyBase(settings: Map<String, String>, today: LocalDate, average: M
 }
 
 /** What one transaction did to net worth: income and refunds add, spends take away, moves change nothing. */
-private fun flow(t: TxnEntity): Long = when (t.type) {
-    TxnType.INCOME, TxnType.REFUND -> t.amountPaise
-    TxnType.EXPENSE -> -t.amountPaise
-    else -> 0L
-}
-
 /**
- * Net worth at each month end since the first transaction (R3-42), worked back from today's figure: the net worth then
- * is today's minus the money that came in and went out since. Saved once per missing month; days the app recorded
- * itself are never replaced.
+ * Net worth at each month end before the app was first opened (R3-42, R4-3), rebuilt from known balances by
+ * [WorthHistory]: SMS balance lines and balances set by hand for banks, cash and card dues worked back from now, and
+ * investments at their recorded values. Months with no known balance are left out. Points the app saved itself from
+ * its first day on are kept; everything before that day is rebuilt each time, so a wrong older point goes away.
  */
 suspend fun Repo.backfillHistory(): Int = r3io {
     val txns = db.txns().all()
     if (txns.isEmpty()) return@r3io 0
     val today = clock.today()
-    val now = NetWorth.total(netWorthPartsNow()).paise
-    val have = db.snapshots().all().map { it.date }.toHashSet()
-    val first = clock.dateTime(txns.minOf { it.atMillis }).toLocalDate()
-    var m = YearMonth.from(first)
-    val last = YearMonth.from(today).minusMonths(1)
-    var n = 0
-    val sorted = txns.sortedBy { it.atMillis }
-    while (!m.isAfter(last)) {
-        val end = m.atEndOfMonth()
-        val key = end.toString()
-        if (key !in have) {
-            val cut = clock.millis(end.plusDays(1).atStartOfDay())
-            val since = sorted.filter { it.atMillis >= cut }.sumOf(::flow)
-            db.snapshots().put(NetWorthSnapshotEntity(key, now - since))
-            n++
+    val snaps = db.snapshots().all()
+    val firstDay = db.settings().get(Settings.FIRST_DAY)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?: snaps.map { LocalDate.parse(it.date) }.filter { it != YearMonth.from(it).atEndOfMonth() }.minOrNull()
+        ?: today
+    db.settings().put(SettingEntity(Settings.FIRST_DAY, firstDay.toString()))
+
+    val cash = cashId()
+    val accounts = db.accounts().all().filter { !it.archived && it.includeInNetWorth }
+    val known = knownAccounts()
+    val txnById = txns.associateBy { it.id }
+    val readings = HashMap<Long, MutableList<WorthHistory.Reading>>()
+    for (r in db.sms().all()) {
+        val bal = r.balancePaise ?: continue
+        if (r.instrument == "CREDIT_CARD") continue
+        val t = r.txnId?.let { txnById[it] }
+        val id = t?.let { if (it.type.isMove && r.type != TxnType.EXPENSE) it.toAccountId else it.accountId }
+            ?: r.bank?.let { b ->
+                when (val m = app.trackit.core.accounts.AccountMatcher.match(app.trackit.core.accounts.AccountKey(b, AccountKind.BANK, r.last4), known)) {
+                    is app.trackit.core.accounts.AccountMatch.Exact -> m.id
+                    is app.trackit.core.accounts.AccountMatch.Fits -> m.id
+                    else -> null
+                }
+            } ?: continue
+        readings.getOrPut(id) { ArrayList() } += WorthHistory.Reading(r.receivedAt, bal)
+    }
+    val firstUse = HashMap<Long, Long>()
+    for (t in txns) for (id in listOfNotNull(t.accountId, t.toAccountId)) firstUse[id] = minOf(firstUse[id] ?: Long.MAX_VALUE, t.atMillis)
+
+    val banks = ArrayList<WorthHistory.Bank>()
+    val worked = ArrayList<WorthHistory.Worked>()
+    for (a in accounts) {
+        when {
+            a.id == cash -> if (a.balanceAt != null) worked += WorthHistory.Worked(
+                cashBalanceNow().paise, clock.nowMillis(),
+                txns.map { it.atMillis to cashDelta(it, cash).paise }.filter { it.second != 0L },
+            )
+            a.kind == AccountKind.CREDIT_CARD -> if (a.balancePaise != null && a.balanceSource == "HAND") worked += WorthHistory.Worked(
+                a.balancePaise, a.balanceAt ?: clock.nowMillis(),
+                txns.map { it.atMillis to -cashDelta(it, a.id).paise }.filter { it.second != 0L }, owed = true,
+            )
+            a.balancePaise == null -> Unit
+            else -> banks += WorthHistory.Bank(
+                (readings[a.id].orEmpty() + listOfNotNull(a.balanceAt?.let { WorthHistory.Reading(it, a.balancePaise) })).distinct(),
+                firstUse[a.id],
+            )
         }
+    }
+    val values = db.wealth().values().groupBy { it.holdingId }
+    val holdings = db.wealth().holdings().filter { !it.archived }.mapNotNull { h ->
+        values[h.id]?.map { LocalDate.parse(it.date) to it.valuePaise }?.takeIf { it.isNotEmpty() }?.let(WorthHistory::Holding)
+    }
+
+    val first = clock.dateTime(txns.minOf { it.atMillis }).toLocalDate()
+    val cuts = ArrayList<Pair<LocalDate, Long>>()
+    var m = YearMonth.from(first)
+    while (true) {
+        val end = m.atEndOfMonth()
+        if (!end.isBefore(firstDay) || !end.isBefore(today)) break
+        cuts += end to clock.millis(end.plusDays(1).atStartOfDay())
         m = m.plusMonths(1)
     }
-    n
+    val points = WorthHistory.points(cuts, banks, worked, holdings)
+    db.withTransaction {
+        db.snapshots().deleteBefore(firstDay.toString())
+        for ((d, v) in points) db.snapshots().put(NetWorthSnapshotEntity(d.toString(), v))
+    }
+    points.size
 }
 
-// ---------- account details for the round 3 sheets (R3-21, R3-24) ----------
-
-/** The balance the latest bank SMS for this account gave, and its day, for "Last SMS balance … Use it". */
 suspend fun Repo.lastSmsBalance(accountId: Long): Pair<Money, LocalDate>? = r3io {
     db.sms().all().asSequence()
         .filter { it.balancePaise != null && it.txnId != null }
