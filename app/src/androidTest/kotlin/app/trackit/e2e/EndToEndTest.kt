@@ -101,6 +101,8 @@ import org.junit.runners.MethodSorters
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
+import app.trackit.core.moves.MoveItem
+import app.trackit.core.moves.Moves
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -266,8 +268,8 @@ class EndToEndTest {
     private fun spent(p: Period) = txns().filter { inRange(it, p) }.let { l -> l.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountPaise } - l.filter { it.type == TxnType.REFUND }.sumOf { it.amountPaise } }
     private fun cameIn(p: Period) = txns().filter { inRange(it, p) && it.type == TxnType.INCOME }.sumOf { it.amountPaise }
     // R5-3: a move seen from both accounts counts once, as the app shows it.
-    private fun moved(p: Period) = app.trackit.core.moves.Moves.summarise(txns().filter { inRange(it, p) && it.type.isMove }.map {
-        app.trackit.core.moves.MoveItem(it.id, c.clock.dateTime(it.atMillis).toLocalDate(), it.type, Money(it.amountPaise), it.accountId, it.toAccountId)
+    private fun moved(p: Period) = Moves.summarise(txns().filter { inRange(it, p) && it.type.isMove }.map {
+        MoveItem(it.id, c.clock.dateTime(it.atMillis).toLocalDate(), it.type, Money(it.amountPaise), it.accountId, it.toAccountId)
     }).total.paise
 
     private fun notes(): List<StatusBarNotification> = nm.activeNotifications.filter { it.tag == "txn" }

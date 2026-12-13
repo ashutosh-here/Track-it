@@ -36,6 +36,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.trackit.core.format.Rupees
 import app.trackit.core.insights.MoneyItem
+import app.trackit.core.insights.Analysis
+import app.trackit.core.insights.SpendItem
 import app.trackit.core.insights.MonthSummary
 import app.trackit.core.model.Money
 import app.trackit.core.period.Period
@@ -79,6 +81,16 @@ data class InsightsState(
     val budget: Money,
     val goes: List<GoesLine>,
     val cats: Map<Long, CategoryEntity>,
+    /** R5-9: each month's categories, biggest first, for the month picked on the bars. */
+    val monthCats: Map<YearMonth, List<Pair<Long?, Long>>> = emptyMap(),
+    val pace: Analysis.Pace? = null,
+    val trendMonth: YearMonth = YearMonth.from(today),
+    val trends: List<Analysis.Trend> = emptyList(),
+    val week: List<Analysis.DayStat> = emptyList(),
+    val split: Analysis.WeekSplit? = null,
+    val parts: List<Analysis.PartStat> = emptyList(),
+    val untimed: Int = 0,
+    val together: List<Analysis.Together> = emptyList(),
 )
 
 /** Insights (R3-27, design 14): spent each month with average, saved and budget; where the money goes; top payees. */
@@ -90,8 +102,16 @@ class InsightsVm(val repo: Repo) : ViewModel() {
     val state: StateFlow<InsightsState?> = period.flatMapLatest { p ->
         val today = repo.today()
         val r = p.range(today)
-        combine(repo.observeRange(r.from, r.to), repo.observeCategories(), repo.observeRecurring(), repo.observeSettings()) { t, c, rec, s -> InsQuad(t, c, rec, s) }
-            .mapLatest { (txns, cats, rec, settings) ->
+        val trendMonth = YearMonth.from(if (r.to.isAfter(today)) today else r.to)
+        val from = minOf(r.from, trendMonth.minusMonths(3).atDay(1))
+        combine(repo.observeRange(from, r.to), repo.observeCategories(), repo.observeRecurring(), repo.observeSettings()) { t, c, rec, s -> InsQuad(t, c, rec, s) }
+            .mapLatest { (allTxns, cats, rec, settings) ->
+                val spendItems = allTxns.mapNotNull {
+                    val sign = when (it.txn.type) { app.trackit.core.model.TxnType.EXPENSE -> 1; app.trackit.core.model.TxnType.REFUND -> -1; else -> 0 }
+                    if (sign == 0) null else SpendItem(repo.clock.dateTime(it.txn.atMillis), sign * it.txn.amountPaise, it.txn.payee, it.txn.categoryId)
+                }
+                val inPeriod = spendItems.filter { !it.at.toLocalDate().isBefore(r.from) && !it.at.toLocalDate().isAfter(r.to) }
+                val txns = allTxns.filter { val d = repo.clock.dateTime(it.txn.atMillis).toLocalDate(); !d.isBefore(r.from) && !d.isAfter(r.to) }
                 val items = txns.map { MoneyItem(repo.clock.dateTime(it.txn.atMillis).toLocalDate(), Money(it.txn.amountPaise), it.txn.type, it.txn.payee, it.txn.categoryId) }
                 val sum = MonthSummary.of(items, r.from, today)
                 val byId = cats.associateBy { it.id }
@@ -118,7 +138,17 @@ class InsightsVm(val repo: Repo) : ViewModel() {
                     if (inv.paise > 0) add(GoesLine("inv", "Investments", list(names(RecurringKind.INVESTMENT), ""), inv, "a month", "trend", Ink.wealth))
                     if (other.paise > 0) add(GoesLine("other", "Everything else", list(otherNames, ""), other, "a month", "pie", Ink.spend))
                 }
-                InsightsState(p, today, sum, budget, goes, byId)
+                val monthCats = inPeriod.groupBy { YearMonth.from(it.at) }.mapValues { (_, l) ->
+                    l.groupBy { it.categoryId }.map { (k, v) -> k to v.sumOf { it.paise } }.filter { it.second > 0 }.sortedByDescending { it.second }
+                }
+                val week = Analysis.byWeekday(inPeriod, r.from, if (r.to.isAfter(today)) today else r.to)
+                val cur = YearMonth.from(today)
+                val pace = if (budget.paise > 0 && !r.to.isBefore(today) && !r.from.isAfter(today)) Analysis.pace(spendItems, cur, today, budget.paise) else null
+                InsightsState(
+                    p, today, sum, budget, goes, byId, monthCats, pace, trendMonth,
+                    Analysis.trends(spendItems, trendMonth, dayOfMonth = if (trendMonth == cur) today.dayOfMonth else null).take(8),
+                    week, Analysis.weekSplit(week), Analysis.byDayPart(inPeriod), Analysis.untimed(inPeriod), Analysis.together(inPeriod),
+                )
             }
     }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -149,6 +179,8 @@ fun InsightsScreen(
     var allPayees by remember { mutableStateOf(false) }
     val hidden = h.hideSpends
     fun m(x: Money) = moneyText(x, hidden)
+    /** Whole rupees, for averages and analysis figures. */
+    fun r(paise: Long) = moneyText(Money(Math.round(paise / 100.0) * 100), hidden)
     MainFrame(Tab.INSIGHTS, tab, onAdd = { go(Routes.add()) }, top = {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -166,10 +198,30 @@ fun InsightsScreen(
             EmptyNote("Insights show once some spends are in.")
             return@MainFrame
         }
+        val cur = YearMonth.from(st.today)
+        fun catName(id: Long?) = id?.let { st.cats[it]?.name } ?: "No category"
+        fun catColor(id: Long?) = id?.let { st.cats[it] }?.let { colorOf(it.color) } ?: Ink.textSecondary
+        fun drill(id: Long?, m: YearMonth) = go(Routes.drill("cat", id ?: 0L, Period.Month(m)))
+
+        // ---- Spent each month: tap a month for its categories (R5-9) ----
+        var pickedMonth by remember(st.period) { mutableStateOf<String?>(null) }
         RowsCard(Modifier.testTag("spent_each_month")) {
             Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Spent each month", style = T.label, color = Ink.textSecondary)
-                MonthBars(sum.bars.takeLast(12), st.budget, YearMonth.from(st.today), Modifier.fillMaxWidth().height(150.dp))
+                val bars = sum.bars.takeLast(24).map { (m, v) -> TapBar(mon.format(m), v, m.toString(), faint = m == cur) }
+                TapBars(bars, pickedMonth, { b -> pickedMonth = if (pickedMonth == b.key) null else b.key }, hidden, Ink.warning,
+                    line = st.budget.takeIf { !it.isZero }, tag = "ins_months")
+                val pm = pickedMonth?.let { YearMonth.parse(it) }
+                if (pm != null) {
+                    val total = sum.bars.firstOrNull { it.first == pm }?.second ?: Money.ZERO
+                    val vs = if (st.budget.isZero) null else (st.budget - total).let { d -> if (d.isNegative) "${m(-d)} over the ${m(st.budget)} budget" else "${m(d)} under the ${m(st.budget)} budget" }
+                    PickedLine(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH).format(pm), m(total), vs) { pickedMonth = null }
+                    HBars(
+                        (st.monthCats[pm] ?: emptyList()).take(6).map { (id, v) -> HBar(catName(id), Money(v), null, catColor(id), (id ?: 0L).toString()) },
+                        hidden, onTap = { b -> drill(b.key.toLong().takeIf { it != 0L }, pm) }, tag = "ins_month_cats",
+                    )
+                    app.trackit.ui.component.LinkButton("Open ${mon.format(pm)} in full", { go(Routes.months(pm)) })
+                }
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
                     Stat3("Average", m(sum.average), Ink.text, Modifier.weight(1f))
                     VLine2()
@@ -179,6 +231,107 @@ fun InsightsScreen(
                 }
             }
         }
+
+        // ---- This month against the budget ----
+        st.pace?.let { pc ->
+            Caption("This month against your budget")
+            RowsCard(Modifier.testTag("ins_budget")) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(r(pc.spent), style = T.amount, color = Ink.text, modifier = Modifier.weight(1f))
+                        Text("of ${r(pc.budget)}", style = T.small, color = Ink.textMuted)
+                    }
+                    PaceBar(pc)
+                    val left = Money(pc.left)
+                    Text(
+                        (if (left.isNegative) "${m(-left)} over the budget. " else "${m(left)} left, about ${r(pc.perDayLeft)} a day. ") +
+                            "Day ${pc.day} of ${pc.daysInMonth}. At this pace the month ends near ${r(pc.projected)}.",
+                        style = T.small, color = if (pc.ahead) Ink.warning else Ink.textSecondary, modifier = Modifier.testTag("ins_pace"),
+                    )
+                }
+            }
+        }
+
+        // ---- Categories against their usual month ----
+        if (st.trends.isNotEmpty()) {
+            Caption("${java.time.format.DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH).format(st.trendMonth)} against the usual month")
+            RowsCard(Modifier.testTag("ins_trends")) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HBars(st.trends.map { t ->
+                        val ch = t.changePct
+                        val sub = when {
+                            t.usual <= 0 -> "New this month"
+                            ch == null -> ""
+                            ch >= 10 -> "Up $ch% on the usual ${r(t.usual)}"
+                            ch <= -10 -> "Down ${-ch}% on the usual ${r(t.usual)}"
+                            else -> "About the usual ${r(t.usual)}"
+                        } + if (st.trendMonth == cur && t.usual > 0) " (by pace)" else ""
+                        HBar(catName(t.categoryId), Money(t.now), sub, if ((ch ?: 0) >= 10 || t.usual <= 0) Ink.warning else catColor(t.categoryId), (t.categoryId ?: 0L).toString())
+                    }, hidden, onTap = { b -> drill(b.key.toLong().takeIf { it != 0L }, st.trendMonth) }, tag = "ins_trend_bars")
+                    Text("Usual is the average of the 3 months before. Tap a category to see its spends.", style = T.small, color = Ink.textMuted)
+                }
+            }
+        }
+
+        // ---- Weekdays and weekends ----
+        st.split?.takeIf { st.week.any { it.total > 0 } }?.let { sp ->
+            var pickedDay by remember(st.period) { mutableStateOf<String?>(null) }
+            Caption("Weekdays and weekends")
+            RowsCard(Modifier.testTag("ins_week")) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                        Stat3("Weekday", r(sp.weekdayPerDay) + "/day", Ink.text, Modifier.weight(1f))
+                        VLine2()
+                        Stat3("Weekend", r(sp.weekendPerDay) + "/day", Ink.text, Modifier.weight(1f))
+                    }
+                    sp.weekendMorePct?.let { pct ->
+                        Text(if (pct >= 0) "A weekend day costs $pct% more than a weekday." else "A weekend day costs ${-pct}% less than a weekday.", style = T.small, color = Ink.textSecondary, modifier = Modifier.testTag("ins_week_line"))
+                    }
+                    TapBars(st.week.map { d -> TapBar(d.day.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH), Money(d.perDay), d.day.name) },
+                        pickedDay, { b -> pickedDay = if (pickedDay == b.key) null else b.key }, hidden, Ink.spend, height = 120.dp, tag = "ins_week_bars")
+                    pickedDay?.let { k ->
+                        val d = st.week.first { it.day.name == k }
+                        val name = d.day.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
+                        PickedLine("${name}s: ${d.count} spends on ${d.days} days", r(d.total),
+                            "About ${r(d.perDay)} a ${name.lowercase(Locale.ENGLISH).replaceFirstChar { it.uppercase() }}" + (d.topCategory?.let { ", mostly ${catName(it)}" } ?: "")) { pickedDay = null }
+                    }
+                }
+            }
+        }
+
+        // ---- Time of day ----
+        if (st.parts.any { it.total > 0 }) {
+            var pickedPart by remember(st.period) { mutableStateOf<String?>(null) }
+            Caption("Time of day")
+            RowsCard(Modifier.testTag("ins_daypart")) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HBars(st.parts.map { pt -> HBar(pt.part.label, Money(pt.total), "${pt.sharePct}% · ${pt.count} spends · ${pt.part.hours}", Ink.spend, pt.part.name) },
+                        hidden, onTap = { b -> pickedPart = if (pickedPart == b.key) null else b.key }, selected = pickedPart, tag = "ins_daypart_bars")
+                    pickedPart?.let { k ->
+                        val pt = st.parts.first { it.part.name == k }
+                        PickedLine("${pt.part.label}: top payees", r(pt.total),
+                            pt.topPayees.joinToString(", ") { (n, v) -> "$n ${r(v)}" }.ifBlank { "No spends" }) { pickedPart = null }
+                    }
+                    if (st.untimed > 0) Text("${st.untimed} imported spends have no time of day and are left out here.", style = T.small, color = Ink.textMuted)
+                }
+            }
+        }
+
+        // ---- How categories relate ----
+        if (st.together.isNotEmpty()) {
+            Caption("Often on the same day")
+            RowsCard(Modifier.testTag("ins_together")) {
+                RowsOf(st.together) { t ->
+                    Row3(
+                        "${catName(t.a)} and ${catName(t.b)}",
+                        "Together on ${t.days} of the ${t.ofDays} days with ${if (t.ofDays == t.days) "either" else "the rarer one"}",
+                        lead = { Tile(st.cats[t.a]?.icon?.ifBlank { "dots" } ?: "dots", catColor(t.a)) },
+                        onClick = { go(Routes.drill("cat", t.a, st.period)) },
+                    ) { Text("${t.days} days", style = T.amountS, color = Ink.text, maxLines = 1) }
+                }
+            }
+        }
+
         if (st.goes.isNotEmpty()) {
             Caption("Where the money goes")
             RowsCard(Modifier.testTag("where_money_goes")) {
@@ -195,18 +348,29 @@ fun InsightsScreen(
             }
         }
         if (sum.payees.isNotEmpty()) {
-            Caption("Top payees", if (sum.payees.size > 3) (if (allPayees) "Fewer" else "All") else null, onLink = { allPayees = !allPayees })
+            Caption("Top payees", if (sum.payees.size > 5) (if (allPayees) "Fewer" else "All") else null, onLink = { allPayees = !allPayees })
             RowsCard(Modifier.testTag("top_payees")) {
-                RowsOf(sum.payees.take(if (allPayees) 15 else 3)) { p ->
-                    val c = p.categoryId?.let { st.cats[it] }
-                    Row3(
-                        p.name, if (p.count == 1) "1 spend" else "${p.count} spends",
-                        lead = { if (c != null) Tile(c.icon.ifBlank { "dots" }, colorOf(c.color)) else LetterAvatar(p.name, Ink.textSecondary, 36.dp) },
-                        onClick = { go(Routes.search(p.name)) },
-                    ) { Text(m(p.total), style = T.amount, color = Ink.text, maxLines = 1) }
+                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+                    HBars(sum.payees.take(if (allPayees) 15 else 5).map { p ->
+                        HBar(p.name, p.total, if (p.count == 1) "1 spend" else "${p.count} spends", p.categoryId?.let { catColor(it) } ?: Ink.spend, p.name)
+                    }, hidden, onTap = { b -> go(Routes.search(b.key)) }, tag = "ins_payees")
                 }
             }
         }
+    }
+}
+
+/** This month's spend against the budget, with a mark where an even pace would be today (R5-9). */
+@Composable
+private fun PaceBar(p: Analysis.Pace) {
+    val frac = if (p.budget <= 0) 0f else (p.spent.toFloat() / p.budget).coerceIn(0f, 1f)
+    val mark = if (p.budget <= 0) 0f else (p.expectedByNow.toFloat() / p.budget).coerceIn(0f, 1f)
+    Canvas(Modifier.fillMaxWidth().height(14.dp).semantics { contentDescription = "Spent ${(frac * 100).toInt()}% of the budget, day ${p.day} of ${p.daysInMonth}" }) {
+        val r = CornerRadius(size.height / 2)
+        drawRoundRect(Ink.surfaceRaised, cornerRadius = r)
+        drawRoundRect(if (p.ahead) Ink.warning else Ink.wealth, size = Size(size.width * frac, size.height), cornerRadius = r)
+        val x = size.width * mark
+        drawRect(Ink.text, Offset(x - 1.dp.toPx(), -2.dp.toPx()), Size(2.dp.toPx(), size.height + 4.dp.toPx()))
     }
 }
 

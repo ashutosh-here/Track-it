@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -110,7 +112,16 @@ fun BreakdownScreen(s: BreakdownState, period: (Period) -> Unit, back: () -> Uni
             Stat("Came in", s.b.cameIn, Ink.wealth, Modifier.weight(1f))
             Stat("Avg a month", s.b.perMonthAverage, Ink.text, Modifier.weight(1f))
         }
-        if (s.months.size > 1) MonthBars(s.months)
+        if (s.months.size > 1) {
+            var picked by remember(s.period) { mutableStateOf<String?>(null) }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                app.trackit.ui.component.TapBars(
+                    s.months.map { (l, v) -> app.trackit.ui.component.TapBar(l, v) }, picked, { b -> picked = if (picked == b.key) null else b.key }, false,
+                    height = 120.dp, tag = "breakdown_bars",
+                )
+                picked?.let { k -> s.months.firstOrNull { it.first == k }?.let { (l, v) -> app.trackit.ui.component.PickedLine("Spent in $l", Rupees.format(v)) { picked = null } } }
+            }
+        }
         Segmented(listOf("Categories", "Tags", "Accounts"), tab, { tab = it })
         val lines = when (tab) { 0 -> s.categories; 1 -> s.tags; else -> s.accounts }
         if (lines.isEmpty()) EmptyNote("No spending in this period.")
@@ -128,22 +139,6 @@ private fun Stat(label: String, m: Money, color: Color, modifier: Modifier) {
     Column(modifier.clip(RoundedCornerShape(16.dp)).background(Ink.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = T.label, color = Ink.textSecondary, maxLines = 1)
         Amount(m, T.amountS, color)
-    }
-}
-
-@Composable
-private fun MonthBars(months: List<Pair<String, Money>>) {
-    val max = months.maxOf { it.second.paise }.coerceAtLeast(1)
-    Row(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(16.dp)).background(Ink.surface).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-        for ((label, m) in months) {
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                val f = (m.paise.coerceAtLeast(0).toFloat() / max).coerceIn(0.03f, 1f)
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                    Box(Modifier.fillMaxWidth().fillMaxHeight(f).clip(RoundedCornerShape(6.dp)).background(Ink.spend.copy(alpha = 0.8f)))
-                }
-                Text(label, style = T.small, color = Ink.textMuted, modifier = Modifier.padding(top = 4.dp))
-            }
-        }
     }
 }
 
