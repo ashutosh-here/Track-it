@@ -185,7 +185,7 @@ class SpendsVm(val repo: Repo) : ViewModel() {
             app.trackit.core.moves.Moves.summarise(moves.map {
                 app.trackit.core.moves.MoveItem(it.txn.id, clock.dateTime(it.txn.atMillis).toLocalDate(), it.txn.type, Money(it.txn.amountPaise), it.txn.accountId, it.txn.toAccountId)
             }),
-            recent, dayGroups, txns.size,
+            recent = recent, all = dayGroups, count = txns.size,
         )
     }
 
