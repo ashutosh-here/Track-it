@@ -1,0 +1,5 @@
+01-Category-month.html: ok
+02-Insights-usual.html: ok
+03-Wealth-ask.html: ok
+04-Ask-SBI.html: ok
+05-Ask-setup.html: ok
