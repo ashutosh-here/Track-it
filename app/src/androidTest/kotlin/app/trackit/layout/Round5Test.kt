@@ -392,6 +392,8 @@ class Round5Test {
             c.repo.putSetting(Settings.BACKUP_ON, "1")
             c.repo.putSetting(Settings.BACKUP_TIME, "21:30")
             c.repo.putSetting(Settings.BACKUP_TO_FOLDER, "1")
+            // The daily job is only planned when there is somewhere to put the backup.
+            c.repo.putSetting(Settings.BACKUP_FOLDER, android.net.Uri.fromFile(File(tapp.filesDir, "picked-folder")).toString())
             BackupWorker.schedule(tapp)
         }
         val wm = WorkManager.getInstance(tapp)

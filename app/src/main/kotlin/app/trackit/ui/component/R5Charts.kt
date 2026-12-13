@@ -106,10 +106,13 @@ fun HBars(items: List<HBar>, hidden: Boolean, onTap: ((HBar) -> Unit)? = null, s
                     .semantics { contentDescription = "${i.label} ${Rupees.format(i.value)}"; this.selected = picked }.testTag("hbar_${i.key}"),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                // The amount keeps its room; the label and the line under it share what is left (layout check at 360 dp, font 1.3).
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(i.label, style = T.label, color = if (picked) Ink.text else Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    i.sub?.let { Text(it, style = T.small, color = Ink.textMuted, maxLines = 1, modifier = Modifier.padding(end = 8.dp)) }
-                    Text(if (hidden) "•••" else Rupees.format(i.value), style = T.amountS, color = Ink.text, maxLines = 1)
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(i.label, style = T.label, color = if (picked) Ink.text else Ink.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        i.sub?.takeIf { it.isNotBlank() }?.let { Text(it, style = T.small, color = Ink.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    }
+                    Text(if (hidden) "•••" else Rupees.format(i.value), style = T.amountS, color = Ink.text, maxLines = 1, softWrap = false)
                 }
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Ink.surfaceRaised)) {
                     Box(Modifier.fillMaxWidth((i.value.paise.coerceAtLeast(0).toFloat() / max).coerceIn(0.01f, 1f)).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(i.color))

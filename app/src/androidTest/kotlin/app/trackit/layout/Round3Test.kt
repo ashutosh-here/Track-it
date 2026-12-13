@@ -300,6 +300,8 @@ class Round3Test {
         val dupCount = runBlocking { c.db.txns().all().count { it.accountId == ids.dupCard } }
         show(Routes.accountEdit(ids.dupCard))
         tap(text = "Merge into another account")
+        // The line on what moves appears once the account's counts have loaded.
+        repeat(20) { if (!has("Moves ")) Thread.sleep(250) }
         item("R3-45", "Merge sheet says what moves", count("merge_sheet") >= 1 && has("Moves"), seen())
         tap(text = "Daily card")
         tap(text = "Merge")

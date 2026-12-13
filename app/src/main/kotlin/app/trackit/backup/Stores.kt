@@ -38,16 +38,23 @@ class BackupFolder(private val ctx: Context, private val root: DocumentFile) {
         var d = dir(dir(checkRoot(), DailyBackups.ROOT), DailyBackups.DIR)
         DailyBackups.monthDirs(day).forEach { d = dir(d, it) }
         val name = DailyBackups.fileName(day)
-        val f = d.findFile(name) ?: d.createFile(OCTET, name) ?: throw IOException("Could not make a file in the backup folder.")
+        val f = d.findFile(name) ?: create(d, name) ?: throw IOException("Could not make a file in the backup folder.")
         write(f, bytes)
         readme()
         return DailyBackups.path(day)
     }
 
+    /** Some folders add an extension to a new file's name; the name is set back so the file is exactly what was asked for. */
+    private fun create(d: DocumentFile, name: String): DocumentFile? {
+        val f = d.createFile(OCTET, name) ?: return null
+        if (f.name != name) runCatching { f.renameTo(name) }
+        return f
+    }
+
     private fun readme() {
         val top = dir(checkRoot(), DailyBackups.ROOT)
         if (top.findFile("README.txt") != null) return
-        val f = top.createFile(OCTET, "README.txt") ?: return
+        val f = create(top, "README.txt") ?: return
         runCatching { write(f, README.toByteArray()) }
     }
 
