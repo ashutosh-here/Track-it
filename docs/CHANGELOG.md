@@ -4,17 +4,22 @@ This file is updated at the end of every round, together with `REQUIREMENTS.md`,
 `TESTING.md` and the screens in `design/`. Anyone (person or agent) picking the work up should
 start here, then read the round's section in each doc.
 
-## Current state (updated 2026-12-13)
+## Current state (updated 2026-12-14)
 
-- **Round:** 6, built and tested on 2026-12-13 (every item passes; table under round 6 below).
+- **Round:** 7, built and tested on 2026-12-14 (every id passes; table under round 7 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.84, the round 6 build (CI run 49127056298). Round 5 was 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
+  is 0.1.91, the round 7 build (CI run 49348407913). Round 6 was 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
+- **Final results (run 49348407913):** round 7 gate passed, 34 of 34 ids with 60 phone checks and none
+  failing; end-to-end 139, Round 3 59, Round 4 19, Round 5 37, Round 6 10, all passing; the
+  fresh-install restore passes; the layout check passes on every screen at 411 and 360 dp with font
+  1.0 and 1.3; core and app unit tests pass; installs on Android 16 (4 KB and 16 KB pages) pass.
 - **Branch:** `main` only. No other branches or pull requests.
-- **What to read for round 6:** REQUIREMENTS §18 (R6-*), DESIGN §16 (with the bank number table),
-  TESTING §11, screens in `design/v6/`.
-- **What to read for round 5:** REQUIREMENTS §17 (R5-*), DESIGN §15, TESTING §10, screens in
-  `design/v5/` (built straight away at the owner's request, so they are the record, not a proposal).
+- **What to read for round 7:** REQUIREMENTS §19 (R7-*), DESIGN §17, TESTING §12, `docs/round7-ids.txt`,
+  `tools/r7_gate.py`, screens in `design/v7/` (as built) and canvas page "J · Round 7 · as built".
+- **What to read for round 6:** REQUIREMENTS §18 (R6-*), DESIGN §16, TESTING §11, screens in `design/v6/`.
+  Its ask-the-bank button was removed in round 7 (R7-11).
+- **What to read for round 5:** REQUIREMENTS §17 (R5-*), DESIGN §15, TESTING §10, screens in `design/v5/`.
 - **What to read for round 4:** REQUIREMENTS §16 (R4-*), DESIGN §14, TESTING §9, screens in `design/v4/`.
 - **What to read for round 3:** REQUIREMENTS §15 (R3-*), DESIGN §12 (research) and §13 (build
   notes), TESTING §8, screens in `design/v3/` (411 dp wide; `README.md` maps screens to R3 ids).
@@ -22,7 +27,6 @@ start here, then read the round's section in each doc.
   screens in `design/v2/` (`README.md` maps each screen to its R2 ids).
 - **Open items:** the one-time Google setup for Drive backup (`docs/DRIVE_SETUP.md`) and a private
   release key (both need the owner). Held at the owner's request: a restore check sent to his email.
-  Union Bank of India and Axis Bank balance numbers are not built in (not confirmable on their sites).
 
 ## How the repo is kept in sync
 
@@ -88,7 +92,7 @@ before the build was published.
 none (now a dashed line), and the wealth detail rows repeated the type and cut off ("Fixed deposit ·
 Same day, with a pe…"); they now show only what the group doesn't already say.
 
-**Results (run 49340709833, before the last two screen fixes):** round 7 gate passed, 34 of 34 ids,
+**Results (run 49340709833, before the last two screen fixes; the final run 49348407913 gave the same counts):** round 7 gate passed, 34 of 34 ids,
 60 phone checks, 0 failing. End-to-end 139 of 139, Round 3 59, Round 4 19, Round 5 37, Round 6 10 (its
 balance checks went with R7-11), the fresh-install restore, and the layout check of every screen,
 the 5 new ones included, at 411 and 360 dp with font 1.0 and 1.3. Final numbers for the published
