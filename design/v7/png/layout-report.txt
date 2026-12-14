@@ -1,0 +1,6 @@
+01-FD-form.html: ok
+02-Paid-from.html: ok
+03-Wealth-detail.html: ok
+04-Emergency.html: ok
+05-Export.html: ok
+06-Restore-needs.html: ok
