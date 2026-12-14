@@ -36,6 +36,64 @@ Each round does all of these before it is called done:
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
 
+## Round 7 (2026-12-14)
+
+The owner entered his wealth in 0.1.84, backed up, and asked for round 7: repeating money and
+maturity for every wealth type, investments taken out of income, restores of older backups that never
+fail, a fuller Wealth screen, emergency money detail, export of spends and wealth, and fixes from his
+screenshots. He approved the 23-item list and asked that every item, nested parts included, have its
+own test enforced in CI, without breaking anything. He said not to send screens for approval; the
+screens in `design/v7/` and canvas page "J · Round 7 · as built" are the record.
+
+**Requirements:** R7-1 … R7-23 (REQUIREMENTS §19). **Build notes:** DESIGN §17. **Tests:** TESTING §12.
+
+**How "nothing missed" is enforced:** `docs/round7-ids.txt` lists 34 ids (23 items, nested parts split,
+e.g. R7-4a/b/c, R7-6a/b, R7-9a…i). `Round7Test` writes a PASS or FAIL line per check, and
+`tools/r7_gate.py` fails the CI run when any id has no passing check or any failing one. The first
+phone run passed 48 of 57 checks; the gate failed it, and the 9 were real problems (below), fixed
+before the build was published.
+
+| Items | Ids | State | Checked by (phone checks) |
+|-------|-----|-------|------------|
+| Repeating amount for every type, custom ones included | R7-1 | pass | Round7Test (4) |
+| No end or a tenure | R7-2 | pass | Round7Test (2) |
+| The other date worked out | R7-3 | pass | Round7Test (1) |
+| At maturity: reinvest same tenure, a set tenure, or pay into a bank | R7-4a, 4b, 4c | pass | Round7Test (2, 1, 1) |
+| Maturity by itself, once; a renewed FD keeps its rate | R7-5 | pass | Round7Test (2) |
+| Paid from a bank / cut from salary | R7-6a, 6b | pass | Round7Test (3, 3): Spends and Insights |
+| Per item and switchable; EPF, VPF and NPS start cut from salary | R7-7 | pass | Round7Test (4) |
+| A SIP or RD SMS matched to its instalment | R7-8 | pass | Round7Test (2) |
+| An older backup restores every kind of data | R7-9a … 9h | pass | Round7Test (1 or 2 each) |
+| A 0.1.84 backup restores and lists what needs details; only a damaged file or wrong PIN stops it | R7-9i | pass | Round7Test (5) |
+| Add to wealth labels centred under icons | R7-10 | pass | Round7Test (all 22 labels measured); layout check |
+| Refresh balance removed | R7-11 | pass | Round7Test (1) |
+| + only on Home and Spends | R7-12 | pass | Round7Test (1); Round3Test #16 updated |
+| Emergency money: what counts, switch or amount everywhere, month by month | R7-13, 14, 15 | pass | Round7Test (1, 3, 1) |
+| Wealth detail; how quickly it can be taken out | R7-16, 17 | pass | Round7Test (2, 3) |
+| Export spends, wealth or both; PDF; CSV zip with README | R7-18, 19, 20 | pass | Round7Test (2, 1, 2); BackupRestoreTest |
+| Holdings entered today count as the start, not growth | R7-21 | pass | Round7Test (1) |
+| Emergency target in rupees | R7-22 | pass | Round7Test (1) |
+| Income goes into a bank by default | R7-23 | pass | Round7Test (1) |
+
+**Found by the gate and fixed:**
+- Add to wealth: one-line labels were drawn at the left of their cell, not under the icon.
+- A start date and a tenure showed "Matures No end"; the maturity date is now worked out and saved.
+- Restoring a backup kept links to a category that was not in it; such links are now cleared and listed.
+- Restoring a current backup rebuilt old history and doubled the month-end net worth points; history is
+  now rebuilt only for backups made before this version.
+- Test fixes: typing into fields inside dialogs, Insights read for this month, and older checks updated
+  for the + button and the emergency card's wording.
+
+**Also from looking at the screens:** the emergency chart said "the line is your target" but drew
+none (now a dashed line), and the wealth detail rows repeated the type and cut off ("Fixed deposit ·
+Same day, with a pe…"); they now show only what the group doesn't already say.
+
+**Results (run 49340709833, before the last two screen fixes):** round 7 gate passed, 34 of 34 ids,
+60 phone checks, 0 failing. End-to-end 139 of 139, Round 3 59, Round 4 19, Round 5 37, Round 6 10 (its
+balance checks went with R7-11), the fresh-install restore, and the layout check of every screen,
+the 5 new ones included, at 411 and 360 dp with font 1.0 and 1.3. Final numbers for the published
+build are under "Current state".
+
 ## Round 6 (2026-12-13)
 
 The owner tested 0.1.82 and sent three screenshots: tapping a month bar in Travel or Shopping showed

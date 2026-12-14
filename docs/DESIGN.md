@@ -631,14 +631,23 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
   `R7Restore` (each item opens its form; "Done" clears the list). Only a damaged zip, a wrong PIN or
   a file that is not a backup stops a restore.
 - **Grid (R7-10).** Each cell of "Add to wealth" is a fixed-width column; the label is
-  `GridLabel` with the cell's full width and centred text, so it sits under its icon.
+  `GridLabel`, a `Text` that fills the cell's width with centred text (one or two lines, the font
+  steps down before it cuts), so even a one-line label sits under its icon.
+- **Dates from a tenure (R7-3).** `HoldingEntity.plan()` works out the missing date (start from
+  maturity minus tenure, maturity from start plus tenure), and `saveHolding` stores both through
+  `withPlanDates()`, so a start and a tenure always show a maturity date.
+- **Links after a restore (R7-9).** Besides `repairLinks`, `DbSnapshot.repairSoftLinks` clears
+  links that the database does not enforce (a transaction's category, account or repeating item;
+  a repeating item's category, account or holding; a holding's maturity account) when the row they
+  point to is missing, and lists each one. Old history is rebuilt (`backfillHistory`) only for a
+  backup made before schema 5, so a current backup comes back exactly as it was.
 - **Refresh balance removed (R7-11).** `BalanceAsk`, `RepoR6` and `core/balance` are deleted,
   with their settings and the SMS reply reader.
 - **The + button (R7-12).** The main frame draws it only on the Home and Spends tabs.
 - **Emergency money (R7-13 to R7-15, R7-22).** `Repo.emergencySourcesNow` lists every bank
   account and every holding that could count, with what counts (all of it, an amount, or none:
   `emergencyPaise` null, a value, or 0). The Emergency screen (`R7Wealth`) toggles and edits each
-  one; Home, Wealth and Plan read the same total. `emergencyHistory` gives month-end totals for 12
+  one, and its month bars draw the target as a dashed line (`TapBars` with `line`); Home, Wealth and Plan read the same total. `emergencyHistory` gives month-end totals for 12
   months. The target is months of spending or a rupee amount (`setEmergencyTarget`).
 - **Wealth detail (R7-16, R7-17).** Tapping the net worth chart opens `WealthDetail`: a pie of each
   type's share, bars by type, the net worth trend with openings (R7-21) and each type with its

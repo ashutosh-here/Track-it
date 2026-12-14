@@ -292,7 +292,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
                     if (group == g.group) Column(Modifier.padding(start = 24.dp).testTag("wd_reach_${g.group.name}")) {
                         for (it in s.items.filter { x -> Liquidity.groupOf(x.days) == g.group }) {
                             Hairline()
-                            Row3(it.name, it.type + " · " + Liquidity.label(it.days, it.penalty) + if (it.holding && it.days != it.usualDays) " (you set)" else "", onClick = if (it.holding) ({ editDays = it }) else null) {
+                            Row3(it.name, if (it.holding && it.days != it.usualDays) it.type + " · you set " + Liquidity.label(it.days, it.penalty).lowercase() else it.type, onClick = if (it.holding) ({ editDays = it }) else null) {
                                 Text(m(it.value), style = T.amountS, color = Ink.text, maxLines = 1)
                                 if (it.holding) { Spacer(Modifier.width(4.dp)); Chev() }
                             }
@@ -327,7 +327,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
 
 @Composable
 private fun ItemRow(x: WealthItem, hidden: Boolean, go: (String) -> Unit) {
-    Row3(x.name, x.type + " · " + Liquidity.label(x.days, x.penalty), onClick = { if (x.holding) go(Routes.assetEdit(x.id)) else go(Routes.NET_WORTH) }) {
+    Row3(x.name, Liquidity.label(x.days, x.penalty), onClick = { if (x.holding) go(Routes.assetEdit(x.id)) else go(Routes.NET_WORTH) }) {
         Text(moneyText(x.value, hidden), style = T.amountS, color = Ink.text, maxLines = 1)
         Spacer(Modifier.width(4.dp)); Chev()
     }
@@ -419,7 +419,7 @@ fun EmergencyScreen(
                             prev?.let { p -> val d = pick.second - p; (if (d.isNegative) "−" else "+") + moneyText(if (d.isNegative) -d else d, hidden) + " on the month before" },
                             onClear = { month = null },
                         )
-                    } else Text("What the money marked below was worth at each month end. The line is your target.", style = T.small, color = Ink.textMuted)
+                    } else Text("What the money counted below was worth at each month end. The dashed line is your target.", style = T.small, color = Ink.textMuted)
                 }
             }
         }

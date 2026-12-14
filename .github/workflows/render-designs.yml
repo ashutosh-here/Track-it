@@ -3,7 +3,7 @@ name: Render design screens
 on:
   push:
     branches: [main]
-    paths: ['design/screens/**', 'design/v2/screens/**', 'design/v3/screens/**', 'design/v4/screens/**', 'design/v5/screens/**', 'design/v6/screens/**', 'design/tools/**']
+    paths: ['design/screens/**', 'design/v2/screens/**', 'design/v3/screens/**', 'design/v4/screens/**', 'design/v5/screens/**', 'design/v6/screens/**', 'design/v7/screens/**', 'design/tools/**']
   workflow_dispatch:
 
 permissions:
@@ -23,18 +23,19 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Render PNGs
         run: |
-          mkdir -p design/png design/v2/png design/v3/png design/v4/png design/v5/png design/v6/png
+          mkdir -p design/png design/v2/png design/v3/png design/v4/png design/v5/png design/v6/png design/v7/png
           node design/tools/render.mjs design
           node design/tools/render.mjs design/v2
           node design/tools/render.mjs design/v3
           node design/tools/render.mjs design/v4
           node design/tools/render.mjs design/v5
           node design/tools/render.mjs design/v6
+          node design/tools/render.mjs design/v7
       - name: Commit PNGs
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add design/png design/v2/png design/v3/png design/v4/png design/v5/png design/v6/png
+          git add design/png design/v2/png design/v3/png design/v4/png design/v5/png design/v6/png design/v7/png
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Render design screens to PNG"
           git pull --rebase origin main

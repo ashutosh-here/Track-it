@@ -80,6 +80,18 @@ fun TapBars(
                             Modifier.fillMaxWidth(0.56f).fillMaxHeight(f).clip(RoundedCornerShape(6.dp))
                                 .background(if (b.faint) color.copy(alpha = 0.18f) else if (on) color else color.copy(alpha = 0.35f)),
                         )
+                        // R7-15: a target, such as the emergency target, as a dashed line across every bar.
+                        if (line != null && line.paise > 0) {
+                            val lf = (line.paise.toFloat() / max).coerceIn(0f, 1f)
+                            val lineColor = Ink.text.copy(alpha = 0.75f)
+                            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                                val y = size.height * (1f - lf)
+                                drawLine(
+                                    lineColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y),
+                                    strokeWidth = 1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                                )
+                            }
+                        }
                     }
                     Text(
                         b.label, style = T.small, color = if (picked) Ink.text else Ink.textMuted, maxLines = 1, softWrap = false,
