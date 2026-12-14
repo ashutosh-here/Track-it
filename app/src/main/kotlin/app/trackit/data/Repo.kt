@@ -492,13 +492,14 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         for (rw in db.recurring().all()) {
             val r = rw.rule
             if (r.paused || !r.autoPost) continue
-            val done = db.txns().postedDues(r.id).toHashSet()
+            val done = db.txns().postedDues(r.id).toHashSet() + db.wealth().postingDues(r.id)
             for (due in Recurrence.dueDates(scheduleOf(r), LocalDate.parse(r.startDate), today)) {
                 if (due.toString() in done) continue
                 if (postOne(rw, due)) posted++
             }
         }
-        posted
+        // R7-5: deposits that reached their maturity date are reinvested or paid out, once.
+        posted + processMaturitiesNow()
     }
 
     private fun postOne(rw: RecurringWithTags, due: LocalDate): Boolean {
@@ -513,6 +514,23 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         val at = clock.millis(due.atTime(r.timeMinutes?.let { java.time.LocalTime.of(it / 60, it % 60) } ?: java.time.LocalTime.of(9, 0)))
         // A due date later today waits for its time (R3-13).
         if (r.timeMinutes != null && at > clock.nowMillis()) return false
+        // R7-6b: cut from salary before take-home. It grows the holding but no money leaves any bank.
+        if (r.kind == RecurringKind.INVESTMENT && r.fromSalary) return recordInvestmentNow(r, due, amount, fromSalary = true)
+        // R7-8: a bank SMS or an import row for this instalment, saved as a spend, is this instalment: it becomes the
+        // investment's transfer, so the money is counted once and as invested.
+        if (r.kind == RecurringKind.INVESTMENT) {
+            val win = app.trackit.core.insights.DuplicateGuard.window(at)
+            val spends = db.txns().withAmount(amount.paise, win.first - 86_400_000L, win.last + 86_400_000L)
+                .filter { it.recurringId == null && it.type == TxnType.EXPENSE && (r.accountId == null || it.accountId == null || it.accountId == r.accountId) }
+            val dues = listOf(app.trackit.core.recurring.InvestDue(r.id, r.accountId, amount, due, r.matchText))
+            spends.firstOrNull { t ->
+                app.trackit.core.recurring.InvestmentLink.find(t.accountId, Money(t.amountPaise), clock.dateTime(t.atMillis).toLocalDate(), t.payee + " " + t.note, dues) != null
+            }?.let { t ->
+                db.txns().update(t.copy(type = TxnType.TRANSFER, categoryId = null, countsInCap = false, recurringId = r.id, recurringDue = due.toString(), accountId = t.accountId ?: r.accountId, updatedAt = clock.nowMillis()))
+                recordInvestmentNow(r, due, amount, fromSalary = false)
+                return false
+            }
+        }
         // A payment already saved from an SMS or an import is this due date's posting, not a second one (R2-14).
         val w = app.trackit.core.insights.DuplicateGuard.window(at)
         val cands = db.txns().withAmount(amount.paise, w.first, w.last).filter { it.recurringId == null && it.type == type }
@@ -520,6 +538,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         val hit = app.trackit.core.insights.DuplicateGuard.find(r.accountId, amount, at, type == TxnType.EXPENSE, cands)
         if (hit != null) {
             db.txns().get(hit.id)?.let { db.txns().update(it.copy(recurringId = r.id, recurringDue = due.toString())) }
+            if (r.kind == RecurringKind.INVESTMENT) recordInvestmentNow(r, due, amount, fromSalary = false)
             return false
         }
         val e = TxnEntity(
@@ -532,7 +551,10 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
         val id = db.txns().insertIgnore(e)
         if (id <= 0) return false
         db.txns().insertTags(rw.tags.map { TxnTagEntity(id, it.id) })
-        if (r.kind == RecurringKind.INVESTMENT && r.holdingId != null) addContribution(r.holdingId, due, amount)
+        if (r.kind == RecurringKind.INVESTMENT) {
+            // Older instalments were added to the holding without a posting row; new ones go through the row, so once.
+            if (!recordInvestmentNow(r, due, amount, fromSalary = false)) Unit
+        }
         return true
     }
 
@@ -564,16 +586,6 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
     suspend fun skipDue(recurringId: Long, due: LocalDate) = io {
         val old = db.settings().get(Settings.RECURRING_SKIPPED)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
         db.settings().put(SettingEntity(Settings.RECURRING_SKIPPED, (old + "$recurringId:$due").takeLast(200).joinToString(",")))
-    }
-
-    private fun addContribution(holdingId: Long, date: LocalDate, amount: Money) {
-        val h = db.wealth().holding(holdingId) ?: return
-        db.wealth().updateHolding(h.copy(investedPaise = h.investedPaise + amount.paise))
-        val last = db.wealth().valuesFor(holdingId).lastOrNull()
-        val d = date.toString()
-        val base = last?.valuePaise ?: 0
-        val existing = db.wealth().valuesFor(holdingId).firstOrNull { it.date == d }
-        db.wealth().putValue(HoldingValueEntity(holdingId, d, base + amount.paise, (existing?.addedPaise ?: 0) + amount.paise))
     }
 
     // ---------- wealth (WL-*) ----------

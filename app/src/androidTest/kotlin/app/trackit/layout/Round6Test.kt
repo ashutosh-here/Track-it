@@ -33,7 +33,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.trackit.TrackitApp
-import app.trackit.core.balance.BalanceChecks
 import app.trackit.core.format.Rupees
 import app.trackit.core.model.AccountKind
 import app.trackit.core.model.CategoryKind
@@ -43,11 +42,8 @@ import app.trackit.core.model.TxnType
 import app.trackit.core.period.Period
 import app.trackit.data.AccountEntity
 import app.trackit.data.TxnEntity
-import app.trackit.data.balanceCheckFor
-import app.trackit.data.markBalanceAsk
 import app.trackit.ui.component.Tags
 import app.trackit.ui.nav.TrackitNav
-import app.trackit.ui.screen.BalanceIntents
 import app.trackit.ui.screen.Routes
 import app.trackit.ui.theme.TrackitTheme
 import kotlinx.coroutines.runBlocking
@@ -283,56 +279,13 @@ class Round6Test {
             rule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().forEach(::walk)
             hits
         }
-        item("R6-3", "Insights: + shows at the top, hides while scrolling down", atTop && hidden, "top=$atTop hiddenAfterScroll=$hidden")
-        item("R6-3", "Insights: at the end the + is back and covers no text", fab != null && covered.isNullOrEmpty(), "fab=${fab != null} covered=$covered")
+        // Round 7 (R7-12) took the + off Insights, so nothing at the end can be hidden behind it.
+        item("R6-3", "Insights: no + at the top or after scrolling (R7-12)", !atTop && hidden, "top=$atTop hiddenAfterScroll=$hidden")
+        item("R6-3", "Insights: at the end no + covers any text", fab == null && covered.isNullOrEmpty(), "fab=${fab != null} covered=$covered")
 
-        // ---- R6-4: ask the bank for the balance ----
-        val sbiCheck = BalanceChecks.forBank("SBI")
-        val sms = sbiCheck?.let { BalanceIntents.of(it) }
-        item("R6-4", "SBI opens Messages with BAL filled in", sms != null && sms.action == Intent.ACTION_SENDTO && sms.data?.scheme == "smsto" && sms.data?.schemeSpecificPart == "+919223766666" && sms.getStringExtra("sms_body") == "BAL", "intent=$sms body=${sms?.getStringExtra("sms_body")}")
-        val dial = BalanceChecks.forBank("KOTAK")?.let { BalanceIntents.of(it) }
-        item("R6-4", "Kotak opens the dialer with its missed-call number", dial != null && dial.action == Intent.ACTION_DIAL && dial.data?.schemeSpecificPart == "18002707300", "intent=$dial")
-
-        val (union, sbi2) = runBlocking {
-            c.repo.saveAccount(AccountEntity(name = "Union 5120", bank = "UNION", kind = AccountKind.BANK, last4 = "5120", balancePaise = null)) to
-                c.repo.saveAccount(AccountEntity(name = "SBI 4401", bank = "SBI", kind = AccountKind.BANK, last4 = "4401", balancePaise = null))
-        }
-        show(Routes.WEALTH)
-        waitTag("balance_ask_${ids.sbi}")
-        item("R6-4", "Savings accounts have the ask button, cards don't", count("balance_ask_${ids.sbi}") > 0 && count("balance_ask_${ids.rent}") > 0 && count("balance_ask_${ids.card}") == 0, seen())
-        settle(1_500)
-        tap(tag = "balance_ask_${ids.sbi}")
-        if (!waitTag("balance_sheet", 3_000)) { scrollTo("balance_ask_${ids.sbi}"); tap(tag = "balance_ask_${ids.sbi}") }
-        val sheet = waitTag("balance_sheet") && waitTag("balance_how")
-        val how = textOf("balance_how").orEmpty()
-        item("R6-4", "SBI sheet says what is sent and to which number", sheet && "\"BAL\"" in how && "+919223766666" in how && has("registered with SBI"), "how=$how · ${seen()}")
-        show(Routes.WEALTH)
-        waitTag("balance_ask_$union")
-        tap(tag = "balance_ask_$union")
-        val setup = waitTag("balance_setup")
-        val fields = rule.onAllNodes(hasSetTextAction() and hasAnyAncestor(hasTestTag("balance_sheet")), useUnmergedTree = true)
-        runCatching { fields[0].performTextInput("1800 0000 111"); fields[1].performTextInput("BALANCE") }
-        settle(600)
-        tap(text = "Save")
-        val saved = runBlocking { c.repo.balanceCheckFor(union) }
-        item("R6-4", "Union Bank: no number is made up, he types it once and it is kept", setup && saved.first?.number == "18000000111" && saved.first?.text == "BALANCE" && saved.second, "setup=$setup saved=${saved.first?.encode()} own=${saved.second}")
-
-        // The bank's reply updates the right account.
-        val cardBefore = runBlocking { c.db.accounts().all().first { it.id == ids.card }.balancePaise }
-        runBlocking {
-            c.repo.markBalanceAsk(sbi2)
-            val asked = System.currentTimeMillis()
-            c.sms.ingest("VM-SBIINB", "Dear Customer, your A/c balance is Rs 1,234.00 as on ${today}. -SBI", asked + 5_000)
-            c.sms.ingest("VM-SBIINB", "Dear Customer, Available balance in A/c XX6630 as on $today is Rs 8,500.25. -SBI", asked + 10_000)
-        }
-        val accts = runBlocking { c.db.accounts().all() }
-        val b1 = accts.first { it.id == ids.sbi }.balancePaise
-        val b2 = accts.first { it.id == sbi2 }.balancePaise
-        item("R6-4", "A reply with the last digits updates that account", b1 == 8_500_25L, "sbi6630=$b1")
-        item("R6-4", "A reply with no digits updates the account just asked about", b2 == 1_234_00L, "sbi4401=$b2")
-        item("R6-4", "A card's balance is untouched", accts.first { it.id == ids.card }.balancePaise == cardBefore, "card=${accts.first { it.id == ids.card }.balancePaise} was=$cardBefore")
+        // ---- R6-4 was removed in round 7 (R7-11): no ask-the-bank button anywhere on Wealth ----
         show(Routes.WEALTH); waitTag("net-worth")
-        item("R6-4", "Wealth shows the new SBI balance", waitHas(rs(8_500_25L)), seen())
+        item("R6-4", "Removed in round 7: Wealth has no ask-the-bank button", count("balance_ask_${ids.sbi}") == 0 && count("balance_ask_${ids.rent}") == 0 && !has("Ask the bank"), seen())
 
         finish("r6-report")
     }

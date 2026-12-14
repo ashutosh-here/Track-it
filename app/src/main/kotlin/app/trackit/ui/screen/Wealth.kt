@@ -276,8 +276,7 @@ fun WealthRoute(vm: WealthVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
     var sheet by remember { mutableStateOf(false) }
     var periods by remember { mutableStateOf(false) }
     var bank by remember { mutableStateOf<Long?>(null) }
-    var ask by remember { mutableStateOf<Long?>(null) }
-    s?.let { WealthScreen(it, h, { m -> vm.target(m) }, go, tab, onEye = { scope.launch { vm.repo.toggleEye() } }, onHideSettings = { sheet = true }, onPeriod = { periods = true }, onBank = { id -> bank = id }, onAsk = { id -> ask = id }) }
+    s?.let { WealthScreen(it, h, { m -> vm.target(m) }, go, tab, onEye = { scope.launch { vm.repo.toggleEye() } }, onHideSettings = { sheet = true }, onPeriod = { periods = true }, onBank = { id -> bank = id }) }
     if (sheet) HideSheet(h, { w, sp, t -> scope.launch { vm.repo.setHide(w, sp, t) } }) { sheet = false }
     if (periods && s != null) PeriodSheet(
         "Show wealth for", s!!.period ?: Period.AllTime, s!!.today,
@@ -285,14 +284,12 @@ fun WealthRoute(vm: WealthVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
         onDismiss = { periods = false },
     )
     bank?.let { id -> BankSheet(vm.repo, id, go, onDone = { bank = null }) }
-    ask?.let { id -> BalanceAskSheet(vm.repo, id, onDone = { ask = null }) }
 }
 
 @Composable
 fun WealthScreen(
     s: WealthState, h: HideState, target: (Int) -> Unit, go: (String) -> Unit, tab: (Tab) -> Unit,
     onEye: () -> Unit = {}, onHideSettings: () -> Unit = {}, onPeriod: () -> Unit = {}, onBank: (Long) -> Unit = {},
-    onAsk: (Long) -> Unit = {},
 ) {
     var pickTarget by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<String?>(null) }
@@ -374,8 +371,6 @@ fun WealthScreen(
                         onClick = { onBank(b.id) },
                         subRich = subLine(b.sub, b.emergency),
                     ) {
-                        // R6-4: ask the bank for this account's balance by SMS or missed call.
-                        if (!b.cash) IconBtn("refresh", "Ask ${b.bank} for the balance", { onAsk(b.id) }, Modifier.testTag("balance_ask_${b.id}"), tint = Ink.textSecondary, bg = Ink.bg)
                         Text(b.amount?.let(::m) ?: "—", style = T.amount, color = if (b.counted) Ink.text else Ink.textMuted, maxLines = 1)
                         Spacer(Modifier.width(4.dp)); Chev()
                     }

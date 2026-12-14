@@ -1,0 +1,227 @@
+package app.trackit.data
+
+import androidx.room.withTransaction
+import app.trackit.core.insights.MoneyItem
+import app.trackit.core.model.AccountKind
+import app.trackit.core.model.Money
+import app.trackit.core.model.PaidFrom
+import app.trackit.core.model.TxnSource
+import app.trackit.core.model.TxnType
+import app.trackit.core.wealth.AtMaturity
+import app.trackit.core.wealth.Liquidity
+import app.trackit.core.wealth.MaturityEvent
+import app.trackit.core.wealth.Tenure
+import app.trackit.core.wealth.TenurePlan
+import app.trackit.core.wealth.ValuePoint
+import app.trackit.core.wealth.WealthMath
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.YearMonth
+
+/*
+ * Round 7: repeating money and tenures for every wealth type, paid from a bank or cut from salary, maturities done on
+ * their date, emergency money by source, how quickly money can be reached.
+ */
+
+private suspend fun <T> Repo.r7io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
+
+/** The holding's tenure as the core sees it. */
+fun HoldingEntity.plan(): TenurePlan = TenurePlan(
+    startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+    tenureMonths,
+    maturityDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+    runCatching { AtMaturity.valueOf(atMaturity) }.getOrDefault(AtMaturity.NONE),
+    reinvestMonths,
+    maturityAccountId,
+)
+
+val RecurringEntity.fromSalary: Boolean get() = kind == RecurringKind.INVESTMENT && PaidFrom.parse(paidFrom) == PaidFrom.SALARY
+
+/**
+ * Records one instalment of a repeating investment and adds it to its holding (R7-6). Returns false when this due date
+ * was already recorded, so nothing is added twice.
+ */
+internal fun Repo.recordInvestmentNow(r: RecurringEntity, due: LocalDate, amount: Money, fromSalary: Boolean): Boolean {
+    val id = db.wealth().insertPosting(WealthPostingEntity(r.id, due.toString(), r.holdingId, amount.paise, fromSalary))
+    if (id <= 0L) return false
+    r.holdingId?.let { addContributionNow(it, due, amount) }
+    return true
+}
+
+/** Money put into a holding on [date]: its value and the amount invested both go up, and it counts as put in. */
+internal fun Repo.addContributionNow(holdingId: Long, date: LocalDate, amount: Money) {
+    val h = db.wealth().holding(holdingId) ?: return
+    db.wealth().updateHolding(h.copy(investedPaise = h.investedPaise + amount.paise))
+    val values = db.wealth().valuesFor(holdingId)
+    val d = date.toString()
+    val before = values.lastOrNull { it.date <= d }
+    val existing = values.firstOrNull { it.date == d }
+    db.wealth().putValue(HoldingValueEntity(holdingId, d, (existing?.valuePaise ?: before?.valuePaise ?: 0) + amount.paise, (existing?.addedPaise ?: 0) + amount.paise))
+    // Values recorded after this date already include what was there; they gain this instalment too.
+    for (v in values.filter { it.date > d }) db.wealth().putValue(v.copy(valuePaise = v.valuePaise + amount.paise))
+}
+
+/** Repeating investments due on dates near [date], paid from a bank, for the SMS link (R7-8). */
+internal fun Repo.investDuesNow(date: LocalDate): List<app.trackit.core.recurring.InvestDue> =
+    db.recurring().all().map { it.rule }.filter { it.kind == RecurringKind.INVESTMENT && !it.paused && !it.fromSalary }.flatMap { r ->
+        val s = Repo.scheduleOf(r)
+        app.trackit.core.recurring.Recurrence.dueDates(s, date.minusDays(4), date.plusDays(4)).map { d ->
+            app.trackit.core.recurring.InvestDue(r.id, r.accountId, app.trackit.core.recurring.Recurrence.amountOn(Money(r.amountPaise), s.start, Repo.riseOf(r), d), d, r.matchText)
+        }
+    }
+
+/**
+ * R7-5: every holding whose maturity date has come is handled once, on or after that date. Reinvest: the matured
+ * amount becomes the new amount invested and a new term starts, at the same rate until the owner edits it.
+ * Add to an account: the amount moves into the chosen bank and the holding closes. Returns how many were handled.
+ */
+internal fun Repo.processMaturitiesNow(): Int {
+    val today = clock.today()
+    var n = 0
+    for (h in db.wealth().holdings()) {
+        if (h.archived) continue
+        val plan = h.plan()
+        if (plan.at == AtMaturity.NONE || plan.maturity == null || plan.maturity.isAfter(today)) continue
+        val values = db.wealth().valuesFor(h.id)
+        val sip = db.recurring().all().map { it.rule }.firstOrNull { it.holdingId == h.id && it.kind == RecurringKind.INVESTMENT }
+        fun valueAt(principal: Money, start: LocalDate, maturity: LocalDate, first: Boolean): Money {
+            val rate = h.rateBp
+            if (rate != null && rate > 0 && sip == null) return WealthMath.maturity(principal, rate, start, maturity)
+            if (!first) return principal
+            val last = values.lastOrNull { it.date <= maturity.toString() }?.valuePaise
+            return Money(maxOf(last ?: 0L, principal.paise))
+        }
+        val events = Tenure.due(plan, today, h.maturedThrough?.let { runCatching { LocalDate.parse(it) }.getOrNull() }, Money(h.investedPaise), ::valueAt)
+        if (events.isEmpty()) continue
+        var cur = h
+        for (e in events) {
+            when (e) {
+                is MaturityEvent.Reinvested -> {
+                    db.wealth().putValue(HoldingValueEntity(h.id, e.date.toString(), e.amount.paise, 0))
+                    cur = cur.copy(
+                        investedPaise = e.amount.paise, startDate = e.date.toString(), maturityDate = e.nextMaturity.toString(),
+                        tenureMonths = e.months, maturedThrough = e.date.toString(),
+                    )
+                    // A recurring deposit keeps paying in for the new term.
+                    if (sip != null && sip.endDate != null) db.recurring().update(sip.copy(endDate = e.nextMaturity.toString()))
+                }
+                is MaturityEvent.PaidOut -> {
+                    val at = clock.millis(e.date.atTime(9, 0))
+                    db.txns().insertIgnore(TxnEntity(
+                        type = TxnType.TRANSFER, amountPaise = e.amount.paise, atMillis = at, payee = "${h.name} matured",
+                        accountId = null, toAccountId = e.accountId, note = "Matured on ${e.date}", countsInCap = false,
+                        source = TxnSource.RECURRING, createdAt = clock.nowMillis(), updatedAt = clock.nowMillis(),
+                    ))
+                    db.wealth().putValue(HoldingValueEntity(h.id, e.date.toString(), 0, 0))
+                    cur = cur.copy(archived = true, maturedThrough = e.date.toString())
+                    if (sip != null) db.recurring().update(sip.copy(paused = true))
+                }
+            }
+            n++
+        }
+        db.wealth().updateHolding(cur)
+    }
+    return n
+}
+
+suspend fun Repo.processMaturities(): Int = r7io { db.withTransaction { processMaturitiesNow() } }
+
+/** Ids of repeating investments, so their bank payments count as invested, not as moves (R7-6). */
+suspend fun Repo.investmentIds(): Set<Long> = r7io { db.recurring().all().map { it.rule }.filter { it.kind == RecurringKind.INVESTMENT }.map { it.id }.toSet() }
+
+/** Instalments cut from salary between two dates, as money items (R7-6b). */
+suspend fun Repo.salaryItems(from: LocalDate, to: LocalDate): List<MoneyItem> = r7io {
+    db.wealth().postings().filter { it.fromSalary && it.due >= from.toString() && it.due <= to.toString() }
+        .map { MoneyItem(LocalDate.parse(it.due), Money(it.amountPaise), TxnType.TRANSFER, invest = PaidFrom.SALARY) }
+}
+
+// ---------- emergency money (R7-13, R7-14, R7-15) ----------
+
+/** One account or holding that is, or can be, counted as emergency money. */
+data class EmergencySource(
+    val holding: Boolean, val id: Long, val name: String, val type: String, val value: Money?, val on: Boolean,
+    /** Part counted, when the owner set one; null means all of it. */
+    val cap: Money?,
+) {
+    val counted: Money get() = if (!on || value == null) Money.ZERO else cap?.let { if (it < value) it else value } ?: value
+}
+
+fun Repo.emergencySourcesNow(): List<EmergencySource> {
+    val cash = cashId()
+    val out = ArrayList<EmergencySource>()
+    for (a in db.accounts().all()) {
+        if (a.archived || a.kind == AccountKind.CREDIT_CARD || a.kind == AccountKind.DEBIT_CARD) continue
+        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else a.balancePaise?.let(::Money)
+        out += EmergencySource(false, a.id, app.trackit.ui.screen.Lookups.accountName(a), if (a.id == cash) "Cash" else if (a.kind == AccountKind.WALLET) "Wallet" else "Bank account", v, a.emergency, a.emergencyPaise?.let(::Money))
+    }
+    val types = db.wealth().types().associateBy { it.id }
+    val values = db.wealth().values().groupBy { it.holdingId }
+    for (h in db.wealth().holdings()) {
+        if (h.archived) continue
+        val last = values[h.id]?.maxByOrNull { it.date }
+        out += EmergencySource(true, h.id, h.name, types[h.assetTypeId]?.name ?: "Other", last?.let { Money(it.valuePaise) }, h.reachable, h.emergencyPaise?.let(::Money))
+    }
+    return out.sortedWith(compareByDescending<EmergencySource> { it.on }.thenByDescending { it.counted.paise }.thenByDescending { it.value?.paise ?: -1 })
+}
+
+suspend fun Repo.emergencySources(): List<EmergencySource> = r7io { emergencySourcesNow() }
+
+/** Switches one account or holding on or off as emergency money, and sets the part counted (null: all of it). */
+suspend fun Repo.setEmergency(holding: Boolean, id: Long, on: Boolean, cap: Money?) = r7io {
+    if (holding) db.wealth().holding(id)?.let { db.wealth().updateHolding(it.copy(reachable = on, emergencyPaise = cap?.paise)) }
+    else db.accounts().get(id)?.let { db.accounts().update(it.copy(emergency = on, emergencyPaise = cap?.paise)) }
+}
+
+/**
+ * R7-15: emergency money at each month end, oldest first, for the last [months] months and today. Holdings use their
+ * recorded values (a holding entered later counts from its first value); accounts use the balances in bank SMS and
+ * balances set by hand, at or before each date.
+ */
+suspend fun Repo.emergencyHistory(months: Int = 12): List<Pair<LocalDate, Money>> = r7io {
+    val today = clock.today()
+    val src = emergencySourcesNow().filter { it.on }
+    val holdIds = src.filter { it.holding }.associateBy { it.id }
+    val accIds = src.filter { !it.holding }.associateBy { it.id }
+    val pts = WealthMath.opening(db.wealth().values().filter { it.holdingId in holdIds }.map { ValuePoint(it.holdingId, LocalDate.parse(it.date), Money(it.valuePaise), Money(it.addedPaise)) })
+    val txnAcc = db.txns().all().associate { it.id to (it.accountId ?: it.toAccountId) }
+    val readings = HashMap<Long, MutableList<Pair<Long, Long>>>()
+    for (r in db.sms().all()) {
+        val bal = r.balancePaise ?: continue
+        val acc = r.txnId?.let(txnAcc::get) ?: continue
+        if (acc in accIds) readings.getOrPut(acc) { ArrayList() } += r.receivedAt to bal
+    }
+    val cash = cashId()
+    for (a in db.accounts().all()) if (a.id in accIds && a.balanceAt != null) {
+        val bal = if (a.id == cash) cashBalanceNow().paise else a.balancePaise ?: continue
+        readings.getOrPut(a.id) { ArrayList() } += a.balanceAt to bal
+    }
+    val dates = (months downTo 1).map { YearMonth.from(today).minusMonths(it.toLong()).atEndOfMonth() } + today
+    dates.map { d ->
+        val end = clock.millis(d.plusDays(1).atStartOfDay())
+        var total = 0L
+        for ((id, v) in WealthMath.valuesOn(pts, d)) {
+            val cap = holdIds[id]?.cap?.paise
+            total += if (cap != null) minOf(cap, v.paise) else v.paise
+        }
+        for ((id, l) in readings) {
+            val v = l.filter { it.first < end }.maxByOrNull { it.first }?.second ?: continue
+            val cap = accIds[id]?.cap?.paise
+            total += if (cap != null) minOf(cap, v) else v
+        }
+        d to Money(total)
+    }
+}
+
+// ---------- how quickly money can be reached (R7-17) ----------
+
+fun HoldingEntity.reachDays(typeName: String): Int = liquidityDays ?: Liquidity.defaultDays(typeName)
+
+suspend fun Repo.setReachDays(holdingId: Long, days: Int?) = r7io {
+    db.wealth().holding(holdingId)?.let { db.wealth().updateHolding(it.copy(liquidityDays = days)) }
+}
+
+/** The repeating investment that adds to [holdingId], with its paid-from choice (R7-6). */
+suspend fun Repo.setPaidFrom(recurringId: Long, from: PaidFrom, accountId: Long?) = r7io {
+    db.recurring().get(recurringId)?.rule?.let { db.recurring().update(it.copy(paidFrom = from.name, accountId = accountId ?: it.accountId)) }
+}

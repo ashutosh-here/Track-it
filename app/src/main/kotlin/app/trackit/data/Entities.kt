@@ -32,6 +32,8 @@ data class AccountEntity(
     val origName: String? = null,
     /** Keys of accounts merged into this one ("BANK|KIND|last4;…"), so their SMS still land here (R3-45). */
     @ColumnInfo(defaultValue = "") val aliasKeys: String = "",
+    /** How much of the balance counts as emergency money (R7-14); null means all of it when [emergency] is on. */
+    val emergencyPaise: Long? = null,
 )
 
 @Entity(tableName = "category", indices = [Index("name")])
@@ -214,6 +216,8 @@ data class RecurringEntity(
     val timeMinutes: Int? = null,
     /** A repeating transfer's destination (R3-13: repeat works for transfers too). */
     val toAccountId: Long? = null,
+    /** For investments (R7-6): BANK takes each payment from [accountId]; SALARY is cut from pay before take-home. */
+    @ColumnInfo(defaultValue = "BANK") val paidFrom: String = "BANK",
 )
 
 @Entity(
@@ -256,6 +260,33 @@ data class HoldingEntity(
     val notes: String = "",
     val archived: Boolean = false,
     val createdAt: Long = 0,
+    /** yyyy-MM-dd the current term started (R7-3). */
+    val startDate: String? = null,
+    /** Length of each term in months; null with no [maturityDate] means "No end" (R7-2). */
+    val tenureMonths: Int? = null,
+    /** NONE, REINVEST or TO_ACCOUNT (R7-4). */
+    @ColumnInfo(defaultValue = "NONE") val atMaturity: String = "NONE",
+    /** Months for each renewal; null means the same tenure again (R7-4a, R7-4b). */
+    val reinvestMonths: Int? = null,
+    /** The bank a matured amount goes into (R7-4c). */
+    val maturityAccountId: Long? = null,
+    /** Days to get the money out; null means the type's usual days; -1 is locked (R7-17). */
+    val liquidityDays: Int? = null,
+    /** How much counts as emergency money (R7-14); null means all of it when [reachable] is on. */
+    val emergencyPaise: Long? = null,
+    /** The last maturity already handled, yyyy-MM-dd, so it is never done twice (R7-5). */
+    val maturedThrough: String? = null,
+)
+
+/** One instalment of a repeating investment (R7-6). Instalments cut from salary have no transaction, only this row. */
+@Entity(tableName = "wealth_posting", primaryKeys = ["recurringId", "due"])
+data class WealthPostingEntity(
+    val recurringId: Long,
+    /** yyyy-MM-dd */
+    val due: String,
+    val holdingId: Long?,
+    val amountPaise: Long,
+    val fromSalary: Boolean,
 )
 
 @Entity(

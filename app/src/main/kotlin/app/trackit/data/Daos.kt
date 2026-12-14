@@ -262,6 +262,11 @@ interface WealthDao {
     @Query("SELECT * FROM holding_value ORDER BY date") fun values(): List<HoldingValueEntity>
     @Query("SELECT * FROM holding_value WHERE holdingId = :id ORDER BY date") fun valuesFor(id: Long): List<HoldingValueEntity>
     @Upsert fun putValue(v: HoldingValueEntity)
+
+    @Query("SELECT * FROM wealth_posting ORDER BY due") fun postings(): List<WealthPostingEntity>
+    @Query("SELECT * FROM wealth_posting ORDER BY due") fun observePostings(): Flow<List<WealthPostingEntity>>
+    @Query("SELECT due FROM wealth_posting WHERE recurringId = :id") fun postingDues(id: Long): List<String>
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) fun insertPosting(p: WealthPostingEntity): Long
 }
 
 @Dao

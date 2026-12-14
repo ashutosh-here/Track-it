@@ -211,21 +211,9 @@ suspend fun Repo.growth(windowDays: Long?): SnapshotGrowth = rio {
  * Null when none of them has a known amount, so the app never says "covered" without numbers.
  */
 suspend fun Repo.emergencyMoney(): Money? = rio {
-    val cash = cashId()
-    var known = false
-    var total = Money.ZERO
-    for (a in db.accounts().all()) {
-        if (!a.emergency || a.archived) continue
-        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else a.balancePaise?.let(::Money)
-        if (v != null) { known = true; total += v }
-    }
-    val values = db.wealth().values().groupBy { it.holdingId }
-    for (h in db.wealth().holdings()) {
-        if (!h.reachable || h.archived) continue
-        val last = values[h.id]?.maxByOrNull { it.date } ?: continue
-        known = true; total += Money(last.valuePaise)
-    }
-    if (known) total else null
+    // R7-14: each source counts the part the owner set, or all of it.
+    val on = emergencySourcesNow().filter { it.on && it.value != null }
+    if (on.isEmpty()) null else on.fold(Money.ZERO) { a, s -> a + s.counted }
 }
 
 // ---------- fixed costs and insights (R2-15, R2-29) ----------

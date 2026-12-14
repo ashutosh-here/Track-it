@@ -121,7 +121,7 @@ fun AddFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 /** One of the four main screens: top bar, scrolling body, the floating + and the bottom tabs. */
 @Composable
-fun MainFrame(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, top: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun MainFrame(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, top: @Composable () -> Unit, showAdd: Boolean = tab == Tab.HOME || tab == Tab.SPENDS, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Ink.bg)) {
         val sc = androidx.compose.foundation.rememberScrollState()
         // R6-3: the + steps aside while the page moves down, so it never sits on the text being read, and comes
@@ -138,7 +138,8 @@ fun MainFrame(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, top: @Composabl
             content()
             Spacer(Modifier.height(96.dp))
         }
-        androidx.compose.animation.AnimatedVisibility(
+        // R7-12: the floating + belongs to Home and Spends only; Wealth has its own add button at the top.
+        if (showAdd) androidx.compose.animation.AnimatedVisibility(
             showFab, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 20.dp, bottom = 64.dp + 16.dp),
             enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(),
             exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(),
@@ -231,7 +232,13 @@ fun GridLabel(text: String, style: TextStyle, color: Color, modifier: Modifier =
             constraints = if (max == Constraints.Infinity) Constraints() else Constraints(maxWidth = max),
         )
         val w = (if (max == Constraints.Infinity) res.size.width else max).coerceAtLeast(c.minWidth)
-        val laid = if (w != res.size.width) measurer.measure(text, st, overflow = TextOverflow.Ellipsis, softWrap = !tooLong, maxLines = if (tooLong) 1 else 2, constraints = Constraints.fixedWidth(w)) else res
+        // R7-10: always lay out at the cell's full width. A text measured with only a maximum width
+        // comes back as wide as its words, so a one-line label ("PPF") sat at the cell's left edge
+        // while two-line labels were centred. At a fixed width the centre alignment works on every line.
+        val laid = measurer.measure(
+            text, st.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), overflow = TextOverflow.Ellipsis,
+            softWrap = !tooLong, maxLines = if (tooLong) 1 else 2, constraints = Constraints.fixedWidth(w),
+        )
         shown.value = laid
         layout(w, laid.size.height.coerceIn(c.minHeight, c.maxHeight)) {}
     }

@@ -43,7 +43,7 @@ object DbFactory {
             .openHelperFactory(SupportOpenHelperFactory(key.toByteArray(Charsets.US_ASCII)))
             // Version 1 only ever existed in test builds before the first release.
             .fallbackToDestructiveMigrationFrom(1)
-            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4)
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5)
             .build()
 
     private fun isPlain(file: File): Boolean {
@@ -60,7 +60,7 @@ object DbFactory {
      * plain file is put back, so no data is lost.
      */
     private fun encryptPlain(context: Context, name: String, key: String): TrackitDb {
-        val plain = Room.databaseBuilder(context, TrackitDb::class.java, name).fallbackToDestructiveMigrationFrom(1).addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4).build()
+        val plain = Room.databaseBuilder(context, TrackitDb::class.java, name).fallbackToDestructiveMigrationFrom(1).addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5).build()
         val snapshot = try { app.trackit.backup.DbSnapshot.dump(plain.openHelper.writableDatabase) } finally { plain.close() }
         val file = context.getDatabasePath(name)
         val kept = File(file.parentFile, "$name.plain")

@@ -27,6 +27,13 @@ import androidx.lifecycle.viewModelScope
 import app.trackit.core.format.Rupees
 import app.trackit.core.model.Money
 import app.trackit.core.wealth.WealthMath
+import app.trackit.core.wealth.AtMaturity
+import app.trackit.core.wealth.Liquidity
+import app.trackit.core.wealth.Tenure
+import app.trackit.core.wealth.TenurePlan
+import app.trackit.core.model.PaidFrom
+import app.trackit.data.plan
+import androidx.compose.ui.platform.testTag
 import app.trackit.data.AccountEntity
 import app.trackit.data.AssetGroup
 import app.trackit.data.AssetTypeEntity
@@ -67,20 +74,49 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
+/** How often a repeating amount comes (R7-1). */
+enum class Often(val label: String, val unit: String, val step: Int) {
+    WEEKLY("Weekly", "WEEK", 1), MONTHLY("Monthly", "MONTH", 1), QUARTERLY("Every 3 months", "MONTH", 3),
+    HALF_YEARLY("Every 6 months", "MONTH", 6), YEARLY("Yearly", "YEAR", 1), CUSTOM("Custom", "MONTH", 2);
+
+    companion object {
+        fun of(unit: String, step: Int): Often = when {
+            unit == "WEEK" && step == 1 -> WEEKLY
+            unit == "YEAR" && step == 1 -> YEARLY
+            unit == "MONTH" && step == 1 -> MONTHLY
+            unit == "MONTH" && step == 3 -> QUARTERLY
+            unit == "MONTH" && step == 6 -> HALF_YEARLY
+            else -> CUSTOM
+        }
+    }
+}
+
 data class AssetForm(
     val id: Long = 0,
     val typeId: Long = 0,
     val name: String = "",
+    /** R7-1: every type can repeat. */
     val sip: Boolean = false,
     val sipAmount: String = "",
     val sipDay: Int = 5,
+    val often: Often = Often.MONTHLY,
+    /** For a custom schedule: every [customStep] [customUnit]s. */
+    val customStep: Int = 2,
+    val customUnit: String = "MONTH",
     val accountId: Long? = null,
+    /** R7-6, R7-7: from a bank, or cut from salary before take-home. */
+    val paidFrom: PaidFrom = PaidFrom.BANK,
     val invested: String = "",
     val worth: String = "",
     val units: String = "",
-    val maturity: LocalDate? = null,
+    /** R7-2, R7-3: start, tenure and maturity, kept in step. */
+    val plan: TenurePlan = TenurePlan(null, null, null),
     val rate: String = "",
     val reachable: Boolean = false,
+    /** Part counted as emergency money; empty means all of it (R7-14). */
+    val emergencyAmount: String = "",
+    /** Days to take it out; null means the type's usual (R7-17). */
+    val reachDays: Int? = null,
     val notes: String = "",
     val original: HoldingEntity? = null,
     val originalSip: RecurringEntity? = null,
@@ -90,6 +126,10 @@ data class AssetForm(
     val worthMoney: Money? get() = Money.parse(worth)
     val sipMoney: Money? get() = Money.parsePositive(sipAmount)
     val rateBp: Int? get() = rate.toBigDecimalOrNull()?.movePointRight(2)?.toInt()?.takeIf { it > 0 }
+    val maturity: LocalDate? get() = plan.maturity
+    val unit: String get() = if (often == Often.CUSTOM) customUnit else often.unit
+    val step: Int get() = if (often == Often.CUSTOM) customStep else often.step
+    val oftenLabel: String get() = if (often != Often.CUSTOM) often.label else "Every $customStep ${when (customUnit) { "WEEK" -> "weeks"; "YEAR" -> "years"; "DAY" -> "days"; else -> "months" }}"
 }
 
 data class AssetEditState(
@@ -102,20 +142,24 @@ data class AssetEditState(
 ) {
     val market get() = type?.group == AssetGroup.MARKET
     fun has(field: String) = type?.fields?.split(',')?.map { it.trim() }?.contains(field) == true
+    val banks get() = accounts.filter { it.kind == app.trackit.core.model.AccountKind.BANK || it.kind == app.trackit.core.model.AccountKind.CASH || it.kind == app.trackit.core.model.AccountKind.WALLET }
     val canSave get() = type != null && form.name.isNotBlank() && (!form.sip || form.sipMoney != null) &&
-        (form.investedMoney.paise > 0 || form.worthMoney != null || form.sip)
+        (form.investedMoney.paise > 0 || form.worthMoney != null || form.sip) &&
+        (form.plan.at != AtMaturity.TO_ACCOUNT || form.plan.toAccountId != null)
+    val usualDays get() = Liquidity.defaultDays(type?.name ?: "")
+    val days get() = form.reachDays ?: usualDays
 
     /** WL-8: what a deposit grows to by its maturity date, at its rate, with any monthly instalment. */
     val maturityValue: Money? get() {
         val m = form.maturity ?: return null
         val r = form.rateBp ?: return null
-        val start = form.original?.createdAt?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() } ?: today
+        val start = form.plan.start ?: form.original?.createdAt?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() } ?: today
         if (!m.isAfter(start)) return null
-        return WealthMath.maturity(form.investedMoney, r, start, m, if (form.sip) form.sipMoney else null)
+        return WealthMath.maturity(form.investedMoney, r, start, m, if (form.sip && form.often == Often.MONTHLY) form.sipMoney else null)
     }
 }
 
-/** WL-3, WL-4, WL-5, WL-8: add or edit something the user owns, optionally fed by a monthly SIP. */
+/** WL-3, WL-4, WL-5, WL-8, R7-1..R7-7, R7-14, R7-17: add or edit something the owner holds. */
 class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId: Long) : ViewModel() {
     private val form = MutableStateFlow(AssetForm(typeId = typeId))
     private val type = MutableStateFlow<AssetTypeEntity?>(null)
@@ -131,15 +175,20 @@ class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId
                 val h = repo.holding(id) ?: return@launch
                 val last = repo.holdingValues(id).lastOrNull()?.let { Money(it.valuePaise) }
                 val sip = repo.sipFor(id)
-                type.value = repo.assetType(h.assetTypeId)
+                val t = repo.assetType(h.assetTypeId)
+                type.value = t
+                val often = sip?.let { Often.of(it.unit, if (it.unit == "MONTH") maxOf(it.everyMonths, it.step) else it.step) } ?: Often.MONTHLY
                 form.value = AssetForm(
                     id = h.id, typeId = h.assetTypeId, name = h.name,
                     sip = sip != null && !sip.paused, sipAmount = sip?.let { plain(Money(it.amountPaise)) } ?: "",
-                    sipDay = sip?.dayOfMonth ?: 5, accountId = sip?.accountId,
+                    sipDay = sip?.dayOfMonth ?: 5, often = often,
+                    customStep = sip?.let { if (it.unit == "MONTH") maxOf(it.everyMonths, it.step) else it.step } ?: 2, customUnit = sip?.unit ?: "MONTH",
+                    accountId = sip?.accountId, paidFrom = sip?.let { PaidFrom.parse(it.paidFrom) } ?: PaidFrom.defaultFor(t?.name ?: ""),
                     invested = plain(Money(h.investedPaise)), worth = last?.let(::plain) ?: "",
-                    units = h.units ?: "", maturity = h.maturityDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                    units = h.units ?: "", plan = h.plan(),
                     rate = h.rateBp?.let { BigDecimal(it).movePointLeft(2).stripTrailingZeros().toPlainString() } ?: "",
-                    reachable = h.reachable, notes = h.notes, original = h, originalSip = sip, lastWorth = last,
+                    reachable = h.reachable, emergencyAmount = h.emergencyPaise?.let { plain(Money(it)) } ?: "", reachDays = h.liquidityDays,
+                    notes = h.notes, original = h, originalSip = sip, lastWorth = last,
                 )
             } else {
                 val t = repo.assetType(typeId)
@@ -149,6 +198,8 @@ class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId
                         sip = t?.group == AssetGroup.MARKET && t.name.contains("fund", ignoreCase = true),
                         reachable = t?.group == AssetGroup.DEPOSITS,
                         sipDay = repo.today().dayOfMonth.coerceAtMost(28),
+                        paidFrom = PaidFrom.defaultFor(t?.name ?: ""),
+                        plan = TenurePlan(repo.today(), null, null),
                     )
                 }
             }
@@ -158,6 +209,7 @@ class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId
     private fun plain(m: Money) = m.toBigDecimal().stripTrailingZeros().toPlainString()
 
     fun update(f: (AssetForm) -> AssetForm) = form.update(f)
+    fun plan(f: (TenurePlan) -> TenurePlan) = form.update { it.copy(plan = f(it.plan)) }
 
     fun reminder(on: Boolean) = viewModelScope.launch { repo.putSetting(Settings.VALUE_REMINDER, if (on) "1" else "0") }
 
@@ -167,10 +219,17 @@ class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId
         val t = s.type ?: return
         if (!s.canSave) return
         viewModelScope.launch {
+            val p = f.plan
             val h = (f.original ?: HoldingEntity(assetTypeId = t.id, name = "", investedPaise = 0)).copy(
                 name = f.name.trim(), investedPaise = f.investedMoney.paise,
-                units = f.units.trim().ifBlank { null }, maturityDate = f.maturity?.toString(), rateBp = f.rateBp,
+                units = f.units.trim().ifBlank { null }, maturityDate = p.maturity?.toString(), rateBp = f.rateBp,
                 reachable = f.reachable, notes = f.notes.trim(),
+                startDate = p.start?.toString(), tenureMonths = p.months, atMaturity = if (p.maturity == null) AtMaturity.NONE.name else p.at.name,
+                reinvestMonths = p.reinvestMonths, maturityAccountId = p.toAccountId,
+                liquidityDays = f.reachDays?.takeIf { it != s.usualDays },
+                emergencyPaise = if (f.reachable) Money.parsePositive(f.emergencyAmount)?.paise else null,
+                // A new maturity date is handled when it comes, even if an older one was.
+                maturedThrough = f.original?.maturedThrough?.takeIf { old -> p.maturity == null || old >= p.maturity.toString() },
             )
             val worth = f.worthMoney?.takeIf { f.original == null || it != f.lastWorth }
             val today = repo.today()
@@ -178,12 +237,15 @@ class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId
                 f.sip && f.sipMoney != null -> {
                     val o = f.originalSip
                     val m = f.sipMoney!!
-                    val same = o != null && o.amountPaise == m.paise && o.dayOfMonth == f.sipDay && !o.paused
-                    // The amount invested so far already covers today, so a new or changed SIP starts tomorrow.
+                    val same = o != null && o.amountPaise == m.paise && o.dayOfMonth == f.sipDay && o.unit == f.unit && o.step == f.step && !o.paused
+                    // The amount invested so far already covers today, so a new or changed schedule starts tomorrow.
+                    val end = if (p.maturity != null && p.at != AtMaturity.REINVEST) p.maturity.toString() else if (p.maturity != null) p.maturity.toString() else null
                     (o ?: RecurringEntity(name = h.name, kind = RecurringKind.INVESTMENT, amountPaise = m.paise, dayOfMonth = f.sipDay, startDate = ""))
                         .copy(
-                            name = h.name, amountPaise = m.paise, dayOfMonth = f.sipDay, accountId = f.accountId, paused = false,
-                            startDate = if (same) o!!.startDate else today.plusDays(1).toString(), matchText = h.name.lowercase(),
+                            name = h.name, amountPaise = m.paise, dayOfMonth = f.sipDay, unit = f.unit, step = if (f.unit == "MONTH") 1 else f.step,
+                            everyMonths = if (f.unit == "MONTH") f.step else 1,
+                            accountId = if (f.paidFrom == PaidFrom.SALARY) null else f.accountId, paidFrom = f.paidFrom.name, paused = false,
+                            startDate = if (same) o!!.startDate else today.plusDays(1).toString(), matchText = h.name.lowercase(), endDate = end,
                         )
                 }
                 f.originalSip != null && !f.originalSip.paused -> f.originalSip.copy(paused = true)
@@ -213,6 +275,9 @@ fun AssetEditRoute(vm: AssetEditVm, back: () -> Unit) {
     AssetEditScreen(s, vm, back)
 }
 
+private val tenures: List<Int?> = listOf(null, 3, 6, 9, 12, 18, 24, 36, 60, 84, 120, 180)
+private val reachChoices = listOf(0, 1, 2, 3, 5, 7, 15, 30, Liquidity.LOCKED)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AssetEditScreen(s: AssetEditState, vm: AssetEditVm, back: () -> Unit) {
@@ -222,79 +287,139 @@ fun AssetEditScreen(s: AssetEditState, vm: AssetEditVm, back: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     val isEdit = f.id != 0L
     val money = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    val p = f.plan
     ScreenFrame(
         top = { TopBar(t?.name ?: "Add asset", back) },
         bottom = {
             BottomActions {
-                PrimaryButton(if (f.sip && s.market) "Save SIP" else "Save", vm::save, enabled = s.canSave)
+                PrimaryButton("Save", vm::save, enabled = s.canSave)
                 if (isEdit) LinkButton("Delete", { confirm = true })
             }
         },
     ) {
-        if (s.market) Segmented(listOf("SIP", "One-time"), if (f.sip) 0 else 1, { i -> vm.update { it.copy(sip = i == 0) } })
+        // R7-1: any wealth type can have a repeating amount.
+        Segmented(listOf("Repeating", "One-time"), if (f.sip) 0 else 1, { i -> vm.update { it.copy(sip = i == 0) } }, Modifier.testTag("asset_repeat"))
         CapsLabel("Name")
-        InkField(f.name, { n -> vm.update { it.copy(name = n) } }, if (s.market) "Fund or stock, e.g. Nifty 50 index fund" else "Name, e.g. ${t?.name ?: "Asset"} at SBI")
-        if (s.market && f.sip) {
-            CapsLabel("Every month")
-            InkField(f.sipAmount, { a -> vm.update { it.copy(sipAmount = IndianGrouping.clean(a)) } }, "Amount in ₹", keyboard = money)
-            InkCard(padding = PaddingValues(0.dp)) {
+        InkField(f.name, { n -> vm.update { it.copy(name = n) } }, if (s.market) "Fund or stock, e.g. Nifty 50 index fund" else "Name, e.g. ${t?.name ?: "Asset"} at SBI", Modifier.testTag("asset_name"))
+        if (f.sip) {
+            CapsLabel("Each time")
+            InkField(f.sipAmount, { a -> vm.update { it.copy(sipAmount = IndianGrouping.clean(a)) } }, "Amount in ₹", Modifier.testTag("asset_sip_amount"), keyboard = money)
+            InkCard(padding = PaddingValues(0.dp), modifier = Modifier.testTag("asset_schedule")) {
                 Column {
-                    FieldRow(TrackitIcons.Calendar, "On day", ordinal(f.sipDay), { picker = "day" })
+                    FieldRow(TrackitIcons.Clock, "How often", f.oftenLabel, { picker = "often" })
                     Divider()
-                    FieldRow(TrackitIcons.Bank, "Paid from", s.accounts.firstOrNull { it.id == f.accountId }?.let(Lookups::accountName) ?: "Choose", { picker = "account" },
-                        valueColor = if (f.accountId == null) Ink.textMuted else Ink.text)
+                    if (f.unit == "MONTH" || f.unit == "YEAR") FieldRow(TrackitIcons.Calendar, "On day", ordinal(f.sipDay), { picker = "day" })
+                    else FieldRow(TrackitIcons.Calendar, "Starts", "Tomorrow, then every ${if (f.step > 1) "${f.step} " else ""}${if (f.unit == "WEEK") "week" else "day"}${if (f.step > 1) "s" else ""}", null)
+                    Divider()
+                    FieldRow(
+                        TrackitIcons.Bank, "Paid from",
+                        if (f.paidFrom == PaidFrom.SALARY) "Cut from salary" else s.accounts.firstOrNull { it.id == f.accountId }?.let(Lookups::accountName) ?: "Choose a bank",
+                        { picker = "account" }, valueColor = if (f.paidFrom == PaidFrom.BANK && f.accountId == null) Ink.textMuted else Ink.text,
+                    )
                 }
             }
-            Text("Each instalment is matched to its SMS and counted as investing, not spending.", style = T.small, color = Ink.textMuted)
+            Text(
+                if (f.paidFrom == PaidFrom.SALARY) "Cut from your pay before take-home: it grows this holding and takes nothing from any bank or from what's left of your income."
+                else "Each payment comes out of the bank and off what's left of your income. Its bank SMS is matched to it, so it's counted once, as investing.",
+                style = T.small, color = Ink.textMuted, modifier = Modifier.testTag("asset_paid_note"),
+            )
         }
         CapsLabel("Invested so far")
-        InkField(f.invested, { a -> vm.update { it.copy(invested = IndianGrouping.clean(a)) } }, "Amount in ₹", keyboard = money)
+        InkField(f.invested, { a -> vm.update { it.copy(invested = IndianGrouping.clean(a)) } }, "Amount in ₹", Modifier.testTag("asset_invested"), keyboard = money)
         CapsLabel("Worth today")
-        InkField(f.worth, { a -> vm.update { it.copy(worth = IndianGrouping.clean(a)) } }, "Leave empty to use the amount invested", keyboard = money)
+        InkField(f.worth, { a -> vm.update { it.copy(worth = IndianGrouping.clean(a)) } }, "Leave empty to use the amount invested", Modifier.testTag("asset_worth"), keyboard = money)
         if (s.has("units")) {
             CapsLabel("Units or quantity")
             InkField(f.units, { u -> vm.update { it.copy(units = u) } }, "e.g. 120.5 units or 10 g", keyboard = money)
         }
-        if (s.has("rate") || s.has("maturity")) InkCard(padding = PaddingValues(0.dp)) {
+        if (s.has("rate")) {
+            CapsLabel("Interest rate")
+            InkField(f.rate, { r -> vm.update { it.copy(rate = IndianGrouping.clean(r)) } }, "% a year", keyboard = money)
+        }
+        // R7-2, R7-3, R7-4: any holding can run for a set term, and the term says what happens at the end.
+        CapsLabel("Term")
+        InkCard(padding = PaddingValues(0.dp), modifier = Modifier.testTag("asset_term")) {
             Column {
-                if (s.has("rate")) Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    InkField(f.rate, { r -> vm.update { it.copy(rate = IndianGrouping.clean(r)) } }, "Interest rate, % a year", keyboard = money)
+                FieldRow(TrackitIcons.Calendar, "Starts", p.start?.let { Fmt.date(it, s.today) } ?: "Choose a date", { picker = "start" }, valueColor = if (p.start == null) Ink.textMuted else Ink.text)
+                Divider()
+                FieldRow(TrackitIcons.Clock, "Tenure", Tenure.label(p.months).takeIf { p.months != null || p.maturity == null } ?: "Until the date below", { picker = "tenure" })
+                Divider()
+                FieldRow(TrackitIcons.Clock, "Matures", p.maturity?.let { Fmt.date(it, s.today) } ?: "No end", { picker = "maturity" }, valueColor = if (p.maturity == null) Ink.textMuted else Ink.text)
+                if (p.maturity != null) {
+                    Divider()
+                    FieldRow(null, "At maturity", when (p.at) { AtMaturity.NONE -> "Do nothing"; AtMaturity.REINVEST -> "Reinvest"; AtMaturity.TO_ACCOUNT -> "Add to an account" }, { picker = "at" })
+                    if (p.at == AtMaturity.REINVEST) {
+                        Divider()
+                        FieldRow(null, "Reinvest for", p.reinvestMonths?.let(Tenure::label) ?: "Same tenure${p.months?.let { " (${Tenure.label(it)})" } ?: ""}", { picker = "reinvest" })
+                    }
+                    if (p.at == AtMaturity.TO_ACCOUNT) {
+                        Divider()
+                        FieldRow(TrackitIcons.Bank, "Into", s.accounts.firstOrNull { it.id == p.toAccountId }?.let(Lookups::accountName) ?: "Choose a bank", { picker = "matAccount" },
+                            valueColor = if (p.toAccountId == null) Ink.textMuted else Ink.text)
+                    }
                 }
-                if (s.has("rate") && s.has("maturity")) Divider()
-                if (s.has("maturity")) FieldRow(TrackitIcons.Clock, "Matures", f.maturity?.let { Fmt.date(it, s.today) } ?: "Choose a date", { picker = "maturity" },
-                    valueColor = if (f.maturity == null) Ink.textMuted else Ink.text)
             }
         }
+        if (p.maturity != null) Text(
+            when (p.at) {
+                AtMaturity.REINVEST -> "On ${Fmt.date(p.maturity, s.today)} the matured amount becomes the new amount invested, for ${p.reinvestMonths?.let(Tenure::label) ?: "the same tenure"}, at the same rate until you change it."
+                AtMaturity.TO_ACCOUNT -> "On ${Fmt.date(p.maturity, s.today)} the matured amount moves into the bank you pick and this holding closes."
+                AtMaturity.NONE -> "It shows as matured on ${Fmt.date(p.maturity, s.today)}; nothing else changes."
+            },
+            style = T.small, color = Ink.textMuted, modifier = Modifier.testTag("asset_term_note"),
+        )
         s.maturityValue?.let { Text("About ${Rupees.format(it)} at maturity, at ${f.rate}% compounded every quarter.", style = T.label, color = Ink.wealth) }
         InkCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
             Column {
-                ToggleRow("Emergency money", "You can reach it within a day; counts toward your emergency fund", f.reachable, { r -> vm.update { it.copy(reachable = r) } })
+                FieldRow(null, "Take out in", Liquidity.label(s.days, Liquidity.penalty(t?.name ?: "")) + if (f.reachDays == null) " (usual)" else "", { picker = "reach" }, chevron = true)
+                Divider()
+                ToggleRow("Emergency money", "Counts toward your emergency fund", f.reachable, { r -> vm.update { it.copy(reachable = r) } }, Modifier.testTag("asset_emergency"))
+                if (f.reachable) {
+                    InkField(f.emergencyAmount, { a -> vm.update { it.copy(emergencyAmount = IndianGrouping.clean(a)) } }, "Part to count, in ₹ (empty: all of it)", Modifier.padding(bottom = 8.dp).testTag("asset_emergency_amount"), keyboard = money)
+                }
                 Divider()
                 ToggleRow("Remind me to update the value", "On the 1st of each month", s.reminder, { vm.reminder(it) })
             }
         }
         InkField(f.notes, { n -> vm.update { it.copy(notes = n) } }, "Notes, e.g. folio number or nominee", singleLine = false)
     }
+    @Composable
+    fun DatePick(initial: LocalDate?, onPick: (LocalDate) -> Unit) {
+        val st = rememberDatePickerState(initialSelectedDateMillis = (initial ?: s.today).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        DatePickerDialog(
+            onDismissRequest = { picker = "" },
+            confirmButton = {
+                TextButton({
+                    st.selectedDateMillis?.let { ms -> onPick(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()) }
+                    picker = ""
+                }) { Text("Done", color = Ink.wealth) }
+            },
+            dismissButton = { TextButton({ picker = "" }) { Text("Cancel", color = Ink.textSecondary) } },
+            colors = DatePickerDefaults.colors(containerColor = Ink.surfaceRaised),
+        ) { DatePicker(st, colors = DatePickerDefaults.colors(containerColor = Ink.surfaceRaised, selectedDayContainerColor = Ink.wealth, selectedDayContentColor = Ink.onWealth)) }
+    }
     when (picker) {
         "day" -> PickerDialog("On which day", (1..28).toList(), { ordinal(it) }, { d -> vm.update { it.copy(sipDay = d) }; picker = "" }, { picker = "" })
-        "account" -> PickerDialog("Paid from", listOf<AccountEntity?>(null) + s.accounts, { it?.let(Lookups::accountName) ?: "Not set" }, { a -> vm.update { it.copy(accountId = a?.id) }; picker = "" }, { picker = "" })
-        "maturity" -> {
-            val st = rememberDatePickerState(initialSelectedDateMillis = (f.maturity ?: s.today.plusYears(1)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-            DatePickerDialog(
-                onDismissRequest = { picker = "" },
-                confirmButton = {
-                    TextButton({
-                        st.selectedDateMillis?.let { ms -> vm.update { it.copy(maturity = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()) } }
-                        picker = ""
-                    }) { Text("Done", color = Ink.wealth) }
-                },
-                dismissButton = { TextButton({ picker = "" }) { Text("Cancel", color = Ink.textSecondary) } },
-                colors = DatePickerDefaults.colors(containerColor = Ink.surfaceRaised),
-            ) { DatePicker(st, colors = DatePickerDefaults.colors(containerColor = Ink.surfaceRaised, selectedDayContainerColor = Ink.wealth, selectedDayContentColor = Ink.onWealth)) }
-        }
+        "often" -> PickerDialog("How often", Often.entries.toList(), { it.label }, { o -> vm.update { it.copy(often = o) }; picker = if (o == Often.CUSTOM) "custom" else "" }, { picker = "" })
+        "custom" -> PickerDialog(
+            "Repeat every", listOf(2 to "WEEK", 3 to "WEEK", 2 to "MONTH", 4 to "MONTH", 9 to "MONTH", 2 to "YEAR", 3 to "YEAR", 5 to "YEAR"),
+            { (n, u) -> "$n ${when (u) { "WEEK" -> "weeks"; "YEAR" -> "years"; else -> "months" }}" },
+            { (n, u) -> vm.update { it.copy(often = Often.CUSTOM, customStep = n, customUnit = u) }; picker = "" }, { picker = "" },
+        )
+        "account" -> PickerDialog(
+            "Paid from", listOf<AccountEntity?>(null) + s.banks, { it?.let(Lookups::accountName) ?: "Cut from salary before take-home" },
+            { a -> vm.update { it.copy(accountId = a?.id ?: it.accountId, paidFrom = if (a == null) PaidFrom.SALARY else PaidFrom.BANK) }; picker = "" }, { picker = "" },
+        )
+        "matAccount" -> PickerDialog("Matured amount goes into", s.banks, { Lookups.accountName(it) }, { a -> vm.plan { it.copy(toAccountId = a.id) }; picker = "" }, { picker = "" })
+        "tenure" -> PickerDialog("Tenure", tenures, { Tenure.label(it) }, { m -> vm.plan { it.withMonths(m) }; picker = "" }, { picker = "" })
+        "reinvest" -> PickerDialog("Reinvest for", listOf<Int?>(null) + tenures.filterNotNull(), { it?.let(Tenure::label) ?: "Same tenure" }, { m -> vm.plan { it.copy(reinvestMonths = m) }; picker = "" }, { picker = "" })
+        "at" -> PickerDialog("At maturity", AtMaturity.entries.toList(), { when (it) { AtMaturity.NONE -> "Do nothing"; AtMaturity.REINVEST -> "Reinvest"; AtMaturity.TO_ACCOUNT -> "Add to an account" } }, { a -> vm.plan { it.copy(at = a) }; picker = "" }, { picker = "" })
+        "reach" -> PickerDialog("How quickly can you take it out?", listOf<Int?>(null) + reachChoices, { it?.let { d -> Liquidity.label(d) } ?: "Usual for this type (${Liquidity.label(s.usualDays)})" }, { d -> vm.update { it.copy(reachDays = d) }; picker = "" }, { picker = "" })
+        "start" -> DatePick(p.start) { d -> vm.plan { it.withStart(d) } }
+        "maturity" -> DatePick(p.maturity ?: s.today.plusYears(1)) { d -> vm.plan { it.withMaturity(d) } }
     }
     if (confirm) ConfirmDialog(
-        "Delete ${f.name}?", "Its value history goes too. A SIP that fed it keeps running, with no holding.", "Delete",
+        "Delete ${f.name}?", "Its value history goes too. A repeating amount that fed it keeps running, with no holding.", "Delete",
         { confirm = false; vm.delete() }, { confirm = false }, danger = true,
     )
 }

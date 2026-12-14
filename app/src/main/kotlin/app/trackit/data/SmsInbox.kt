@@ -87,16 +87,6 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         val received = clock.dateTime(receivedMillis)
         val parsed = when (val r = SmsReader.read(sender, body, received.toLocalDate())) {
             is SmsResult.Ignored -> {
-                // R6-4: a bank's answer to a balance enquiry moves no money; it only updates that account's balance.
-                app.trackit.core.balance.BalanceReplies.read(sender, body)?.let { reply ->
-                    io {
-                        repo.accountForBalanceReply(reply, receivedMillis)?.let { id ->
-                            db.accounts().get(id)?.let { a ->
-                                if ((a.balanceAt ?: 0) <= receivedMillis) db.accounts().update(a.copy(balancePaise = reply.balance.paise, balanceAt = receivedMillis, balanceSource = "SMS"))
-                            }
-                        }
-                    }
-                }
                 // Remember only that it was seen, not what it said.
                 io { db.sms().insert(SmsRecordEntity(sender = BankDirectory.header(sender), body = "", bodyHash = hash, receivedAt = receivedMillis, status = SmsStatus.IGNORED, bank = null, type = null, amountPaise = null, last4 = null, instrument = null, payee = null, ref = null, balancePaise = null)) }
                 return null
@@ -234,6 +224,8 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
             if (ownMoney) break
             val r = rw.rule
             if (r.paused) continue
+            // R7-6b: money cut from salary never leaves a bank, so no bank SMS is its instalment.
+            if (r.fromSalary) continue
             val wantsDebit = r.kind != RecurringKind.INCOME
             if (wantsDebit != (p.direction == Direction.DEBIT)) continue
             if (type.isMove && r.kind == RecurringKind.INCOME) continue
@@ -258,6 +250,8 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
                 ))
                 db.txns().insertTags(rw.tags.map { TxnTagEntity(tid, it.id) })
                 db.sms().update(rec.copy(id = id, status = SmsStatus.CONFIRMED, suggestedRecurringId = r.id, txnId = tid))
+                // R7-8: the SIP or RD instalment from this SMS adds to its holding, once.
+                if (r.kind == RecurringKind.INVESTMENT) repo.recordInvestmentNow(r, due, p.amount, fromSalary = false)
                 return id
             }
             rec = rec.copy(suggestedRecurringId = r.id, suggestedCategoryId = r.categoryId, suggestedTagIds = rw.tags.joinToString(",") { it.id.toString() })

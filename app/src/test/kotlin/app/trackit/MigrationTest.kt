@@ -34,7 +34,7 @@ class MigrationTest {
         // Room checks the upgraded tables against version 3 exactly.
         helper.runMigrationsAndValidate(name, 3, true, TrackitDb.MIGRATION_2_3).close()
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext<Application>(), TrackitDb::class.java, name)
-            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4).allowMainThreadQueries().build()
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5).allowMainThreadQueries().build()
         try {
             assertEquals("Green Leaf", db.txns().all().single().payee)
             assertEquals("", db.categories().all().single().icon)
@@ -58,7 +58,7 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate(n, 4, true, TrackitDb.MIGRATION_3_4).close()
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext<Application>(), TrackitDb::class.java, n)
-            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4).allowMainThreadQueries().build()
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5).allowMainThreadQueries().build()
         try {
             assertEquals("Green Leaf", db.txns().all().single().payee)
             val a = db.accounts().all().single()
@@ -66,6 +66,34 @@ class MigrationTest {
             assertEquals(true, a.emergency)
             assertEquals("", a.aliasKeys)
             assertEquals(null, a.origName)
+        } finally {
+            db.close()
+        }
+    }
+
+    /** R7-9i: round 7 adds tenure, maturity, paid from and emergency amounts; every row of a version 4 database (0.1.84) stays. */
+    @Test fun fourToFiveKeepsDataAndSetsPayrollToSalary() {
+        val n = "migration-test-45"
+        helper.createDatabase(n, 4).apply {
+            execSQL("INSERT INTO account (id, name, bank, kind, last4, includeInNetWorth, archived, emergency, aliasKeys) VALUES (1, 'Salary account', 'Sample Bank', 'BANK', '1111', 1, 0, 1, '')")
+            execSQL("INSERT INTO asset_type (id, name, `group`, builtin, fields) VALUES (1, 'EPF and VPF', 'RETIREMENT', 1, ''), (2, 'Mutual fund or SIP', 'MARKET', 1, 'units')")
+            execSQL("INSERT INTO holding (id, assetTypeId, name, investedPaise, reachable, notes, archived, createdAt) VALUES (1, 1, 'Sample EPF', 10000000, 0, '', 0, 0), (2, 2, 'Sample index fund', 5000000, 0, '', 0, 0)")
+            execSQL("INSERT INTO recurring (id, name, kind, amountPaise, accountId, holdingId, everyMonths, dayOfMonth, startDate, autoPost, paused, note, matchText, unit, step) VALUES (1, 'EPF', 'INVESTMENT', 360000, 1, 1, 1, 1, '2026-01-01', 1, 0, '', '', 'MONTH', 1), (2, 'SIP', 'INVESTMENT', 500000, 1, 2, 1, 5, '2026-01-05', 1, 0, '', '', 'MONTH', 1)")
+            close()
+        }
+        helper.runMigrationsAndValidate(n, 5, true, TrackitDb.MIGRATION_4_5).close()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext<Application>(), TrackitDb::class.java, n)
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5).allowMainThreadQueries().build()
+        try {
+            assertEquals(2, db.wealth().holdings().size)
+            val h = db.wealth().holding(1)!!
+            assertEquals("NONE", h.atMaturity)
+            assertEquals(null, h.tenureMonths)
+            val rec = db.recurring().all().map { it.rule }.associateBy { it.id }
+            assertEquals("SALARY", rec[1]!!.paidFrom)
+            assertEquals("BANK", rec[2]!!.paidFrom)
+            assertEquals(null, db.accounts().all().single().emergencyPaise)
+            assertEquals(0, db.wealth().postings().size)
         } finally {
             db.close()
         }

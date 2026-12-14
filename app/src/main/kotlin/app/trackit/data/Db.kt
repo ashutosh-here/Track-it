@@ -11,9 +11,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TxnEntity::class, TxnTagEntity::class, SmsRecordEntity::class, PayeeRuleEntity::class,
         PlanMonthEntity::class, RecurringEntity::class, RecurringTagEntity::class,
         AssetTypeEntity::class, HoldingEntity::class, HoldingValueEntity::class, SettingEntity::class, LinkRuleEntity::class,
-        NetWorthSnapshotEntity::class,
+        NetWorthSnapshotEntity::class, WealthPostingEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class TrackitDb : RoomDatabase() {
@@ -31,6 +31,21 @@ abstract class TrackitDb : RoomDatabase() {
     abstract fun snapshots(): SnapshotDao
 
     companion object {
+        /** Round 7 (R7-2..R7-7, R7-14, R7-17). Only adds; nothing is dropped. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `account` ADD COLUMN `emergencyPaise` INTEGER")
+                db.execSQL("ALTER TABLE `recurring` ADD COLUMN `paidFrom` TEXT NOT NULL DEFAULT 'BANK'")
+                for (c in listOf("`startDate` TEXT", "`tenureMonths` INTEGER", "`atMaturity` TEXT NOT NULL DEFAULT 'NONE'", "`reinvestMonths` INTEGER",
+                    "`maturityAccountId` INTEGER", "`liquidityDays` INTEGER", "`emergencyPaise` INTEGER", "`maturedThrough` TEXT")) {
+                    db.execSQL("ALTER TABLE `holding` ADD COLUMN $c")
+                }
+                db.execSQL("CREATE TABLE IF NOT EXISTS `wealth_posting` (`recurringId` INTEGER NOT NULL, `due` TEXT NOT NULL, `holdingId` INTEGER, `amountPaise` INTEGER NOT NULL, `fromSalary` INTEGER NOT NULL, PRIMARY KEY(`recurringId`, `due`))")
+                // Payroll items already saved start as cut from salary (R7-7); the owner can switch any of them.
+                db.execSQL("UPDATE `recurring` SET `paidFrom` = 'SALARY' WHERE `kind` = 'INVESTMENT' AND `holdingId` IN (SELECT h.`id` FROM `holding` h JOIN `asset_type` t ON t.`id` = h.`assetTypeId` WHERE lower(t.`name`) LIKE '%epf%' OR lower(t.`name`) LIKE '%vpf%' OR lower(t.`name`) LIKE '%nps%' OR lower(t.`name`) LIKE '%provident%')")
+            }
+        }
+
         /** Round 3 (R3-6, R3-13, R3-45). Only adds; nothing is dropped. */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
