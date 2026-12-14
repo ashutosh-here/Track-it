@@ -1,5 +1,7 @@
 package app.trackit.backup
 
+import app.trackit.data.saveRestoreNeeds
+import app.trackit.data.backfillHistory
 import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
@@ -175,13 +177,19 @@ class BackupManager(private val ctx: Context, private val c: AppContainer) {
         val opened = withContext(Dispatchers.Default) { BackupZip.open(file, pin?.trim()?.ifEmpty { null }, sdb.version) }
         if (DbSnapshot.schemaOf(opened.snapshot) > sdb.version) throw BackupException(BackupException.Reason.NEWER_VERSION)
         val keep = c.db.settings().all().filter { it.key.startsWith("backup_") }
-        DbSnapshot.load(sdb, opened.snapshot)
+        val fromSchema = DbSnapshot.schemaOf(opened.snapshot)
+        val issues = DbSnapshot.load(sdb, opened.snapshot)
+        // R7-7: a backup from before round 7 has no "Paid from"; payroll items start as cut from salary, as on update.
+        if (fromSchema in 1..4) runCatching { app.trackit.data.TrackitDb.MIGRATION_4_5_PAYROLL.let(sdb::execSQL) }
         c.db.runInTransaction {
             c.db.settings().all().filter { it.key.startsWith("backup_") }.forEach { c.db.settings().remove(it.key) }
             keep.forEach { c.db.settings().put(it) }
         }
         if (!c.vault.hasBackupPin && pin != null && DailyBackups.validPin(pin.trim())) c.vault.storeBackupPin(pin.trim())
         c.db.invalidationTracker.refreshVersionsAsync()
+        // R7-9: what the restore had to fill in or leave out, and wealth items that need details, listed for the owner.
+        runCatching { c.repo.saveRestoreNeeds(issues, fromSchema) }
+        runCatching { c.repo.backfillHistory() }
         opened.manifest
     }
 

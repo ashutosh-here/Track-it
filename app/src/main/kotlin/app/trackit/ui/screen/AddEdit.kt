@@ -59,6 +59,8 @@ import app.trackit.ui.component.BankBadge
 import app.trackit.ui.component.bankColor
 import app.trackit.data.categoryUsage
 import app.trackit.data.lastAccount
+import app.trackit.data.incomeAccount
+import app.trackit.data.isBankAccount
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -187,6 +189,7 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
             usage.value = repo.categoryUsage()
             // New items start on the account used last (R2-9).
             if (id == 0L) repo.lastAccount()?.let { last -> form.update { if (it.accountId == null) it.copy(accountId = last) else it } }
+            if (id == 0L && form.value.type == TxnType.INCOME) incomeInto()
         }
         if (id != 0L) viewModelScope.launch {
             val t = repo.txn(id)
@@ -226,9 +229,20 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
         AddState(f, cats.filter { it.kind == kind || it.id == f.categoryId }, orderedTags, suggested, accounts, clock.today(), err, use)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun setType(t: TxnType) = form.update {
-        val keepCat = !t.isMove && ((t == TxnType.INCOME) == (it.type == TxnType.INCOME))
-        it.copy(type = t, categoryId = if (keepCat) it.categoryId else null, countsInCap = t == TxnType.EXPENSE, toAccountId = if (t.isMove) it.toAccountId else null)
+    fun setType(t: TxnType) {
+        form.update {
+            val keepCat = !t.isMove && ((t == TxnType.INCOME) == (it.type == TxnType.INCOME))
+            it.copy(type = t, categoryId = if (keepCat) it.categoryId else null, countsInCap = t == TxnType.EXPENSE, toAccountId = if (t.isMove) it.toAccountId else null)
+        }
+        if (t == TxnType.INCOME && form.value.id == 0L) viewModelScope.launch { incomeInto() }
+    }
+
+    /** R7-23: income goes into a bank by default. A card or wallet left over from a spend is swapped for the bank that took the latest income. */
+    private suspend fun incomeInto() {
+        val f = form.value
+        if (f.type != TxnType.INCOME || repo.isBankAccount(f.accountId)) return
+        val bank = repo.incomeAccount() ?: return
+        form.update { if (it.type == TxnType.INCOME && it.accountId == f.accountId) it.copy(accountId = bank) else it }
     }
     fun swap() = form.update { it.copy(accountId = it.toAccountId, toAccountId = it.accountId) }
     fun setRep(r: RepeatSpec) = form.update { it.copy(rep = r, repeat = r.on) }

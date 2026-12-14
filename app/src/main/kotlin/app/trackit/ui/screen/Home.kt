@@ -189,8 +189,13 @@ class HomeVm(val repo: Repo) : ViewModel() {
                 if (rest > 0) add(Slice("Other", OTHER, rest))
             }
             val dues = parts.filter { it.kind == PartKind.CARD_DUE }.sumOf { it.amount?.paise ?: 0L }.takeIf { it > 0 }?.let(::Money)
-            val snaps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.db.snapshots().all() }
-            val spark = snaps.groupBy { it.date.take(7) }.toSortedMap().values.map { it.maxBy { s -> s.date }.paise }.takeLast(12)
+            // R7-21: the spark uses the same opening values as Wealth, so a holding entered today doesn't make it jump.
+            val spark = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val raw = repo.db.snapshots().all().map { java.time.LocalDate.parse(it.date) to Money(it.paise) }
+                val firstDay = repo.db.settings().get(app.trackit.data.Settings.FIRST_DAY)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+                val pts = WealthScreenMath.points(repo.db.wealth().values())
+                app.trackit.core.wealth.WealthMath.withOpenings(raw, firstDay, pts)
+            }.groupBy { it.first.toString().take(7) }.toSortedMap().values.map { it.maxBy { s -> s.first }.second.paise }.takeLast(12)
             val dated = rules.mapNotNull { it.rule.categoryId }.toSet()
             val fixed = cats.filter { !it.archived && it.kind == app.trackit.core.model.CategoryKind.SPEND && it.budgetMode == app.trackit.core.model.BudgetMode.FIXED && it.id !in dated }
                 .map { RepeatLine(it.id, it.name, it.icon.ifBlank { "home" }, colorOf(it.color), "Fixed each month", Money(it.budgetPaise ?: 0L)) }

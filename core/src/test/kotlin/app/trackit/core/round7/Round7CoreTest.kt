@@ -221,4 +221,101 @@ class Round7CoreTest {
         assertFalse(e.covered)
         assertEquals(rs(2_10_000), Emergency(rs(2_00_000), rs(35_000), 6).target)
     }
+
+    // ---------- export files (R7-18, R7-19, R7-20) ----------
+
+    private val sampleTxns = listOf(
+        app.trackit.core.export.CsvTxn(java.time.LocalDateTime.parse("2026-11-03T09:15"), TxnType.EXPENSE, rs(450), "Corner store", "Sample Bank 0001", "", "Groceries", listOf("home", "weekly"), "milk, \"bread\"", null, "MANUAL"),
+        app.trackit.core.export.CsvTxn(java.time.LocalDateTime.parse("2026-11-01T10:00"), TxnType.INCOME, rs(50_000), "Employer", "Sample Bank 0001", "", "Salary", emptyList(), "", null, "SMS"),
+        app.trackit.core.export.CsvTxn(java.time.LocalDateTime.parse("2026-11-05T08:00"), TxnType.TRANSFER, rs(5_000), "Index fund SIP", "Sample Bank 0001", "Index fund", "Investments", emptyList(), "", PaidFrom.BANK, "RECURRING"),
+    )
+    private val sampleHoldings = listOf(
+        app.trackit.core.export.CsvHolding("Sample FD", "Fixed deposit", "deposit", rs(1_00_000), rs(1_04_000), d("2026-12-01"), null, null, null,
+            d("2026-06-01"), 12, d("2027-06-01"), "reinvest", "7.10", null, "Same day, with a penalty", rs(1_00_000), ""),
+        app.trackit.core.export.CsvHolding("Sample EPF", "EPF and VPF", "retirement", rs(3_00_000), rs(3_00_000), d("2026-12-01"), rs(3_600), "monthly", "salary",
+            null, null, null, null, null, null, "Locked", Money.ZERO, "payroll"),
+    )
+    private val sampleAccounts = listOf(app.trackit.core.export.CsvAccount("Sample Bank", "Sample Bank", "BANK", "0001", rs(60_000), d("2026-12-10"), rs(60_000)))
+    private val sampleRepeats = listOf(
+        app.trackit.core.export.CsvRepeat("Rent", "BILL", rs(12_000), "monthly", 5, d("2026-01-05"), null, "Sample Bank 0001", null, "Rent", null, emptyList(), false),
+        app.trackit.core.export.CsvRepeat("EPF", "INVESTMENT", rs(3_600), "monthly", 1, d("2026-01-01"), null, "", "salary", null, "Sample EPF", emptyList(), false),
+    )
+    private fun files(scope: ExportScope) = app.trackit.core.export.CsvTables.files(scope, "Nov 2026", "2026-12-14", sampleTxns, sampleHoldings, sampleAccounts, sampleRepeats)
+
+    @Test fun `R7-18 spends wealth or both export the right files`() {
+        assertEquals(listOf("README.md", "transactions.csv", "repeating.csv"), files(ExportScope.SPENDS).keys.toList())
+        assertEquals(listOf("README.md", "holdings.csv", "accounts.csv", "repeating.csv"), files(ExportScope.WEALTH).keys.toList())
+        assertEquals(listOf("README.md", "transactions.csv", "holdings.csv", "accounts.csv", "repeating.csv"), files(ExportScope.BOTH).keys.toList())
+        // Spends keep bills, wealth keeps investments, both keep everything.
+        assertTrue("Rent" in files(ExportScope.SPENDS)["repeating.csv"]!! && "EPF" !in files(ExportScope.SPENDS)["repeating.csv"]!!)
+        assertTrue("EPF" in files(ExportScope.WEALTH)["repeating.csv"]!! && "Rent" !in files(ExportScope.WEALTH)["repeating.csv"]!!)
+        assertEquals(3, files(ExportScope.BOTH)["repeating.csv"]!!.trim().lines().size)
+    }
+
+    @Test fun `R7-20 every CSV header is exactly the columns the README explains`() {
+        val all = files(ExportScope.BOTH)
+        for (f in ExportReadme.files(ExportScope.BOTH)) {
+            val rows = app.trackit.core.csv.Csv.parse(all["${f.file}.csv"]!!)
+            assertEquals(f.columns.map { it.name }, rows.first(), f.file)
+            for (r in rows.drop(1)) assertEquals(f.columns.size, r.size, "${f.file} row width")
+        }
+        val tx = app.trackit.core.csv.Csv.parse(all["transactions.csv"]!!)
+        val h = tx.first()
+        val byPayee = tx.drop(1).associateBy { it[h.indexOf("payee")] }
+        assertEquals("milk, \"bread\"", byPayee["Corner store"]!![h.indexOf("note")])
+        assertEquals("home;weekly", byPayee["Corner store"]!![h.indexOf("tags")])
+        assertEquals("Groceries", byPayee["Corner store"]!![h.indexOf("category")])
+        assertEquals("yes", byPayee["Corner store"]!![h.indexOf("counts_as_spending")])
+        assertEquals("bank", byPayee["Index fund SIP"]!![h.indexOf("investment")])
+        assertEquals("", byPayee["Index fund SIP"]!![h.indexOf("category")])
+        assertEquals("50000.00", byPayee["Employer"]!![h.indexOf("amount")])
+        val ho = app.trackit.core.csv.Csv.parse(all["holdings.csv"]!!)
+        val hh = ho.first()
+        val fd = ho.drop(1).first { it[0] == "Sample FD" }
+        assertEquals("1 year", fd[hh.indexOf("tenure")])
+        assertEquals("reinvest", fd[hh.indexOf("at_maturity")])
+        val epf = ho.drop(1).first { it[0] == "Sample EPF" }
+        assertEquals("No end", epf[hh.indexOf("tenure")])
+        assertEquals("salary", epf[hh.indexOf("paid_from")])
+        assertEquals("74.3", epf[hh.indexOf("share_of_wealth_pct")])
+        assertTrue(all["README.md"]!!.startsWith("# Track-it export"))
+    }
+
+    @Test fun `R7-19 the wealth part of the PDF has shares, reach groups and every holding`() {
+        val w = app.trackit.core.export.WealthStatement.build(
+            d("2026-12-14"),
+            listOf(
+                app.trackit.core.export.WealthLine("Sample Bank", "Bank account", rs(60_000), null, 0, false, emergency = rs(60_000)),
+                app.trackit.core.export.WealthLine("Sample FD", "Fixed deposit", rs(1_00_000), rs(1_00_000), 0, true, d("2027-06-01")),
+                app.trackit.core.export.WealthLine("Index fund", "Mutual fund", rs(40_000), rs(35_000), 3, false),
+                app.trackit.core.export.WealthLine("Sample EPF", "EPF and VPF", rs(3_00_000), rs(3_00_000), Liquidity.LOCKED, false),
+                app.trackit.core.export.WealthLine("Empty", "Other", Money.ZERO, null, 7, false),
+            ),
+            owed = rs(10_000),
+        )
+        assertEquals(rs(5_00_000), w.total)
+        assertEquals(rs(4_90_000), w.netWorth)
+        assertEquals(4, w.lines.size)
+        assertEquals(listOf("EPF and VPF", "Fixed deposit", "Bank account", "Mutual fund"), w.byType.map { it.label })
+        assertEquals(listOf(60, 20, 12, 8), w.byType.map { it.pct })
+        assertEquals(listOf("Same day", "2 to 3 days", "Locked"), w.byReach.map { it.label })
+        assertEquals(listOf(rs(1_60_000), rs(40_000), rs(3_00_000)), w.byReach.map { it.amount })
+        val t = app.trackit.core.export.WealthText.of(w)
+        assertEquals(listOf("Net worth" to "₹4,90,000", "Card dues" to "₹10,000", "Emergency money" to "₹60,000"), t.totals)
+        assertEquals(0.6, t.types.first().fraction, 0.0001)
+        assertEquals(listOf("Sample FD", "Fixed deposit", "Same day, with a penalty", "1 Jun 2027", "₹1,00,000"), t.rows.first { it[0] == "Sample FD" })
+        assertEquals("Locked", t.rows.first { it[0] == "Sample EPF" }[2])
+        // The spends part takes money invested from a bank off what is left.
+        val st = app.trackit.core.export.Statement.build(
+            listOf(
+                app.trackit.core.export.StatementLine(java.time.LocalDateTime.parse("2026-11-01T10:00"), TxnType.INCOME, "Employer", "Bank", "Salary", 1, emptyList(), emptySet(), "", rs(50_000)),
+                app.trackit.core.export.StatementLine(java.time.LocalDateTime.parse("2026-11-03T10:00"), TxnType.EXPENSE, "Store", "Bank", "Groceries", 2, emptyList(), emptySet(), "", rs(5_000)),
+                app.trackit.core.export.StatementLine(java.time.LocalDateTime.parse("2026-11-05T10:00"), TxnType.TRANSFER, "SIP", "Bank", null, null, emptyList(), emptySet(), "", rs(10_000), invest = true),
+            ),
+            app.trackit.core.export.StatementOptions(app.trackit.core.period.DateRange(d("2026-11-01"), d("2026-11-30"))),
+        )
+        assertEquals(rs(10_000), st.invested)
+        assertEquals(rs(35_000), st.leftOver)
+        assertEquals(listOf("Spent", "Came in", "Invested", "Left over"), app.trackit.core.export.StatementText.of(st).totals.map { it.first })
+    }
 }

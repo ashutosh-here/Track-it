@@ -32,6 +32,9 @@ abstract class TrackitDb : RoomDatabase() {
 
     companion object {
         /** Round 7 (R7-2..R7-7, R7-14, R7-17). Only adds; nothing is dropped. */
+        /** Payroll items (EPF, VPF, NPS) start as cut from salary (R7-7). Used on update and on restoring an older backup. */
+        const val MIGRATION_4_5_PAYROLL = "UPDATE `recurring` SET `paidFrom` = 'SALARY' WHERE `kind` = 'INVESTMENT' AND `holdingId` IN (SELECT h.`id` FROM `holding` h JOIN `asset_type` t ON t.`id` = h.`assetTypeId` WHERE lower(t.`name`) LIKE '%epf%' OR lower(t.`name`) LIKE '%vpf%' OR lower(t.`name`) LIKE '%nps%' OR lower(t.`name`) LIKE '%provident%')"
+
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `account` ADD COLUMN `emergencyPaise` INTEGER")
@@ -42,7 +45,7 @@ abstract class TrackitDb : RoomDatabase() {
                 }
                 db.execSQL("CREATE TABLE IF NOT EXISTS `wealth_posting` (`recurringId` INTEGER NOT NULL, `due` TEXT NOT NULL, `holdingId` INTEGER, `amountPaise` INTEGER NOT NULL, `fromSalary` INTEGER NOT NULL, PRIMARY KEY(`recurringId`, `due`))")
                 // Payroll items already saved start as cut from salary (R7-7); the owner can switch any of them.
-                db.execSQL("UPDATE `recurring` SET `paidFrom` = 'SALARY' WHERE `kind` = 'INVESTMENT' AND `holdingId` IN (SELECT h.`id` FROM `holding` h JOIN `asset_type` t ON t.`id` = h.`assetTypeId` WHERE lower(t.`name`) LIKE '%epf%' OR lower(t.`name`) LIKE '%vpf%' OR lower(t.`name`) LIKE '%nps%' OR lower(t.`name`) LIKE '%provident%')")
+                db.execSQL(MIGRATION_4_5_PAYROLL)
             }
         }
 

@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfDocument
 import android.text.TextPaint
 import android.text.TextUtils
 import app.trackit.core.export.StatementText
+import app.trackit.core.export.WealthText
 import java.io.OutputStream
 
 /**
@@ -32,7 +33,20 @@ object PdfWriter {
     private fun fit(text: String, p: TextPaint, width: Float) = TextUtils.ellipsize(text, p, width, TextUtils.TruncateAt.END).toString()
 
     /** Returns the number of pages written. */
-    fun write(t: StatementText, out: OutputStream): Int {
+    fun write(t: StatementText, out: OutputStream): Int = write(t, null, out)
+
+    /** Type colours for the pie and bars in the wealth pages (R7-19), in order of size. */
+    private val shades = intArrayOf(
+        Color.rgb(0x4F, 0x8A, 0x6B), Color.rgb(0xD9, 0x8C, 0x2B), Color.rgb(0x5B, 0x7F, 0xB8), Color.rgb(0xB0, 0x5C, 0x7A),
+        Color.rgb(0x8A, 0x7A, 0x4F), Color.rgb(0x6B, 0x5B, 0xA8), Color.rgb(0x3F, 0x9A, 0x9A), Color.rgb(0x99, 0x99, 0x99),
+    )
+
+    /**
+     * R7-18, R7-19: spends, wealth or both in one PDF. The spends part is the statement (summary, categories, every
+     * transaction); the wealth part has its totals, a pie of each type's share, bars by type, how quickly each amount
+     * can be taken out, and every holding. Returns the number of pages written.
+     */
+    fun write(t: StatementText?, w: WealthText?, out: OutputStream): Int {
         val doc = PdfDocument()
         var pageNo = 0
         var page: PdfDocument.Page? = null
@@ -45,7 +59,7 @@ object PdfWriter {
         fun finish() {
             page?.let {
                 c!!.drawText("Page $pageNo", W - M - small.measureText("Page $pageNo"), H - 24f, small)
-                c!!.drawText(t.title + " · " + t.subtitle, M, H - 24f, small)
+                c!!.drawText(if (t != null) t.title + " · " + t.subtitle else w!!.title + " · " + w.subtitle, M, H - 24f, small)
                 doc.finishPage(it)
             }
         }
@@ -58,6 +72,7 @@ object PdfWriter {
         }
         fun rule(at: Float) { c!!.drawLine(M, at, W - M, at, Paint().apply { color = line; strokeWidth = 0.7f }) }
 
+        if (t != null) {
         // Summary.
         newPage()
         c!!.drawText(t.title, M, y + 14f, paint(22f, bold = true, serif = true)); y += 34f
@@ -110,6 +125,99 @@ object PdfWriter {
         if (y > H - 60f) newPage()
         val words = t.footer
         c!!.drawText(fit(words, small, W - 2 * M), M, y, small)
+        }
+
+        if (w != null) {
+            newPage()
+            c!!.drawText(w.title, M, y + 14f, paint(22f, bold = true, serif = true)); y += 34f
+            c!!.drawText(w.subtitle, M, y, paint(12f, grey)); y += 26f
+            val tw = (W - 2 * M) / w.totals.size
+            w.totals.forEachIndexed { i, (label, value) ->
+                c!!.drawText(label, M + i * tw, y, small)
+                c!!.drawText(value, M + i * tw, y + 22f, paint(17f, bold = true, serif = true))
+            }
+            y += 48f
+            fun shade(i: Int) = shades[i.coerceAtMost(shades.size - 1)]
+            if (w.types.isNotEmpty()) {
+                c!!.drawText("Share by type", M, y, bodyB); y += 8f; rule(y); y += 14f
+                // Pie on the left, legend with share and amount on the right.
+                val r = 70f; val cx = M + r; val cy = y + r
+                var start = -90f
+                w.types.forEachIndexed { i, x ->
+                    val sweep = (x.fraction * 360.0).toFloat()
+                    c!!.drawArc(android.graphics.RectF(cx - r, cy - r, cx + r, cy + r), start, sweep.coerceAtLeast(0.5f), true, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = shade(i) })
+                    start += sweep
+                }
+                c!!.drawCircle(cx, cy, r * 0.55f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+                var ly = y + 10f
+                val lx = M + 2 * r + 30f
+                w.types.forEachIndexed { i, x ->
+                    if (i >= 9) return@forEachIndexed
+                    c!!.drawRect(lx, ly - 8f, lx + 9f, ly + 1f, Paint().apply { color = shade(i) })
+                    c!!.drawText(fit(x.label, body, 170f), lx + 16f, ly, body)
+                    c!!.drawText(x.share, lx + 200f, ly, small)
+                    c!!.drawText(x.amount, W - M - body.measureText(x.amount), ly, body)
+                    ly += 16f
+                }
+                y = maxOf(cy + r, ly) + 20f
+
+                // Bars by type.
+                if (y > H - 160f) newPage()
+                c!!.drawText("By type", M, y, bodyB); y += 8f; rule(y); y += 16f
+                val barX = M + 150f; val barW = W - M - 90f - barX
+                w.types.forEachIndexed { i, x ->
+                    if (y > H - 60f) newPage()
+                    c!!.drawText(fit(x.label, small, 140f), M, y, small)
+                    c!!.drawRect(barX, y - 8f, barX + barW, y + 1f, Paint().apply { color = line })
+                    c!!.drawRect(barX, y - 8f, barX + (barW * x.fraction).toFloat().coerceAtLeast(1f), y + 1f, Paint().apply { color = shade(i) })
+                    c!!.drawText(x.amount, W - M - small.measureText(x.amount), y, small)
+                    y += 16f
+                }
+                y += 12f
+            }
+            if (w.reach.isNotEmpty()) {
+                if (y > H - 140f) newPage()
+                c!!.drawText("How quickly you can take it out", M, y, bodyB); y += 8f; rule(y); y += 16f
+                var x0 = M
+                val full = W - 2 * M
+                w.reach.forEachIndexed { i, x ->
+                    val wd = (full * x.fraction).toFloat()
+                    c!!.drawRect(x0, y - 10f, x0 + wd, y + 2f, Paint().apply { color = shade(i) })
+                    x0 += wd
+                }
+                y += 18f
+                w.reach.forEachIndexed { i, x ->
+                    c!!.drawRect(M, y - 8f, M + 9f, y + 1f, Paint().apply { color = shade(i) })
+                    c!!.drawText(x.label, M + 16f, y, body)
+                    c!!.drawText(x.share, M + 200f, y, small)
+                    c!!.drawText(x.amount, W - M - body.measureText(x.amount), y, body)
+                    y += 16f
+                }
+                y += 12f
+            }
+            // Every holding and account.
+            val hc = floatArrayOf(M, M + 170f, M + 290f, M + 400f)
+            fun hHeader() {
+                for (i in 0 until 4) c!!.drawText(WealthText.headers[i], hc[i], y, small)
+                c!!.drawText(WealthText.headers[4], W - M - small.measureText(WealthText.headers[4]), y, small)
+                y += 6f; rule(y); y += 14f
+            }
+            if (y > H - 120f) newPage()
+            c!!.drawText("Everything you hold", M, y, bodyB); y += 16f
+            hHeader()
+            for (row in w.rows) {
+                if (y + 18f > H - 50f) { newPage(); hHeader() }
+                c!!.drawText(fit(row[0], body, hc[1] - hc[0] - 8f), hc[0], y, body)
+                c!!.drawText(fit(row[1], small, hc[2] - hc[1] - 8f), hc[1], y, small)
+                c!!.drawText(fit(row[2], small, hc[3] - hc[2] - 8f), hc[2], y, small)
+                c!!.drawText(fit(row[3], small, 70f), hc[3], y, small)
+                c!!.drawText(row[4], W - M - body.measureText(row[4]), y, body)
+                y += 12f; rule(y - 4f); y += 8f
+            }
+            y += 6f
+            if (y > H - 60f) newPage()
+            c!!.drawText(fit(w.footer, small, W - 2 * M), M, y, small)
+        }
         finish()
         doc.writeTo(out)
         doc.close()

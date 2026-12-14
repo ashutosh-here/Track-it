@@ -141,6 +141,8 @@ fun NavGraphBuilder.laterRoutes(c: AppContainer, nav: NavHostController, go: (St
         val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
         RestoreRoute(viewModel { RestoreVm(c, app.trackit.backup.BackupManager(ctx, c), ctx) }, back) {
             nav.navigate(Routes.HOME) { popUpTo(0) { inclusive = true } }
+            // R7-9: anything that needs details after the restore is shown straight away.
+            if (it) nav.navigate(Routes.RESTORE_NEEDS)
         }
     }
 }

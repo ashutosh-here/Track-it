@@ -17,6 +17,8 @@ data class StatementLine(
     val tagIds: Set<Long>,
     val note: String,
     val amount: Money,
+    /** R7-6: money put into an investment from a bank. It is a move, but it comes off what is left. */
+    val invest: Boolean = false,
 )
 
 data class StatementOptions(
@@ -41,6 +43,7 @@ data class Statement(
     val categories: List<CategoryTotal>,
     val lines: List<StatementLine>,
     val filters: List<String>,
+    val invested: Money = Money.ZERO,
 ) {
     companion object {
         fun build(all: List<StatementLine>, o: StatementOptions, filterNames: List<String> = emptyList()): Statement {
@@ -61,7 +64,8 @@ data class Statement(
             val cats = spendLines.groupBy { it.category ?: "No category" }
                 .map { (name, ls) -> CategoryTotal(name, ls.count { it.type == TxnType.EXPENSE }, Money(ls.sumOf(::signed))) }
                 .sortedByDescending { it.amount.paise }
-            return Statement(o.range, Money(spent), Money(cameIn), Money(cameIn - spent), cats, lines, filterNames)
+            val invested = all.filter { it.invest && it.at.toLocalDate() in o.range }.sumOf { it.amount.paise }
+            return Statement(o.range, Money(spent), Money(cameIn), Money(cameIn - spent - invested), cats, lines, filterNames, Money(invested))
         }
     }
 }

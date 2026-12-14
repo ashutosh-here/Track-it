@@ -176,6 +176,8 @@ data class WealthState(
     val types: List<TypeRow>,
     val growthPct: String?,
     val budgetBase: Boolean,
+    /** R7-9: how many items still need details after a restore. */
+    val restoreNeeds: Int = 0,
 )
 
 /** Wealth (R3-24, R3-25, R3-31): net worth with its history, bank accounts and cash, investments by type, emergency money. */
@@ -263,7 +265,8 @@ class WealthVm(val repo: Repo) : ViewModel() {
             (if (x < 0) "−" else "+") + String.format(Locale.ENGLISH, "%.1f%%", kotlin.math.abs(x))
         }
         val budgetBase = settings[Settings.ESSENTIAL_MONTHLY] != null || essential != average
-        WealthState(p, today, line.from ?: range.from, view, infos.isNotEmpty(), netWorth, line, banks, typeRows, pct, budgetBase)
+        WealthState(p, today, line.from ?: range.from, view, infos.isNotEmpty(), netWorth, line, banks, typeRows, pct, budgetBase,
+            app.trackit.data.parseRestoreNeeds(settings[Settings.RESTORE_NEEDS]).count { it.kind != "info" })
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun period(p: Period?) { period.value = p }
@@ -344,7 +347,7 @@ fun WealthScreen(
                     Text(text, style = T.body, color = Ink.textSecondary, modifier = Modifier.testTag("partial_line"))
                 } else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
                     // R3-42: no data shows "–", never ₹0.
-                    Stat3("Grew", if (known) signed(l.grew) else "–", if (l.grew.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f))
+                    Stat3("Grew", if (known) signed(l.grew) else "–", if (l.grew.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f).testTag("wealth_grew"))
                     VLine()
                     Stat3("Put in", if (!known) "–" else if (hidden) "••••" else (if (l.putIn.isNegative) "−" + Rupees.format(-l.putIn) else Rupees.format(l.putIn)), Ink.text, Modifier.weight(1f))
                     VLine()
@@ -410,6 +413,9 @@ fun WealthScreen(
         }
         // R7-13: the card opens the detail of what counts as emergency money.
         EmergencyCard(s, hidden, onClick = { go(Routes.EMERGENCY) })
+        if (s.restoreNeeds > 0) RowsCard(Modifier.testTag("wealth_restore_needs")) {
+            Row3("${s.restoreNeeds} ${if (s.restoreNeeds == 1) "item needs" else "items need"} details", "From your restored backup", onClick = { go(Routes.RESTORE_NEEDS) }) { Chev() }
+        }
     }
 }
 
@@ -654,13 +660,15 @@ private fun TypeCell(text: String, icon: String, color: Color, dashed: Boolean, 
         modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        Box(Modifier.testTag("type_icon")) {
         if (dashed) Box(
             Modifier.size(48.dp).testTag(app.trackit.ui.component.Tags.SQUARE)
                 .border(BorderStroke(1.dp, Ink.outlineStrong), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) { Icon(AppIcons.get(icon), null, tint = color, modifier = Modifier.size(22.dp)) }
         else Tile(icon, color, 48.dp)
-        app.trackit.ui.component.GridLabel(text, T.label.copy(textAlign = TextAlign.Center), Ink.text, Modifier.fillMaxWidth())
+        }
+        app.trackit.ui.component.GridLabel(text, T.label.copy(textAlign = TextAlign.Center), Ink.text, Modifier.fillMaxWidth(), tag = "type_label")
     }
 }
 

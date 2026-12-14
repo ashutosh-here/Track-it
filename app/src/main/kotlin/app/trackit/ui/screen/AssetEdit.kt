@@ -42,6 +42,7 @@ import app.trackit.data.HoldingEntity
 import app.trackit.data.RecurringEntity
 import app.trackit.data.RecurringKind
 import app.trackit.data.Repo
+import app.trackit.data.backfillHistory
 import app.trackit.data.Settings
 import app.trackit.ui.component.BottomActions
 import app.trackit.ui.component.CapsLabel
@@ -253,6 +254,8 @@ class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId
             }
             repo.saveHolding(h, worth, sip)
             repo.postDueRecurring()
+            // R7-21: the older net worth points take this holding in at its opening value.
+            runCatching { repo.backfillHistory() }
             bus.say(if (f.id == 0L) "${h.name} added" else "Saved")
             done.value = true
         }
@@ -262,6 +265,7 @@ class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId
         val o = form.value.original ?: return
         viewModelScope.launch {
             repo.deleteHolding(o.id)
+            runCatching { repo.backfillHistory() }
             bus.say("${o.name} deleted")
             done.value = true
         }

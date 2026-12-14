@@ -66,7 +66,7 @@ fun SettingsScreen(go: (String) -> Unit, back: () -> Unit, facts: SettingsFacts,
             SettingsRow("upload", "Import from Axio", "Bring in your history from a CSV export", SetColors.purple) { go(Routes.IMPORT) },
             SettingsRow("cloud", "Backup", facts.backup, SetColors.sky) { go(Routes.BACKUP) },
             SettingsRow("clock", "Restore from a backup", "From a phone folder, a zip or Google Drive", SetColors.sky) { go(Routes.RESTORE) },
-            SettingsRow("doc", "Export as PDF or CSV", "A month's report or all your rows", Ink.textSecondary) { go(Routes.EXPORT_PDF) },
+            SettingsRow("doc", "Export", "Spends, wealth or both, as PDF or CSV", Ink.textSecondary) { go(Routes.EXPORT_PDF) },
         ))
         safety()
         SettingsGroup("App", listOf(

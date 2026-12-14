@@ -1,0 +1,36 @@
+# Round 7: every id below needs at least one passing check on the phone (Round7Test, r7-report.txt).
+# tools/r7_gate.py fails the build when an id has no PASS line or has any FAIL line.
+R7-1	Repeating amount for every wealth type, custom ones included: weekly, monthly, yearly or custom
+R7-2	"No end" or a tenure
+R7-3	Tenure and maturity give the start; start and tenure give the maturity
+R7-4a	At maturity: reinvest for the same tenure
+R7-4b	At maturity: reinvest for a tenure he sets
+R7-4c	At maturity: pay into a bank he picks
+R7-5	Maturity is handled by itself, once; a renewed FD keeps its old rate
+R7-6a	Paid from a bank: comes off what is left (Spends, Insights)
+R7-6b	Cut from salary before take-home: grows wealth, takes nothing from any bank
+R7-7	Set per item and switchable; EPF, VPF and NPS start as cut from salary
+R7-8	A SIP or RD bank SMS is linked to its instalment, not counted twice
+R7-9a	Restoring an old backup: wealth
+R7-9b	Restoring an old backup: spends
+R7-9c	Restoring an old backup: income
+R7-9d	Restoring an old backup: transfers
+R7-9e	Restoring an old backup: repeating items
+R7-9f	Restoring an old backup: accounts
+R7-9g	Restoring an old backup: categories
+R7-9h	Restoring an old backup: tags
+R7-9i	A backup made by 0.1.84 restores, lists what needs details, stops only for a damaged file or wrong PIN
+R7-10	Add to wealth: each label centred under its icon
+R7-11	Refresh balance removed completely
+R7-12	+ button only on Home and Spends
+R7-13	Emergency money opens every account and holding counted
+R7-14	Each one switched on or off or its amount edited, shown everywhere
+R7-15	Emergency money grows month by month, with a chart
+R7-16	Wealth detail: pie, bars by type, trend, each type with its holdings
+R7-17	How quickly money can be taken out, by group, editable per holding
+R7-18	Export spends, wealth or both
+R7-19	Designed PDF with wealth sections, charts and holdings
+R7-20	CSV zip with a README that explains every column
+R7-21	Holdings entered today count as the starting value, not growth
+R7-22	Emergency target in rupees
+R7-23	Income "Into" defaults to a bank, not a card

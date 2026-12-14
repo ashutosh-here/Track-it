@@ -430,6 +430,8 @@ data class RestoreState(
     val message: String? = null,
     val confirm: Boolean = false,
     val done: Boolean = false,
+    /** R7-9: the restore left a "Needs details" list. */
+    val needs: Boolean = false,
 )
 
 /** Screen 20b, R5-8: bring back a daily zip, a zip of the whole backups folder, a folder, or a Drive backup. */
@@ -534,7 +536,8 @@ class RestoreVm(private val c: AppContainer, private val m: BackupManager, priva
             r.onSuccess { man ->
                 val n = man.counts["txn"]
                 c.bus.say("Restored the backup from ${man.created.take(10)}" + (n?.let { ", $it transactions" } ?: "") + ".")
-                state.update { it.copy(busy = null, done = true) }
+                val needs = c.repo.observeSettingsOnce()[Settings.RESTORE_NEEDS] != null
+                state.update { it.copy(busy = null, done = true, needs = needs) }
             }.onFailure { e -> state.update { it.copy(busy = null, message = BackupManager.words(e)) } }
         }
     }
@@ -543,12 +546,12 @@ class RestoreVm(private val c: AppContainer, private val m: BackupManager, priva
 }
 
 @Composable
-fun RestoreRoute(vm: RestoreVm, back: () -> Unit, done: () -> Unit) {
+fun RestoreRoute(vm: RestoreVm, back: () -> Unit, done: (needs: Boolean) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::fromFile) }
     val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.fromFolder(it) } }
     val google = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r -> vm.driveResult(if (r.resultCode == Activity.RESULT_OK) r.data else null) }
-    LaunchedEffect(s.done) { if (s.done) done() }
+    LaunchedEffect(s.done) { if (s.done) done(s.needs) }
     RestoreScreen(
         s, back, fromDrive = { vm.fromDrive { google.launch(it) } }, fromFile = { file.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")) },
         fromFolder = { tree.launch(null) }, pickDrive = vm::pickDrive, pickItem = vm::pickItem, restore = vm::restore, cancelConfirm = vm::cancelConfirm,

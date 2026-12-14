@@ -47,6 +47,8 @@ import app.trackit.data.RecurringKind
 import app.trackit.data.Repo
 import app.trackit.data.fixedCosts
 import app.trackit.data.monthlyBase
+import app.trackit.data.investmentIds
+import app.trackit.data.salaryItems
 import app.trackit.data.observeHide
 import app.trackit.data.setHide
 import app.trackit.data.toggleEye
@@ -119,7 +121,14 @@ class InsightsVm(val repo: Repo) : ViewModel() {
                 }
                 val inPeriod = spendItems.filter { !it.at.toLocalDate().isBefore(r.from) && !it.at.toLocalDate().isAfter(r.to) }
                 val txns = allTxns.filter { val d = repo.clock.dateTime(it.txn.atMillis).toLocalDate(); !d.isBefore(r.from) && !d.isAfter(r.to) }
-                val items = txns.map { MoneyItem(repo.clock.dateTime(it.txn.atMillis).toLocalDate(), Money(it.txn.amountPaise), it.txn.type, it.txn.payee, it.txn.categoryId) }
+                // R7-6: money put into wealth from a bank counts as invested, money cut from salary too, but only the first comes off what is left.
+                val investIds = repo.investmentIds()
+                val items = txns.map {
+                    MoneyItem(
+                        repo.clock.dateTime(it.txn.atMillis).toLocalDate(), Money(it.txn.amountPaise), it.txn.type, it.txn.payee, it.txn.categoryId,
+                        invest = if (it.txn.recurringId != null && it.txn.recurringId in investIds) app.trackit.core.model.PaidFrom.BANK else null,
+                    )
+                } + repo.salaryItems(r.from, r.to)
                 val sum = MonthSummary.of(items, r.from, today)
                 val byId = cats.associateBy { it.id }
                 val fixed = repo.fixedCosts()
@@ -232,10 +241,16 @@ fun InsightsScreen(
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
                     Stat3("Average", m(sum.average), Ink.text, Modifier.weight(1f))
                     VLine2()
-                    Stat3("Saved", sum.savedPct?.let { "$it%" } ?: "—", if ((sum.savedPct ?: 0) < 0) Ink.spend else Ink.wealth, Modifier.weight(1f))
+                    Stat3("Invested", if (sum.flow.invested.isZero) "—" else m(sum.flow.invested), Ink.wealth, Modifier.weight(1f).testTag("ins_invested"))
                     VLine2()
-                    Stat3("Budget", if (st.budget.isZero) "Not set" else m(st.budget), Ink.text, Modifier.weight(1f))
+                    Stat3("Left", sum.savedPct?.let { "$it%" } ?: "—", if ((sum.savedPct ?: 0) < 0) Ink.spend else Ink.wealth, Modifier.weight(1f).testTag("ins_left"))
                 }
+                if (sum.flow.cameIn.paise > 0) Text(
+                    if (hidden) "Left is what came in, less spending and investing from your banks."
+                    else "Came in ${Rupees.format(sum.flow.cameIn)} − spent ${Rupees.format(sum.flow.spent)} − invested from banks ${Rupees.format(sum.flow.investedFromBanks)} = ${Rupees.format(sum.flow.left)} left" +
+                        (if (sum.flow.cutFromSalary.paise > 0) ". ${Rupees.format(sum.flow.cutFromSalary)} more was cut from salary before take-home." else "."),
+                    style = T.small, color = Ink.textMuted, modifier = Modifier.testTag("ins_flow"),
+                )
             }
         }
 

@@ -163,7 +163,7 @@ fun Repo.emergencySourcesNow(): List<EmergencySource> {
         val last = values[h.id]?.maxByOrNull { it.date }
         out += EmergencySource(true, h.id, h.name, types[h.assetTypeId]?.name ?: "Other", last?.let { Money(it.valuePaise) }, h.reachable, h.emergencyPaise?.let(::Money))
     }
-    return out.sortedWith(compareByDescending<EmergencySource> { it.on }.thenByDescending { it.counted.paise }.thenByDescending { it.value?.paise ?: -1 })
+    return out.sortedWith(compareByDescending<EmergencySource> { it.on }.thenByDescending { it.counted.paise }.thenByDescending { it.value?.paise ?: -1L })
 }
 
 suspend fun Repo.emergencySources(): List<EmergencySource> = r7io { emergencySourcesNow() }
@@ -294,3 +294,65 @@ fun Repo.wealthItemsNow(): List<WealthItem> {
 }
 
 suspend fun Repo.wealthItems(): List<WealthItem> = r7io { wealthItemsNow() }
+
+
+// ---------- R7-23: income goes into a bank ----------
+
+/** Where new income lands by default: the bank account that took the latest income, else the bank used most, else any bank. Never a card. */
+suspend fun Repo.incomeAccount(): Long? = r7io {
+    val banks = db.accounts().all().filter { !it.archived && it.kind == AccountKind.BANK }
+    if (banks.isEmpty()) return@r7io null
+    val ids = banks.map { it.id }.toSet()
+    db.txns().incomeAccounts().firstOrNull { it in ids }
+        ?: db.txns().accountsByUse().firstOrNull { it in ids }
+        ?: banks.first().id
+}
+
+/** True when this account can't take income by default (a card, wallet or UPI handle). */
+suspend fun Repo.isBankAccount(id: Long?): Boolean = r7io { id != null && db.accounts().get(id)?.kind == AccountKind.BANK }
+
+// ---------- R7-9: what a restore left for the owner ----------
+
+/** One line on the "Needs details" list after a restore. [kind] is holding, recurring or info. */
+data class RestoreNeed(val kind: String, val id: Long?, val title: String, val detail: String)
+
+/**
+ * Saves what the owner should look at after a restore: rows that were filled in or left out, wealth items with a
+ * maturity date but no term, and, from a backup made before round 7, repeating investments whose "Paid from" was
+ * set for them.
+ */
+suspend fun Repo.saveRestoreNeeds(issues: List<app.trackit.core.restore.RestoreIssue>, fromSchema: Int) = r7io {
+    val out = ArrayList<RestoreNeed>()
+    for (line in app.trackit.core.restore.RestoreFix.summary(issues)) out += RestoreNeed("info", null, line, "")
+    val holdings = db.wealth().holdings().filter { !it.archived }
+    for (h in holdings) {
+        if (h.maturityDate != null && h.tenureMonths == null && h.startDate == null)
+            out += RestoreNeed("holding", h.id, h.name, "Add its start date or tenure, and what happens when it matures.")
+    }
+    if (fromSchema in 1..4) {
+        val byId = holdings.associateBy { it.id }
+        for (r in db.recurring().all().map { it.rule }) {
+            if (r.kind != RecurringKind.INVESTMENT) continue
+            val h = r.holdingId?.let { byId[it] } ?: continue
+            out += RestoreNeed("holding", h.id, h.name,
+                if (r.paidFrom == PaidFrom.SALARY.name) "Set as cut from salary. Switch it to a bank if you pay it yourself."
+                else "Set as paid from a bank. Switch it to cut from salary if it comes off your payslip.")
+        }
+    }
+    val json = org.json.JSONArray()
+    out.distinctBy { Triple(it.kind, it.id, it.detail) }.forEach {
+        json.put(org.json.JSONObject().put("kind", it.kind).put("id", it.id ?: org.json.JSONObject.NULL).put("title", it.title).put("detail", it.detail))
+    }
+    if (json.length() == 0) db.settings().remove(Settings.RESTORE_NEEDS)
+    else db.settings().put(SettingEntity(Settings.RESTORE_NEEDS, json.toString()))
+}
+
+fun parseRestoreNeeds(raw: String?): List<RestoreNeed> = runCatching {
+    val a = org.json.JSONArray(raw ?: return emptyList())
+    (0 until a.length()).map { i ->
+        val o = a.getJSONObject(i)
+        RestoreNeed(o.getString("kind"), if (o.isNull("id")) null else o.getLong("id"), o.getString("title"), o.optString("detail"))
+    }
+}.getOrDefault(emptyList())
+
+suspend fun Repo.clearRestoreNeeds() = r7io { db.settings().remove(Settings.RESTORE_NEEDS) }

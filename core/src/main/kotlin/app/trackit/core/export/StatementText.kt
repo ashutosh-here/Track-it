@@ -53,7 +53,9 @@ data class StatementText(
                 title = "Track-it statement",
                 subtitle = s.range.label(),
                 filters = s.filters.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "Only: $it" },
-                totals = listOf("Spent" to Rupees.format(s.spent), "Came in" to Rupees.format(s.cameIn), "Left over" to Rupees.format(s.leftOver)),
+                totals = listOf("Spent" to Rupees.format(s.spent), "Came in" to Rupees.format(s.cameIn)) +
+                    (if (s.invested.paise > 0) listOf("Invested" to Rupees.format(s.invested)) else emptyList()) +
+                    listOf("Left over" to Rupees.format(s.leftOver)),
                 categories = s.categories.map { Triple(it.name, if (it.count == 1) "1 payment" else "${it.count} payments", Rupees.format(it.amount)) },
                 rows = rows,
                 footer = (if (n == 1) "1 transaction" else "$n transactions") + ". Moves between your own accounts and card bill payments are never counted as spending or income.",

@@ -50,6 +50,8 @@ import app.trackit.core.period.Period
 import app.trackit.core.plan.PlanMath
 import app.trackit.data.HideState
 import app.trackit.data.Repo
+import app.trackit.data.investmentIds
+import app.trackit.data.salaryItems
 import app.trackit.data.TxnWithTags
 import app.trackit.data.observeHide
 import app.trackit.data.search
@@ -122,6 +124,8 @@ data class SpendsState(
     val recent: List<DayGroup>,
     val all: List<DayGroup>,
     val count: Int,
+    /** R7-6: what came in, what was spent, what was invested from the banks and cut from salary, and what is left. */
+    val flow: app.trackit.core.insights.MoneyFlow? = null,
 )
 
 /** Spends (TX-6, R2-26): this month first, a budget ring, chips that drill down, then the newest transactions. */
@@ -143,12 +147,21 @@ class SpendsVm(val repo: Repo) : ViewModel() {
         val range = u.period.range(today)
         val b = BudgetView.of(cap, t.map { it.txn }, if (isMonth) month else YearMonth.from(range.to), today)
         val planned = if (isMonth) PlanMath.planFor(month, plans)?.income else null
-        build(u.period, u.view, t, lk, b, isMonth && cap != null).copy(
+        // R7-6: money put into wealth from a bank comes off what is left; money cut from salary never reached a bank.
+        val invest = repo.investmentIds()
+        val items = t.map {
+            app.trackit.core.insights.MoneyItem(
+                clock.dateTime(it.txn.atMillis).toLocalDate(), Money(it.txn.amountPaise), it.txn.type,
+                invest = if (it.txn.recurringId != null && it.txn.recurringId in invest) app.trackit.core.model.PaidFrom.BANK else null,
+            )
+        } + repo.salaryItems(range.from, range.to)
+        build(u.period, u.view, t, lk, b, isMonth && cap != null, invest).copy(
             salaryPending = planned != null && planned.paise > 0 && b.cameIn.paise < planned.paise / 4,
+            flow = app.trackit.core.insights.MoneyFlow.of(items).takeIf { it.invested.paise > 0 },
         )
     }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private fun build(period: Period, view: SpendView, txns: List<TxnWithTags>, lk: Lookups, b: BudgetView, ringIsBudget: Boolean): SpendsState {
+    private fun build(period: Period, view: SpendView, txns: List<TxnWithTags>, lk: Lookups, b: BudgetView, ringIsBudget: Boolean, invest: Set<Long> = emptySet()): SpendsState {
         val today = clock.today()
         val months = period.range(today).months.size
         fun net(l: List<TxnWithTags>) = Money(l.sumOf { if (it.txn.type == TxnType.EXPENSE) it.txn.amountPaise else if (it.txn.type == TxnType.REFUND) -it.txn.amountPaise else 0L })
@@ -173,7 +186,8 @@ class SpendsVm(val repo: Repo) : ViewModel() {
             }
             SpendView.TRANSFERS -> emptyList()
         }.sortedByDescending { it.amount.paise }
-        val moves = txns.filter { it.txn.type.isMove }
+        // R7-6: an investment from a bank is investing, not a move between own accounts.
+        val moves = txns.filter { it.txn.type.isMove && (it.txn.recurringId == null || it.txn.recurringId !in invest) }
         val dayGroups = txns.groupBy { clock.dateTime(it.txn.atMillis).toLocalDate() }.toSortedMap(compareByDescending<LocalDate> { it }).map { (d, l) ->
             DayGroup(Fmt.dayLabel(d, today), net(l), l.sortedByDescending { it.txn.atMillis }.map { lk.row(it, clock, showTime = d == today) })
         }
@@ -260,6 +274,16 @@ fun SpendsScreen(
                         VLine()
                         Stat3("Transactions", s.count.toString(), Ink.text, Modifier.weight(1f))
                     }
+                }
+                s.flow?.let { f ->
+                    // R7-6: after spending and investing, what of the money that came in is left.
+                    Text(
+                        if (hidden) "Investing is counted: ${f.leftPct?.let { "$it%" } ?: "—"} of what came in is left."
+                        else "${Rupees.format(f.investedFromBanks)} invested from your banks" +
+                            (if (f.cutFromSalary.paise > 0) " and ${Rupees.format(f.cutFromSalary)} cut from salary" else "") +
+                            ". Came in ${Rupees.format(f.cameIn)} − spent ${Rupees.format(f.spent)} − invested ${Rupees.format(f.investedFromBanks)} = ${Rupees.format(f.left)} left.",
+                        style = T.small, color = Ink.textSecondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("flow_line"),
+                    )
                 }
                 if (s.moves.total.paise > 0) Text(
                     "${moneyText(s.moves.total, hidden)} moved between your own accounts. Not spending or income.",
