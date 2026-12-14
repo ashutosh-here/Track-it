@@ -367,3 +367,37 @@ for a refresh-balance button on bank accounts, as in an app he used before. He a
 | R6-3 | **Nothing hides behind the + button.** On every main screen the + steps aside while scrolling down and comes back when scrolling up or at the end; the end of every screen has room below its last line. |
 | R6-4 | **Ask the bank for the balance.** Each savings or current account in Wealth (not cards, wallets or cash) has a round button. It opens Messages with the bank's balance text and number filled in, or the phone app with the bank's missed-call number; Track-it never sends an SMS itself. The bank's reply SMS updates that account's balance: the account with the same last digits, else the one just asked about (within an hour), else the bank's only account. Numbers come only from each bank's own website (DESIGN §16); a bank whose site gives none (Union Bank of India, Axis Bank) is not guessed: the owner types its number and text once, kept for that account. The sheet says to use the SIM registered with the bank. |
 | R6-5 | **Tests that would have caught it.** Each item has its own device check on data spread over eight months; R6-1 taps every bar of three categories and compares the total and count with the database. |
+
+## 19. Round 7: repeating money for every wealth type, a fuller Wealth, and restore that never fails
+
+The owner entered his wealth in 0.1.84, backed up, and on 14 Dec 2026 asked for the items below in
+one list, with two changes (payroll items switchable; restore never fails for any kind of data). He
+approved the final list and asked that every item, nested parts included, be enforced by tests in CI.
+He asked not to be sent screens for approval. Ids and sub-ids are in `docs/round7-ids.txt`, which the
+CI gate reads (TESTING §12).
+
+| ID | Requirement |
+|----|-------------|
+| R7-1 | **Repeating money for every wealth type,** built-in and his own types: weekly, monthly, yearly or every N months, on a day he picks. |
+| R7-2 | **No end or a tenure.** Each holding is "No end" or runs for a tenure in months or years. |
+| R7-3 | **Start and maturity work each other out.** Tenure plus maturity date gives the start date; start date plus tenure gives the maturity date. |
+| R7-4 | **At maturity:** (a) reinvest for the same tenure, (b) reinvest for a tenure he sets, or (c) pay the matured amount into a bank account he picks. On reinvest the matured value becomes the new amount invested. |
+| R7-5 | **Maturity happens by itself** on the maturity date (checked daily and on opening the app), once per term. A renewed deposit keeps its rate until he edits it. |
+| R7-6 | **Investments come out of income.** Each repeating amount is either (a) paid from a bank account, so it leaves that bank and shows as invested in Spends and Insights (income − spent − invested = left), or (b) cut from salary before take-home, so it grows the holding and takes nothing from any bank. |
+| R7-7 | **Set per item, switchable any time.** EPF, VPF and NPS start as "Cut from salary"; every other type starts as a bank payment. Switching changes only later instalments. |
+| R7-8 | **A SIP or RD bank SMS links to its instalment** (same amount within 1%, within 3 days, from its bank) instead of being counted again. |
+| R7-9 | **Restoring an older backup never fails** over missing new details, for every kind of data: (a) wealth, (b) spends, (c) income, (d) transfers, (e) repeating items, (f) accounts, (g) categories, (h) tags, and (i) a backup made by 0.1.84 (schema 4). Everything that can be restored is restored; links to missing rows are repaired; what needs more details is listed on a "Needs details" screen reached from Wealth. Restore stops only for a damaged file or a wrong PIN. |
+| R7-10 | **Add to wealth grid:** each label is centred directly under its icon, and every row lines up. |
+| R7-11 | **Refresh balance is removed** completely: button, sheet, saved numbers and the reply reader. |
+| R7-12 | **The + button** shows only on Home and Spends. |
+| R7-13 | **Emergency money detail:** tapping the card lists every account and holding counted, with amount and type. |
+| R7-14 | **Toggle or edit each one** as emergency money, with an amount to count; the change shows everywhere (Home, Wealth, Plan). |
+| R7-15 | **Month-by-month growth** of the emergency total, as a small chart. |
+| R7-16 | **Wealth detail screen** from the net worth chart: a pie of each type's share, bars by type, the trend over time, and each type with its holdings. |
+| R7-17 | **How quickly each amount can be taken out,** in groups (same day, next day, 2 to 3 days, a week or more, locked), with the amount and share in each; changeable per holding. Defaults: bank and cash same day; liquid funds, stocks and ETFs next day; other mutual funds 3 days; FD and RD same day with a penalty; PPF, EPF, VPF and NPS locked. |
+| R7-18 | **Export spends, wealth or both.** |
+| R7-19 | **PDF:** a designed statement; with wealth, a section per type, the reach groups and every holding. |
+| R7-20 | **CSV:** a zip of CSV files with a README that explains every column of every file, so another AI can read it correctly. |
+| R7-21 | **"Grew" is right.** Holdings entered today count as their starting value, not as growth, and the net worth line does not jump at the end. |
+| R7-22 | **Emergency target in rupees,** as well as in months of spending. |
+| R7-23 | **Income "Into" defaults to a bank account,** never a card. |

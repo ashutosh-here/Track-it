@@ -359,7 +359,8 @@ class Round7Test {
         val labels = rule.onAllNodes(hasTestTag("type_label"), useUnmergedTree = true).fetchSemanticsNodes()
         val badAlign = mutableListOf<String>()
         for ((i, l) in labels.withIndex()) {
-            val ic = icons.getOrNull(i) ?: run { badAlign += "no icon $i"; continue }
+            val ic = icons.getOrNull(i)
+            if (ic == null) { badAlign += "no icon $i"; continue }
             val dx = abs(l.boundsInRoot.center.x - ic.boundsInRoot.center.x)
             if (dx > 2f) badAlign += "${l.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()} dx=$dx"
             val out = mutableListOf<TextLayoutResult>()
@@ -449,7 +450,7 @@ class Round7Test {
         // ===== R7-21: holdings entered today are the starting value, not growth =====
         show(Routes.WEALTH); waitTag("wealth_grew", 8_000)
         val grewText = textOf("wealth_grew").orEmpty()
-        val grew = Regex("([+−])₹([0-9,]+)").find(grewText)?.let { (s, n) -> (if (s == "−") -1 else 1) * n.replace(",", "").toLong() * 100 }
+        val grew = Regex("([+−])₹([0-9,]+)").find(grewText)?.destructured?.let { (s, n) -> (if (s == "−") -1 else 1) * n.replace(",", "").toLong() * 100 }
         val held = io { c.db.wealth().holdings() }.filter { !it.archived }.sumOf { h -> io { c.db.wealth().valuesFor(h.id) }.lastOrNull()?.valuePaise ?: 0L }
         item("R7-21", "Grew is not the holdings entered today (${rs(held)})", grew != null && abs(grew) < held / 4, "grew=$grewText held=${rs(held)}")
 
@@ -474,12 +475,13 @@ class Round7Test {
         item("R7-18", "Export offers spends, wealth or both", spendsUi && wealthUi && bothUi, seen())
         val range = DateRange(today.minusMonths(6), today)
         val files = ExportScope.entries.associateWith { s -> io { CsvExport.build(c.repo, s, range, "Last 6 months") } }
-        val wantNames = ExportScope.entries.associateWith { s -> listOf("README.md") + ExportReadme.files(s).map { it.file } }
+        val wantNames = ExportScope.entries.associateWith { s -> listOf("README.md") + ExportReadme.files(s).map { "${it.file}.csv" } }
         item("R7-18", "Each choice exports its own files", ExportScope.entries.all { s -> files[s]!!.keys.toList() == wantNames[s] } &&
             files[ExportScope.SPENDS]!!.keys.none { "hold" in it } && files[ExportScope.WEALTH]!!.keys.none { "transactions" in it }, files.mapValues { it.value.keys }.toString(), picture = false)
         val badHead = mutableListOf<String>()
         for (s in ExportScope.entries) for (doc in ExportReadme.files(s)) {
-            val body = files[s]!![doc.file] ?: run { badHead += "${doc.file} missing"; continue }
+            val body = files[s]!!["${doc.file}.csv"]
+            if (body == null) { badHead += "${doc.file} missing"; continue }
             val head = body.lineSequence().first().split(",").map { it.trim('"') }
             if (head != doc.columns.map { it.name }) badHead += "${doc.file}: $head"
             val readme = files[s]!!["README.md"].orEmpty()

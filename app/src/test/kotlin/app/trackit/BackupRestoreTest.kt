@@ -7,7 +7,9 @@ import app.trackit.backup.DbSnapshot
 import app.trackit.backup.KeyVault
 import app.trackit.backup.PlainSealer
 import app.trackit.core.backup.BackupException
+import app.trackit.core.export.ExportScope
 import app.trackit.core.model.Money
+import app.trackit.core.period.DateRange
 import app.trackit.data.Clock
 import app.trackit.data.HoldingEntity
 import app.trackit.data.Settings
@@ -22,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -101,8 +104,8 @@ class BackupRestoreTest {
 
     @Test fun csvHasAHeaderAndEachHolding() = runBlocking {
         hold("Sample FD", 50_000)
-        val files = CsvExport.build(c.db, c.clock)
-        assertEquals(3, files.size)
+        val files = CsvExport.build(c.repo, ExportScope.BOTH, DateRange(LocalDate.of(2020, 1, 1), LocalDate.of(2026, 12, 11)), "All time")
+        assertEquals(listOf("README.md", "transactions.csv", "holdings.csv", "accounts.csv", "repeating.csv"), files.keys.toList())
         val h = files.entries.first { it.key.contains("holdings") }.value.lines()
         assertTrue(h[0].startsWith("name,type,group,invested,worth"))
         assertTrue(h.any { it.startsWith("Sample FD,Fixed deposit,") && it.contains("50000.00") })
