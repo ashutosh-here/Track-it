@@ -317,3 +317,17 @@ phone.
 The earlier rounds' device tests, `LayoutAuditTest` (with the Wealth detail, Emergency, Needs
 details and Export screens and the asset form added), the fresh-install restore and the Android 16
 installs run again.
+
+## 13. Round 8: every id enforced in CI (R8-*)
+
+- `docs/round8-ids.txt` lists R8-1 to R8-5. `tools/r7_gate.py --round 8` fails the device job when an id has no PASS
+  line in `r8-report.txt` or any FAIL line. The build job prints core coverage for the same ids.
+- Core: `Round8SmsTest` (6 tests, names start with their id): his HDFC alert word for word with sample card digits,
+  other AutoPay, e-mandate and SI successes, failed, upcoming, set-up and cancelled messages, CC endings, a bank
+  payment towards a CC, and labelled old dates. Bank sites don't publish their alert texts, so the other formats are
+  the usual shapes, written as samples. Every older fixture in `sms/messages.tsv` still passes.
+- Phone: `Round8Test` sends the alert through the real SMS receiver in two parts and waits for the notification
+  (R8-3); ingests his alert and checks the record, card and confirmed spend (R8-1, R8-2); checks failed, upcoming and
+  set-up messages add nothing; re-sends the same alert a day later and an old alert in other words 20 days later
+  (R8-4), and keeps two real same-amount payments minutes apart; and links AutoPay alerts to a subscription posted
+  first and to one posted after (R8-5).

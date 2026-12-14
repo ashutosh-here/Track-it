@@ -664,3 +664,23 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
   each opening to the net worth line from that day, so the line does not jump at the end.
 - **Income into a bank (R7-23).** `Repo.incomeAccount` picks the account salary went into last,
   else the first bank account; the Add screen uses it for income and never a card.
+
+## 18. Round 8 build notes (R8-*)
+
+- **SmsReader (core):** `mandateDone` finds a mandate word (AutoPay, e-mandate, mandate, standing instruction, SI,
+  recurring payment) near a done word (success, executed, processed); its position counts as a debit word. `mandateSetup`
+  (registered, created, set up, cancelled, modified and the like, near a mandate word, but not "registered mobile")
+  makes the message nothing unless it has "Txn Amt" or a debit word. Pre-debit wording ("upcoming", "pre-debit",
+  "will be charged / processed / deducted / paid") joined the `due` words. The payee of a mandate alert comes from
+  "For NETFLIX Txn Amt" style text (`mandatePayee`) first; a plain auto-debit message tries the usual payee patterns first.
+- **Cards:** `cc` is an account keyword for the card ending; `ccRx` ("CC 4417", "CC XX4417") makes the instrument a
+  credit card when no account is named; a mandate on a "Card" with no account named is a credit card too. `cardBillRx`
+  also reads "towards ... CC XX4417", and the card-bill other ending is looked for after the last "card" or "CC".
+- **Dates:** a date the message labels as its own ("Dt:", "Date", "dated") is believed up to 400 days back; unlabelled
+  dates keep the 10-day window, so old test fixtures and ordinary alerts behave as before.
+- **Re-sent alerts (SmsInbox.resentCopy):** before anything is placed, a message is a copy when the same sender and
+  words were read 6 hours or more earlier, or when it dates itself before the day it arrived and a message for the same
+  bank, amount, ending, payee and reference was read around that date. A copy is remembered as seen (no body kept) and
+  adds nothing. New queries `sameBody` and `withAmount` on `SmsDao`; no schema change (database stays at version 5).
+- **Subscriptions:** no new code was needed once the alert parses: the existing step 2 of `SmsInbox.place` links it to
+  the posted instalment or posts it once from the SMS; R8-5 checks both orders.

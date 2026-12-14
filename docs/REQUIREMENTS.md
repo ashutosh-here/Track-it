@@ -401,3 +401,19 @@ CI gate reads (TESTING §12).
 | R7-21 | **"Grew" is right.** Holdings entered today count as their starting value, not as growth, and the net worth line does not jump at the end. |
 | R7-22 | **Emergency target in rupees,** as well as in months of spending. |
 | R7-23 | **Income "Into" defaults to a bank account,** never a card. |
+
+## 20. Round 8: card AutoPay and e-mandate alerts (from the owner's 0.1.91 test, 14 Dec)
+
+His HDFC credit card AutoPay alert for Netflix was dropped with no transaction and no notification. Its words were
+"AutoPay (E-mandate) Success! For NETFLIX Txn Amt:INR649.00 Dt:15/12/2026 Via:HDFC Bank CC xxxx ...": nothing like
+"debited", and "CC" with a card ending. The HDFC message before it said older alerts had been sent again in error.
+
+| Id | Requirement |
+|---|---|
+| R8-1 | AutoPay, e-mandate and standing instruction alerts that say the payment ran ("Success", "executed", "processed") are spends, with the payee, amount and stated date. Failed, upcoming (pre-debit) and set-up, changed or cancelled mandate messages move no money and are skipped. |
+| R8-2 | "CC 4417", "CC XX4417" and "Bank CC" name a credit card and its ending, so the spend lands on that card. A bank debit "towards ... CC XX4417" is still a card bill paid from the bank. |
+| R8-3 | Such a spend shows a notification like any other. |
+| R8-4 | An old alert sent again adds nothing: the same words arriving 6 hours or more after a first copy, or a message dated a day or more before it arrived that matches one already read on that date (amount, card or account, payee, and reference when both have one). Two real payments of the same amount minutes apart both stay. |
+| R8-5 | An AutoPay spend links to its repeating subscription whether the subscription posted first or the alert came first, and a re-sent alert adds no second spend. |
+
+Full testing as every round, every earlier round still passing.
