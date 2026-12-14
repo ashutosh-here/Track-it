@@ -228,6 +228,11 @@ interface SmsDao {
     @Query("SELECT * FROM sms_record WHERE status = 'PENDING' AND amountPaise = :amount AND receivedAt BETWEEN :from AND :to")
     fun pendingWithAmount(amount: Long, from: Long, to: Long): List<SmsRecordEntity>
     @Query("SELECT * FROM sms_record WHERE txnId = :txnId") fun forTxn(txnId: Long): List<SmsRecordEntity>
+    /** R8-4: when messages with these exact words were read before. */
+    @Query("SELECT receivedAt FROM sms_record WHERE sender = :sender AND body = :body AND status != 'IGNORED'") fun sameBody(sender: String, body: String): List<Long>
+    /** R8-4: messages read for this amount in a time window, whatever became of them. */
+    @Query("SELECT * FROM sms_record WHERE amountPaise = :amount AND receivedAt BETWEEN :from AND :to AND status != 'IGNORED'")
+    fun withAmount(amount: Long, from: Long, to: Long): List<SmsRecordEntity>
     @Query("UPDATE sms_record SET suggestedTransferAccountId = :to WHERE suggestedTransferAccountId = :from") fun moveAccount(from: Long, to: Long)
     @Query("UPDATE sms_record SET suggestedTransferAccountId = NULL WHERE suggestedTransferAccountId = :id") fun clearAccount(id: Long)
     @Query("SELECT COUNT(*) FROM sms_record s JOIN txn t ON s.txnId = t.id WHERE t.source = 'IMPORT'") fun observeImportedCount(): Flow<Int>

@@ -155,6 +155,11 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         val receivedAt = clock.dateTime(receivedMillis)
         val at = if (p.date != null && p.date != receivedAt.toLocalDate()) p.date!!.atTime(receivedAt.toLocalTime()) else receivedAt
         val atMillis = clock.millis(at)
+        // R8-4: banks sometimes send old alerts again ("sent again in error"). A copy is remembered as seen and adds nothing.
+        if (resentCopy(sender, body, receivedMillis, bank, p)) {
+            db.sms().insert(SmsRecordEntity(sender = BankDirectory.header(sender), body = "", bodyHash = hash, receivedAt = receivedMillis, status = SmsStatus.IGNORED, bank = null, type = null, amountPaise = null, last4 = null, instrument = null, payee = null, ref = null, balancePaise = null))
+            return null
+        }
         val type = when {
             p.direction == Direction.DEBIT -> TxnType.EXPENSE
             p.refund -> TxnType.REFUND
@@ -312,6 +317,26 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
             db.sms().update(rec.copy(id = id, status = SmsStatus.CONFIRMED, txnId = tid))
         }
         return id
+    }
+
+    /**
+     * R8-4: is this a copy of an alert already read? Either the same words arrived at least 6 hours earlier, or the
+     * message dates itself a day or more before it arrived and an alert for the same amount, card or account, payee
+     * and reference was read on that date. Two real payments of the same amount on one day arrive together, so they stay.
+     */
+    private fun resentCopy(sender: String, body: String, receivedMillis: Long, bank: String, p: ParsedSms): Boolean {
+        val hours6 = 6 * 60 * 60 * 1000L
+        if (db.sms().sameBody(BankDirectory.header(sender), body).any { receivedMillis - it >= hours6 }) return true
+        val stated = p.date ?: return false
+        val arrived = clock.dateTime(receivedMillis).toLocalDate()
+        if (!stated.isBefore(arrived)) return false
+        val dayMs = 24 * 60 * 60 * 1000L
+        val from = clock.millis(stated.atStartOfDay()) - dayMs
+        val want = payeeKey(pretty(p.payee))
+        return db.sms().withAmount(p.amount.paise, from, from + 3 * dayMs).any { r ->
+            r.receivedAt < receivedMillis - hours6 && r.bank.equals(bank, true) && r.last4 == p.last4 &&
+                (p.payee == null || payeeKey(r.payee) == want) && (r.ref == null || p.ref == null || r.ref == p.ref)
+        }
     }
 
     private sealed interface LinkOutcome {

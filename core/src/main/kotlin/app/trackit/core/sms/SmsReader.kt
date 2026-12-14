@@ -50,7 +50,7 @@ object SmsReader {
     private val otp = Regex("""(?i)\b(otp|one[- ]time password|verification code|passcode)\b|\bcode is\b""")
     private val doneVerb = Regex("""(?i)\b(debited|credited|spent|withdrawn|sent|paid|received|deposited|refunded)\b""")
     private val failed = Regex("""(?i)\b(declined|failed|unsuccessful|rejected|could not be|not been processed|insufficient (funds|balance|limit)|reversed|reversal)\b""")
-    private val due = Regex("""(?i)(amt\.? due|amount due|min(imum)?\.? (amt|amount)|due date|\bis due\b|\bdue on\b|statement|reminder|will be debited|to be debited|scheduled|bill (of|for) .{0,30}generated|overdue|e-?statement)""")
+    private val due = Regex("""(?i)(amt\.? due|amount due|min(imum)?\.? (amt|amount)|due date|\bis due\b|\bdue on\b|statement|reminder|will be debited|to be debited|scheduled|bill (of|for) .{0,30}generated|overdue|e-?statement|\bupcoming\b|\bpre-?debit\b|will be (charged|processed|deducted|paid))""")
     private val promo = Regex("""(?i)(pre-?approved|apply now|\bloan of\b|\boffer\b|cashback up ?to|\bwin\b|click here|limited period|lowest emi|upgrade your|exclusive|voucher|congratulations)""")
 
     private val cardPaymentRx = Regex("""(?i)(payment|amount)\s+of\s+$CUR\s*:?\s*$NUM\s+(has been\s+)?received\s+(towards|on|for|against)\s+.{0,40}\bcard\b|received\s+(a\s+)?payment\s+of\s+$CUR\s*:?\s*$NUM\s+(towards|on|for)\s+.{0,40}\bcard\b|thank you for (the |your )?payment of""")
@@ -61,11 +61,21 @@ object SmsReader {
     private val bareAmountRx = Regex("""(?i)(?:debited|credited|deducted)\s+(?:by|with|for)?\s*$NUM""")
     private val balanceRx = Regex("""(?i)(?:avl\.?\s*bal(?:ance)?|avail(?:able)?\.?\s*bal(?:ance)?|total avail\.?\s*bal|new bal(?:ance)?|updated balance|clear bal(?:ance)?|\bbal(?:ance)?\b)\s*(?:is|:|-|of)?\s*(?:$CUR)?\s*:?\s*$NUM""")
     private val refRx = Regex("""(?i)(?:ref(?:erence)?\s*(?:no\.?|number|#|:)?|refno|upi(?:\s*ref)?(?:\s*no\.?)?|txn\s*(?:id|no\.?)|utr(?:\s*no\.?)?|rrn)\s*[:.#-]?\s*(\d{6,})""")
-    private val acctKw = Regex("""(?i)\b(acct|account|card|ac)\b|\ba/?c(?=\b|[x*])""")
+    private val acctKw = Regex("""(?i)\b(acct|account|card|ac|cc)\b|\ba/?c(?=\b|[x*])""")
     private val acctToken = Regex("""(?i)^[\s:.#-]*(?:no\.?|number|ending(?:\s+(?:in|with))?|end(?:ing)?|xx)?[\s:.#-]*([0-9x*]{0,12}?)(\d{3,4})(?!\d)""")
 
-    private val cardBillRx = Regex("""(?i)(towards|to|for)\s+(your\s+)?([a-z]+\s+){0,3}(credit\s*card|card\s*(no\.?|ending|xx|\*|\d))|credit\s*card\s*(bill|payment|dues)|\bcc\s*(bill|payment|pymt)\b|card\s*bill\s*payment""")
+    private val cardBillRx = Regex("""(?i)(towards|to|for)\s+(your\s+)?([a-z]+\s+){0,3}(credit\s*card|card\s*(no\.?|ending|xx|\*|\d)|cc\s*(no\.?|ending|xx|\*|\d))|credit\s*card\s*(bill|payment|dues)|\bcc\s*(bill|payment|pymt)\b|card\s*bill\s*payment""")
     private val ownRx = Regex("""(?i)\bown\s+(a/?c|acct|account|\w+\s+a/?c)|\bself[- ]?transfer\b|\bto\s+self\b|\bbetween your accounts\b""")
+    // R8-1: "AutoPay (E-mandate) Success! For NETFLIX Txn Amt:INR649.00" says nothing like "debited", yet money left.
+    private const val MANDATE = """(?:auto\s?pay|e-?mandate|mandate|standing instruction|\bsi\b|recurring (?:payment|txn|transaction|charge))"""
+    private const val DONE = """(?:success(?:ful(?:ly)?)?|executed|processed)"""
+    private val mandateDone = Regex("""(?i)\b$MANDATE.{0,80}?\b$DONE\b|\b$DONE\b.{0,40}\b$MANDATE""")
+    /** A mandate being set up, changed or cancelled moves no money. */
+    private val mandateSetup = Regex("""(?i)\b$MANDATE.{0,60}?\b(regist(?:ered|ration)(?!\s+(?:mobile|number|no|email|e-mail))|created|set ?up|activated|revoked|cancell?ed|modified|paused|resumed|deactivated)\b|\b(registration|cancellation|revocation|modification)\b.{0,30}\b$MANDATE""")
+    private val txnAmt = Regex("""(?i)\btxn\.?\s*amt\b|\btransaction amount\b|\bamount debited\b""")
+    /** "Bank CC 4417" or "CC XX4417": a credit card (R8-2). */
+    private val ccRx = Regex("""(?i)\bcc\s*(?:no\.?|ending|xx|\*|\d)""")
+    private val mandatePayee = Regex("""(?i)\b(?:for|towards|to|merchant:?)\s+([A-Za-z][A-Za-z0-9&'.\- ]{1,40}?)\s+(?=(?:txn|amt|rs\.?|inr|₹|of|via|dt|on)\b|₹)""")
     private val autoDebit = Regex("""(?i)\b(nach|e-?mandate|si|standing instruction|auto[- ]?debit|autopay|ecs|mandate)\b""")
 
     // Payee patterns, strongest first.
@@ -80,7 +90,7 @@ object SmsReader {
     private val fromPayee = Regex("""(?i)\bfrom\s+([A-Za-z][A-Za-z0-9&'.@_\- ]{1,48}?)(?=\s+(?:on|via|ref|upi|txn|is|to|in|into)\b|[.;,(]|\s+\d|$)""")
     private val byPayee = Regex("""(?i)\bby\s+([A-Za-z][A-Za-z0-9&' ]{1,40}?)\s+on\b""")
 
-    private val notPayee = Regex("""(?i)^(your|you|a/?c|ac|acct|account|vpa|the|bank|card|beneficiary|mob bk|ur|upi)\b""")
+    private val notPayee = Regex("""(?i)^(your|you|a/?c|ac|acct|account|vpa|the|bank|card|beneficiary|mob bk|ur|upi|queries|query|more|details|help)\b""")
 
     fun read(sender: String, body: String, received: LocalDate? = null): SmsResult {
         val bank = BankDirectory.bankFor(sender)
@@ -95,8 +105,11 @@ object SmsReader {
 
         val cardPay = cardPaymentRx.containsMatchIn(t)
         if (due.containsMatchIn(t) && !cardPay) return SmsResult.Ignored(IgnoreReason.DUE)
+        // R8-1: a mandate that ran ("Success", "executed") is money out; one being set up or cancelled is nothing.
+        val mandate = mandateDone.find(t)
+        if (mandate != null && mandateSetup.containsMatchIn(t) && !txnAmt.containsMatchIn(t) && !debitWords.containsMatchIn(t)) return SmsResult.Ignored(IgnoreReason.NO_TXN)
         val dir: Direction = if (cardPay) Direction.CREDIT else {
-            val d = debitWords.find(t)?.range?.first
+            val d = listOfNotNull(debitWords.find(t)?.range?.first, mandate?.range?.first).minOrNull()
             val c = creditWords.find(t)?.range?.first
             when {
                 d == null && c == null -> return SmsResult.Ignored(if (promo.containsMatchIn(t)) IgnoreReason.PROMO else IgnoreReason.NO_TXN)
@@ -117,7 +130,10 @@ object SmsReader {
             cardBill -> if (vpa != null || Regex("""(?i)\bupi\b""").containsMatchIn(t)) Instrument.UPI else Instrument.BANK
             bank?.wallet == true || Regex("""(?i)\bwallet\b|paytm balance|amazon pay balance""").containsMatchIn(t) -> Instrument.WALLET
             cardPay || "credit card" in lower || bank?.cardOnly == true -> Instrument.CREDIT_CARD
+            ccRx.containsMatchIn(t) && !Regex("""(?i)\b(a/?c|acct|account)\b""").containsMatchIn(t) -> Instrument.CREDIT_CARD
             "debit card" in lower -> Instrument.DEBIT_CARD
+            // A mandate on a card, with no account named, charges that card (R8-2).
+            autoDebit.containsMatchIn(t) && Regex("""(?i)\bcard\b""").containsMatchIn(t) && !Regex("""(?i)\b(a/?c|acct|account)\b""").containsMatchIn(t) -> Instrument.CREDIT_CARD
             autoDebit.containsMatchIn(t) -> Instrument.AUTO_DEBIT
             Regex("""(?i)\batm\b|withdrawn|cash withdrawal""").containsMatchIn(t) -> Instrument.ATM
             Regex("""(?i)\bupi\b|\bvpa\b""").containsMatchIn(t) || vpa != null -> Instrument.UPI
@@ -130,6 +146,8 @@ object SmsReader {
         val payee = when {
             cardPayment || cardBill -> "Credit card bill"
             instrument == Instrument.ATM -> "ATM cash"
+            mandate != null -> mandatePayee.findAll(t).firstNotNullOfOrNull { clean(it.groupValues[1]) } ?: payee(t, dir, vpa)
+            autoDebit.containsMatchIn(t) && dir == Direction.DEBIT -> payee(t, dir, vpa) ?: mandatePayee.findAll(t).firstNotNullOfOrNull { clean(it.groupValues[1]) }
             else -> payee(t, dir, vpa)
         }
         return SmsResult.Parsed(
@@ -195,7 +213,7 @@ object SmsReader {
 
     private fun otherLast4(t: String, cardBill: Boolean): String? {
         if (cardBill) {
-            val i = Regex("""(?i)card""").findAll(t).lastOrNull()?.range?.first ?: return null
+            val i = Regex("""(?i)card|\bcc\b""").findAll(t).lastOrNull()?.range?.first ?: return null
             return allLast4(t.substring(i)).firstOrNull()
         }
         return allLast4(t).getOrNull(1)
@@ -224,13 +242,18 @@ object SmsReader {
     ).map { DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(it).toFormatter(Locale.ENGLISH) }
     private val dateRx = Regex("""(?i)\b(\d{4}[-:]\d{2}[-:]\d{2}|\d{2}[-/]\d{2}[-/]\d{2,4}|\d{2}[- ]?[a-z]{3}[- ]?\d{2,4})\b""")
 
-    /** The transaction date in the message, if it is a real date near [received]. */
+    /**
+     * The transaction date in the message, if it is a real date near [received]. A date the message labels as its own
+     * ("Dt:15/12/2026", "Date 15-12-26") is believed up to a year back, so an old alert sent again keeps its date (R8-4).
+     */
     fun date(t: String, received: LocalDate?): LocalDate? {
         for (m in dateRx.findAll(t)) {
             val s = m.value
+            val labelled = Regex("""(?i)\b(dt|date|dated)\s*[:.\-]?\s*$""").containsMatchIn(t.substring(maxOf(0, m.range.first - 8), m.range.first))
             for (f in dateFormats) {
                 val d = runCatching { LocalDate.parse(s, f) }.getOrNull() ?: continue
-                if (received == null || (!d.isBefore(received.minusDays(10)) && !d.isAfter(received.plusDays(1)))) return d
+                val earliest = received?.minusDays(if (labelled) 400 else 10)
+                if (received == null || (!d.isBefore(earliest) && !d.isAfter(received.plusDays(1)))) return d
             }
         }
         return null

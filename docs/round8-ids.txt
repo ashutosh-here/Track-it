@@ -1,0 +1,7 @@
+# Round 8: every id below needs at least one passing check on the phone (Round8Test, r8-report.txt).
+# tools/r7_gate.py --round 8 fails the build when an id has no PASS line or has any FAIL line.
+R8-1	AutoPay, e-mandate and standing instruction "Success" alerts (no "debited" word) are spends; failed, upcoming and set-up ones are not
+R8-2	"CC 4417", "CC XX4417" and "Bank CC" are read as a credit card ending, so the spend lands on that card
+R8-3	The notification fires for such a spend, as for any other
+R8-4	An old alert sent again (same words later, or its own stated date matching one already read) adds nothing
+R8-5	An AutoPay spend links to its repeating subscription, whichever comes first, and is never counted twice

@@ -6,11 +6,12 @@ Sources: the phone report (PASS/FAIL lines from Round7Test) and, optionally, JUn
 whose test names start with the id ("R7-4a reinvest ...").
 
   python3 tools/r7_gate.py --ids docs/round7-ids.txt --report device-out/shots/r7-report.txt [--junit core/build/test-results] [--need device|any]
+
+Later rounds use the same gate with --round N (ids R8-1 and so on).
 """
 import argparse, os, re, sys
 import xml.etree.ElementTree as ET
 
-ID = re.compile(r"\bR7-(\d+[a-z]?)\b")
 
 
 def read_ids(path):
@@ -33,7 +34,9 @@ def main():
     ap.add_argument("--report", action="append", default=[])
     ap.add_argument("--junit", action="append", default=[])
     ap.add_argument("--need", choices=["device", "any"], default="device")
+    ap.add_argument("--round", type=int, default=7)
     a = ap.parse_args()
+    R = f"R{a.round}"
     ids = read_ids(a.ids)
     device_pass, device_fail, core_pass, core_fail = {}, {}, {}, {}
 
@@ -42,7 +45,7 @@ def main():
             print(f"missing report: {rep}")
             continue
         for line in open(rep, encoding="utf-8"):
-            m = re.match(r"(PASS|FAIL) (R7-\d+[a-z]?) (.*)", line.strip())
+            m = re.match(r"(PASS|FAIL) (" + R + r"-\d+[a-z]?) (.*)", line.strip())
             if not m:
                 if line.startswith("FAIL"):
                     device_fail.setdefault("(no id)", []).append(line.strip())
@@ -56,10 +59,10 @@ def main():
                     continue
                 for tc in ET.parse(os.path.join(d, f)).getroot().iter("testcase"):
                     name = tc.get("name", "")
-                    m = re.match(r"R7-(\d+[a-z]?)\b", name)
+                    m = re.match(R + r"-(\d+[a-z]?)\b", name)
                     if not m:
                         continue
-                    key = "R7-" + m.group(1)
+                    key = R + "-" + m.group(1)
                     bad = tc.find("failure") is not None or tc.find("error") is not None
                     skipped = tc.find("skipped") is not None
                     if skipped:
@@ -92,11 +95,11 @@ def main():
     total_dev = sum(len(v) for v in device_pass.values()); total_core = sum(len(v) for v in core_pass.values())
     print(f"\n{len(ids)} ids · {total_dev} phone checks passed · {total_core} core tests passed")
     if problems:
-        print("\nROUND 7 GATE FAILED")
+        print(f"\nROUND {a.round} GATE FAILED")
         for p in problems:
             print("  - " + p)
         sys.exit(1)
-    print("ROUND 7 GATE PASSED: every id has a passing check")
+    print(f"ROUND {a.round} GATE PASSED: every id has a passing check")
 
 
 if __name__ == "__main__":

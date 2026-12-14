@@ -26,6 +26,9 @@ jobs:
       - name: Round 7 ids covered by core tests (the phone gate decides)
         if: always()
         run: python3 tools/r7_gate.py --ids docs/round7-ids.txt --junit core/build/test-results --need any || true
+      - name: Round 8 ids covered by core tests (the phone gate decides)
+        if: always()
+        run: python3 tools/r7_gate.py --round 8 --ids docs/round8-ids.txt --junit core/build/test-results --need any || true
       - name: Build debug and release APKs
         # Two runs, because Room's schema export from the debug and release builds would race on one file.
         run: |
@@ -119,7 +122,7 @@ jobs:
             adb uninstall app.trackit || true
             adb uninstall app.trackit.test || true
             ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.trackit.layout.Round5Test#freshInstallRestore -Pandroid.testInstrumentationRunnerArguments.freshRestore=1 --stacktrace || (touch device-out/failed)
-            adb logcat -d -s TrackitE2E:V TrackitR3:V TrackitR4:V TrackitR5:V TrackitR6:V TrackitR7:V > device-out/e2e-log.txt || true
+            adb logcat -d -s TrackitE2E:V TrackitR3:V TrackitR4:V TrackitR5:V TrackitR6:V TrackitR7:V TrackitR8:V > device-out/e2e-log.txt || true
             adb logcat -d '*:E' > device-out/errors.txt || true
             adb pull /sdcard/Download/trackit-shots device-out/shots || true
             adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -137,10 +140,14 @@ jobs:
           echo "===== round 5 items"; cat device-out/shots/r5-report.txt || true
           echo "===== round 6 items"; cat device-out/shots/r6-report.txt || true
           echo "===== round 7 items"; cat device-out/shots/r7-report.txt || true
+          echo "===== round 8 items"; cat device-out/shots/r8-report.txt || true
           echo "===== round 5 fresh install restore"; cat device-out/shots/r5-fresh-report.txt || true
       - name: Round 7 gate (every id needs a passing check on the phone)
         if: always()
         run: python3 tools/r7_gate.py --ids docs/round7-ids.txt --report device-out/shots/r7-report.txt --need device
+      - name: Round 8 gate (every id needs a passing check on the phone)
+        if: always()
+        run: python3 tools/r7_gate.py --round 8 --ids docs/round8-ids.txt --report device-out/shots/r8-report.txt --need device
       - name: Screenshots for review
         if: always()
         run: bash scripts/dump_shots.sh device-out
