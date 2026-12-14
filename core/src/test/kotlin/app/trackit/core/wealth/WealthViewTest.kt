@@ -25,14 +25,15 @@ class WealthViewTest {
 
     @Test fun periodStartAndEndAndPerHoldingChange() {
         val v = WealthView.of(listOf(sip, fd, ppf), points, DateRange(d("2026-09-01"), d("2026-12-11")))
-        assertEquals(r(70_000), v.start)            // 20k + 50k before 1 Sep
+        // R7-21: a holding's first value is money already had, so the PPF entered on 15 Nov counts from the start.
+        assertEquals(r(80_000), v.start)            // 20k + 50k + the PPF's 10k opening value
         assertEquals(r(98_000), v.end)              // 36k + 52k + 10k
-        assertEquals(r(28_000), v.change)
-        assertEquals(r(20_000), v.putIn)            // 10k SIP + 10k PPF opened mid-period
+        assertEquals(r(18_000), v.change)
+        assertEquals(r(10_000), v.putIn)            // the 10k SIP instalment only
         assertEquals(r(8_000), v.market)
         val ppfLine = v.lines.first { it.info.id == 3L }
-        assertEquals(Money.ZERO, ppfLine.start)     // added mid-period starts from zero
-        assertEquals(r(10_000), ppfLine.change)
+        assertEquals(r(10_000), ppfLine.start)      // entered mid-period: its opening value, not growth
+        assertEquals(Money.ZERO, ppfLine.change)
         assertEquals(listOf(2L, 1L, 3L), v.lines.map { it.info.id })
         assertEquals(r(6_000), v.lines.first { it.info.id == 1L }.gain)
     }
@@ -67,9 +68,9 @@ class WealthViewTest {
 
     @Test fun growthSplitsMoneyPutInFromMarketAndRanksTypes() {
         val g = GrowthView.of(listOf(sip, fd, ppf), points, d("2026-08-31"), d("2026-12-11"))
-        assertEquals(r(70_000), g.split.start)
+        assertEquals(r(80_000), g.split.start)      // R7-21: the PPF's opening value is there from the start
         assertEquals(r(98_000), g.split.end)
-        assertEquals(r(20_000), g.split.putIn)
+        assertEquals(r(10_000), g.split.putIn)
         assertEquals(r(8_000), g.split.market)
         assertEquals(d("2026-12-11"), g.worth.last().first)
         assertEquals(r(98_000), g.worth.last().second)

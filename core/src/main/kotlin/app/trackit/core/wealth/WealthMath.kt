@@ -34,6 +34,39 @@ object WealthMath {
             }
         }
 
+    /** A date before any real one: a holding's opening value is placed here (R7-21). */
+    val OPENING: LocalDate = LocalDate.of(1970, 1, 1)
+
+    /**
+     * R7-21: what a holding was worth when it was first entered is money the owner already had, not growth and not
+     * money put in. Its first value is moved to [OPENING], so it counts at the start of every period, and nothing on
+     * that first value counts as put in. Later contributions (a SIP instalment, a raise in the amount invested) and
+     * later changes in value still count as put in and as market growth.
+     */
+    fun opening(points: List<ValuePoint>): List<ValuePoint> =
+        normalize(points).groupBy { it.holdingId }.flatMap { (_, l) ->
+            val sorted = l.sortedBy { it.date }
+            sorted.mapIndexed { i, p -> if (i == 0) p.copy(date = OPENING, added = Money.ZERO) else p }
+        }
+
+    /**
+     * R7-21: saved net worth points from [firstDay] on counted each holding at what it was worth that day, so a
+     * holding entered later is missing from them. Each such point gets the holding's opening value instead. Points
+     * before [firstDay] were rebuilt with every holding already at its opening value, so they are kept.
+     */
+    fun withOpenings(snapshots: List<Pair<LocalDate, Money>>, firstDay: LocalDate?, points: List<ValuePoint>): List<Pair<LocalDate, Money>> {
+        if (points.isEmpty()) return snapshots
+        val opened = opening(points)
+        return snapshots.map { (d, v) ->
+            if (firstDay != null && d.isBefore(firstDay)) d to v
+            else {
+                val raw = valuesOn(points, d).values.fold(Money.ZERO) { a, b -> a + b }
+                val open = valuesOn(opened, d).values.fold(Money.ZERO) { a, b -> a + b }
+                d to (v - raw + open)
+            }
+        }
+    }
+
     /** The value of each holding on [date]: its latest point at or before that date. */
     fun valuesOn(points: List<ValuePoint>, date: LocalDate): Map<Long, Money> =
         points.filter { !it.date.isAfter(date) }.groupBy { it.holdingId }

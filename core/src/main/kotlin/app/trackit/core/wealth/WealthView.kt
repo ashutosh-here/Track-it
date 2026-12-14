@@ -29,11 +29,16 @@ data class HoldingLine(
 
 data class GroupShare(val group: String, val value: Money, val share: Int)
 
-data class Emergency(val reachable: Money, val monthly: Money, val targetMonths: Int) {
-    val target: Money get() = monthly * targetMonths
+/**
+ * Emergency money (WL-6). The target is [targetMonths] × [monthly], or a rupee amount the owner set (R7-22), which wins
+ * when given.
+ */
+data class Emergency(val reachable: Money, val monthly: Money, val targetMonths: Int, val targetAmount: Money? = null) {
+    val target: Money get() = targetAmount ?: (monthly * targetMonths)
+    val byAmount: Boolean get() = targetAmount != null
     /** Months covered, rounded down to one decimal; null when monthly spending is unknown. */
     val months: BigDecimal? get() = WealthMath.emergencyMonths(reachable, monthly)
-    val covered: Boolean get() = monthly.paise > 0 && reachable >= target
+    val covered: Boolean get() = target.paise > 0 && reachable >= target
     val fraction: Double get() = if (target.paise <= 0) 0.0 else (reachable.paise.toDouble() / target.paise).coerceIn(0.0, 1.0)
 }
 
@@ -71,7 +76,7 @@ data class WealthView(
             targetMonths: Int = 6,
         ): WealthView {
             val live = holdings.associateBy { it.id }
-            val pts = WealthMath.normalize(points.filter { it.holdingId in live })
+            val pts = WealthMath.opening(points.filter { it.holdingId in live })
             val before = range.from.minusDays(1)
             val startVals = WealthMath.valuesOn(pts, before)
             val endVals = WealthMath.valuesOn(pts, range.to)
@@ -116,7 +121,7 @@ data class GrowthView(
     companion object {
         fun of(holdings: List<HoldingInfo>, points: List<ValuePoint>, from: LocalDate, to: LocalDate): GrowthView {
             val live = holdings.associateBy { it.id }
-            val pts = WealthMath.normalize(points.filter { it.holdingId in live })
+            val pts = WealthMath.opening(points.filter { it.holdingId in live })
             val split = WealthMath.split(pts, from, to)
             val worth = WealthMath.series(pts, from, to)
             val putInLine = worth.map { (d, _) -> d to (split.start + WealthMath.putIn(pts, from, d)) }

@@ -25,3 +25,22 @@ object Palette {
         0xFF6FD3F7, 0xFF7AA7FF, 0xFFB49CFF, 0xFFF08BC0,
     )
 }
+
+/**
+ * Where a repeating investment's money comes from (R7-6). BANK: each payment leaves the bank it names, so it is
+ * taken off what is left of income. SALARY: it is cut from pay before the take-home arrives, so it grows wealth but
+ * takes nothing from any bank and nothing from what is left.
+ */
+enum class PaidFrom {
+    BANK, SALARY;
+
+    companion object {
+        /** R7-7: payroll items start as cut from salary; everything else as paid from a bank. Either can be changed. */
+        fun defaultFor(typeName: String): PaidFrom {
+            val t = typeName.lowercase()
+            return if (listOf("epf", "vpf", "nps", "provident", "pf ", "payroll").any { it in "$t " }) SALARY else BANK
+        }
+
+        fun parse(s: String?): PaidFrom = entries.firstOrNull { it.name == s } ?: BANK
+    }
+}
