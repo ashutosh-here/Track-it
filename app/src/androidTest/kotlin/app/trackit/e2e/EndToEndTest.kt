@@ -79,6 +79,9 @@ import app.trackit.data.TagEntity
 import app.trackit.data.TxnDraft
 import app.trackit.data.TxnEntity
 import app.trackit.export.CsvExport
+import app.trackit.core.period.DateRange
+import app.trackit.core.export.ExportReadme
+import app.trackit.core.export.ExportScope
 import app.trackit.export.PdfWriter
 import app.trackit.sms.SmsAccess
 import app.trackit.ui.nav.TrackitNav
@@ -808,11 +811,11 @@ class EndToEndTest {
 
         val allTx = txns()
         val firstDay = allTx.minOf { c.clock.dateTime(it.atMillis).toLocalDate() }
-        val files = CsvExport.build(c.repo, app.trackit.core.export.ExportScope.BOTH, app.trackit.core.period.DateRange(minOf(firstDay, today), maxOf(today, allTx.maxOf { c.clock.dateTime(it.atMillis).toLocalDate() })), "All time")
+        val files = CsvExport.build(c.repo, ExportScope.BOTH, DateRange(minOf(firstDay, today), maxOf(today, allTx.maxOf { c.clock.dateTime(it.atMillis).toLocalDate() })), "All time")
         check("CSV export makes a README and 4 files", files.keys.toList() == listOf("README.md", "transactions.csv", "holdings.csv", "accounts.csv", "repeating.csv"), "${files.keys}")
         val tx = files.entries.firstOrNull { it.key.contains("transactions") }?.value.orEmpty()
         val lines = tx.trim().lines()
-        check("CSV header", lines.firstOrNull() == app.trackit.core.export.ExportReadme.transactions.columns.joinToString(",") { it.name }, lines.firstOrNull().orEmpty())
+        check("CSV header", lines.firstOrNull() == ExportReadme.transactions.columns.joinToString(",") { it.name }, lines.firstOrNull().orEmpty())
         check("CSV has every transaction (${txns().size})", lines.size - 1 == txns().size, "${lines.size - 1} rows")
         check("CSV row for the vet visit", lines.any { it.contains("Vet clinic") && it.contains("Pets") && it.contains("1300") && it.contains("Annual shots, both cats") }, lines.firstOrNull { it.contains("Vet") }.orEmpty())
         check("CSV holdings file lists every holding", files.entries.firstOrNull { it.key.contains("holdings") }?.value?.trim()?.lines()?.size == c.db.wealth().holdings().size + 1)

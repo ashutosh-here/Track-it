@@ -586,3 +586,72 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
   balance and has no moved-money or card-limit words; `Repo.accountForBalanceReply` picks the account
   (last digits, else the one asked about within an hour, else the bank's only account; never a card).
   `SmsInbox` updates that account's balance when the reply is newer than the balance held.
+
+## 17. Round 7 build notes (R7-*)
+
+- **Database v5 (`MIGRATION_4_5`).** `holding` gains `startDate`, `tenureMonths`, `atMaturity`
+  (NONE, REINVEST, TO_ACCOUNT), `reinvestMonths`, `maturityAccountId`, `liquidityDays`,
+  `emergencyPaise` and `maturedThrough`; `recurring` gains `paidFrom` (BANK or SALARY); `account`
+  gains `emergencyPaise`; a new `wealth_posting` table holds salary-cut instalments, which move no
+  money between accounts. `MIGRATION_4_5_PAYROLL` sets existing EPF, VPF, NPS and provident fund
+  items to SALARY, and the same SQL runs after restoring an older backup.
+- **Repeating money and tenure (R7-1 to R7-3).** The asset form (`AssetEdit`) has the repeat
+  picker for every type, built-in or his own, and a "No end / Tenure" choice. `core/wealth/Tenure`
+  keeps start, tenure and maturity in step: `TenurePlan.withStart`, `withMonths` and
+  `withMaturity` work out the third from the other two.
+- **Maturity (R7-4, R7-5).** `Repo.processMaturitiesNow` runs at the end of every
+  `postDueRecurring` (opening the app and the daily worker). `Tenure.due` lists every maturity
+  since `maturedThrough`, so a missed day catches up and a term is never handled twice. Reinvest
+  writes the matured value, makes it the new amount invested, starts the next term (same tenure or
+  `reinvestMonths`) and keeps `rateBp`; a recurring deposit's instalments run on to the new
+  maturity. Pay out adds a transfer into the chosen bank, sets the holding's value to 0, archives
+  it and pauses its instalments. The matured value is the compound value at the holding's rate, or
+  the last recorded value when there is no rate or it has instalments.
+- **Paid from (R7-6, R7-7).** A BANK instalment is a transfer from the bank into the holding
+  (`recurringId` in `investmentIds()`), so the bank balance drops and Spends and Insights show
+  "Invested" as its own line: income − spent − invested = left. A SALARY instalment is only a
+  `wealth_posting` row and a value step on the holding. `PaidFrom.defaultFor` gives SALARY for
+  EPF, VPF, NPS and provident fund types; the form's "Cut from salary" switch and `Repo.setPaidFrom` change it, from the
+  next instalment on.
+- **SIP and RD SMS (R7-8).** Both ways in reach the same instalment. An SMS that arrives first
+  is matched by `SmsInbox` to the investment item (`RecurringMatch.dueFor`), saved as its transfer
+  and added to the holding once (`recordInvestmentNow`). A debit already saved as a spend (from an
+  SMS or an import) when the instalment falls due is found by `InvestmentLink.find` (same amount
+  within 2%, within 3 days, same bank, preferring one whose name is in the text) and turned into
+  that instalment's transfer, so it is not posted a second time. Salary-cut items never match a
+  bank SMS.
+- **Restore that never fails (R7-9).** `DbSnapshot.load` restores table by table and row by row.
+  `core/restore/RestoreFix.fit` makes each row fit the current table: unknown columns dropped,
+  missing required columns take the table default or an empty value, unknown enum values take the
+  first choice. `repairLinks` clears links to rows that are not there (a category, an account, a
+  holding, a tag) instead of failing on the foreign key. Every fix is a `RestoreIssue`;
+  `saveRestoreNeeds` keeps the list, adds holdings with a maturity date but no start or tenure,
+  and, from a backup made before round 7, each repeating investment with the "Paid from" it was
+  given, so he can check it. Wealth shows a "Needs details" card that opens
+  `R7Restore` (each item opens its form; "Done" clears the list). Only a damaged zip, a wrong PIN or
+  a file that is not a backup stops a restore.
+- **Grid (R7-10).** Each cell of "Add to wealth" is a fixed-width column; the label is
+  `GridLabel` with the cell's full width and centred text, so it sits under its icon.
+- **Refresh balance removed (R7-11).** `BalanceAsk`, `RepoR6` and `core/balance` are deleted,
+  with their settings and the SMS reply reader.
+- **The + button (R7-12).** The main frame draws it only on the Home and Spends tabs.
+- **Emergency money (R7-13 to R7-15, R7-22).** `Repo.emergencySourcesNow` lists every bank
+  account and every holding that could count, with what counts (all of it, an amount, or none:
+  `emergencyPaise` null, a value, or 0). The Emergency screen (`R7Wealth`) toggles and edits each
+  one; Home, Wealth and Plan read the same total. `emergencyHistory` gives month-end totals for 12
+  months. The target is months of spending or a rupee amount (`setEmergencyTarget`).
+- **Wealth detail (R7-16, R7-17).** Tapping the net worth chart opens `WealthDetail`: a pie of each
+  type's share, bars by type, the net worth trend with openings (R7-21) and each type with its
+  holdings. `core/wealth/Liquidity` groups everything by how quickly it can be taken out (defaults
+  in REQUIREMENTS R7-17); a holding's `liquidityDays` overrides its type's default.
+- **Export (R7-18 to R7-20).** The export screen has a Spends / Wealth / Both choice.
+  `CsvExport.build` makes `README.md` first, then `transactions.csv`, `holdings.csv`,
+  `accounts.csv` and `repeating.csv` as the choice needs; `core/export/ExportReadme` is the single
+  list of files and columns, so the README and the CSV headers cannot disagree. `PdfWriter` draws
+  the spends statement and, with wealth, `WealthExport.text`: totals, a section per type, the
+  reach groups and every holding and bank.
+- **"Grew" (R7-21).** `WealthMath.opening` treats a holding's first recorded value as its opening
+  value on the day it was entered, not as growth since the period's start, and `withOpenings` adds
+  each opening to the net worth line from that day, so the line does not jump at the end.
+- **Income into a bank (R7-23).** `Repo.incomeAccount` picks the account salary went into last,
+  else the first bank account; the Add screen uses it for income and never a card.
