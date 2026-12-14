@@ -20,6 +20,17 @@ def screen(path, title, h):
         return fn
     return deco
 
+def inr(v):
+    s = str(int(v)); head, tail = s[:-3], s[-3:]
+    while len(head) > 2:
+        tail = head[-2:] + "," + tail; head = head[:-2]
+    return "₹" + (head + "," + tail if head else tail)
+
+def hrows(items, colour):
+    hi = max(v for _, v in items)
+    return "".join(f'<div style="display: flex; flex-direction: column; gap: 6px; padding: 6px 0"><div style="display: flex; align-items: baseline"><span style="flex: 1; font-size: 14px; font-weight: 500">{n}</span>{money(inr(v), 14)}</div>'
+                   f'<div style="height: 6px; border-radius: 3px; background: {LINE}"><div style="height: 6px; border-radius: 3px; width: {v / hi * 100:.0f}%; background: {colour}"></div></div></div>' for n, v in items)
+
 def frow(icon, label, value, muted=False):
     return (f'<div style="display: flex; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid {LINE}">{ic(icon, SUB, 20)}'
             f'<span style="width: 110px; font-size: 15px; color: {SUB}">{label}</span><span style="flex: 1; font-size: 15px; color: {MUTED if muted else TXT}">{value}</span>{chev()}</div>')
@@ -31,7 +42,7 @@ def box(ph, value=""):
 def label(t):
     return f'<div style="font-size: 12px; font-weight: 600; letter-spacing: .06em; color: {MUTED}; padding: 4px 4px 0">{t.upper()}</div>'
 
-@screen("V7-FD-form.dc.html", "A fixed deposit: repeating or one-time, paid from a bank or cut from salary, a tenure, and what happens at maturity (R7-1 to R7-7)", 1240)
+@screen("V7-FD-form.dc.html", "A fixed deposit: repeating or one-time, paid from a bank or cut from salary, a tenure, and what happens at maturity (R7-1 to R7-7)", 1130)
 def fd_form():
     plan = card(frow("repeat", "How often", "Monthly")[0:0] +
                 f'<div style="display: flex; flex-direction: column">'
@@ -39,7 +50,7 @@ def fd_form():
                 + frow("cal", "On day", "5th") + frow("bank", "Paid from", "Salary account") + '</div>', 0, 0, "padding: 0 16px")
     tenure = card('<div style="display: flex; flex-direction: column">'
                   + frow("clock", "Tenure", "1 year").replace(f"border-top: 1px solid {LINE}", "", 1)
-                  + frow("cal", "Started", "5 Jan 2026") + frow("flag", "Matures", "5 Jan 2027 (worked out)")
+                  + frow("cal", "Started", "5 Jan 2026") + frow("flag", "Matures", "5 Jan 2027")
                   + frow("refund", "At maturity", "Reinvest, same tenure") + '</div>', 0, 0, "padding: 0 16px")
     body = (topbar("Fixed deposit", None, "", back="#") + seg(["Repeating", "One-time"], "Repeating")
             + label("Name") + box("Name", "FD at Sample Bank") + label("Each time") + box("Amount in ₹", "₹5,000")
@@ -47,7 +58,7 @@ def fd_form():
             + label("Tenure") + tenure
             + note("Give a tenure and either date, and the other date is worked out. On the maturity date it is renewed by itself at the same rate until you change it.")
             + label("Interest rate") + box("%", "7.1%"))
-    return page("Fixed deposit", body, 1240, footer=btn("Save"))
+    return page("Fixed deposit", body, 1130, footer=btn("Save"))
 
 @screen("V7-Paid-from.dc.html", "Paid from: a bank (comes off what's left) or cut from salary before take-home (EPF, VPF and NPS start here; switch any time) (R7-6, R7-7)", 915)
 def paid_from():
@@ -64,7 +75,7 @@ def paid_from():
     body = topbar("EPF and VPF", None, "", back="#") + label("Each time") + box("Amount", "₹3,600")
     return page("EPF and VPF", body, 915, overlay=sheet(inner, 330))
 
-@screen("V7-Wealth-detail.dc.html", "Wealth detail (tap the net worth chart): share by type, bars by type, the trend, how quickly each amount can be taken out, and each type with its holdings (R7-16, R7-17, R7-21)", 2000)
+@screen("V7-Wealth-detail.dc.html", "Wealth detail (tap the net worth chart): share by type, bars by type, the trend, how quickly each amount can be taken out, and each type with its holdings (R7-16, R7-17, R7-21)", 1480)
 def wealth_detail():
     types = [("Fixed deposits", 220000, SAFF), ("Mutual funds", 160000, SAGE), ("Banks and cash", 90000, BLUE), ("PPF", 60000, "#C98BF2"), ("EPF and VPF", 45000, "#E58C7A")]
     tot = sum(v for _, v, _ in types)
@@ -77,18 +88,18 @@ def wealth_detail():
            + '</div></div>')
     trend = bars([510000, 528000, 541000, 552000, 566000, 575000], ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], picked=5, colour=SAGE, h=120)
     reach = [("Same day", 90000, "Banks and cash"), ("Same day, with a penalty", 220000, "Fixed deposits"), ("2 to 3 days", 160000, "Mutual funds"), ("Locked", 105000, "PPF, EPF and VPF")]
-    reach_rows = "".join(f'<div style="display: flex; align-items: center; gap: 10px; min-height: 52px; {"border-top: 1px solid " + LINE if i else ""}"><div style="flex: 1"><div style="font-size: 15px; font-weight: 500">{n}</div><div style="font-size: 12px; color: {MUTED}">{s}</div></div>{money(f"₹{v:,}", 15)}{chev()}</div>' for i, (n, v, s) in enumerate(reach))
+    reach_rows = "".join(f'<div style="display: flex; align-items: center; gap: 10px; min-height: 52px; {"border-top: 1px solid " + LINE if i else ""}"><div style="flex: 1"><div style="font-size: 15px; font-weight: 500">{n}</div><div style="font-size: 12px; color: {MUTED}">{s}</div></div>{money(inr(v), 15)}{chev()}</div>' for i, (n, v, s) in enumerate(reach))
     holdings = "".join(f'<div style="display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid {LINE}"><div style="flex: 1"><div style="font-size: 15px; font-weight: 500">{n}</div><div style="font-size: 12px; color: {MUTED}">{s}</div></div>{money(v, 15)}{chev()}</div>'
                        for n, s, v in [("FD at Sample Bank", "Same day, with a penalty", "₹1,20,000"), ("FD out", "Same day, with a penalty", "₹1,00,000")])
     body = (topbar("Wealth detail", "All time", "", back="#")
             + card(f'<div style="font-size: 13px; color: {SUB}">Net worth</div>{hero("₹5,75,000", 32)}<div style="font-size: 13px; color: {SAGE}">+₹28,400 grew since you started · entered holdings count from the day you added them</div>', 16, 6)
             + caption("Share by type") + card(pie)
-            + caption("By type") + card(hbars([(n, v, None) for n, v, _ in types], colour=SAFF))
+            + caption("By type") + card(hrows([(n, v) for n, v, _ in types], SAFF), 16, 4)
             + caption("Trend") + card(trend + note("Month-end net worth. Tap a month for its number."), 16, 8)
             + caption("How quickly you can take it out") + card(reach_rows, 4, 0, "padding: 2px 16px")
             + caption("Fixed deposits", money("₹2,20,000", 13)) + card(holdings[len(f"border-top: 1px solid {LINE}")*0:].replace(f"border-top: 1px solid {LINE}", "", 1), 4, 0, "padding: 2px 16px")
             + note("Tap a holding to change how quickly it can be taken out."))
-    return page("Wealth detail", body, 2000)
+    return page("Wealth detail", body, 1480)
 
 @screen("V7-Emergency.dc.html", "Emergency money: every account and holding counted, each switched on or off or a set amount, month-end growth against the target in rupees (R7-13 to R7-15, R7-22)", 1240)
 def emergency():
