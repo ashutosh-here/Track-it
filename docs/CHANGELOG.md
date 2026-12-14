@@ -6,15 +6,17 @@ start here, then read the round's section in each doc.
 
 ## Current state (updated 2026-12-14)
 
-- **Round:** 7, built and tested on 2026-12-14 (every id passes; table under round 7 below).
+- **Round:** 8, built and tested on 2026-12-14 (every id passes; table under round 8 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.91, the round 7 build (CI run 49348407913). Round 6 was 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
-- **Final results (run 49348407913):** round 7 gate passed, 34 of 34 ids with 60 phone checks and none
-  failing; end-to-end 139, Round 3 59, Round 4 19, Round 5 37, Round 6 10, all passing; the
-  fresh-install restore passes; the layout check passes on every screen at 411 and 360 dp with font
-  1.0 and 1.3; core and app unit tests pass; installs on Android 16 (4 KB and 16 KB pages) pass.
+  is 0.1.92, the round 8 build (CI run 49369251411). Round 7 was 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
+- **Final results (run 49369251411):** round 8 gate passed, 5 of 5 ids with 12 phone checks and none failing;
+  round 7 gate still passes (34 of 34 ids, 60 checks); end-to-end 139, Round 3 59, Round 4 19, Round 5 37,
+  Round 6 10, all passing; the fresh-install restore passes; the layout check passes; core tests (183, including
+  6 new round 8 tests and every older SMS fixture) pass; installs on Android 16 (4 KB and 16 KB pages) pass.
 - **Branch:** `main` only. No other branches or pull requests.
+- **What to read for round 8:** REQUIREMENTS §20 (R8-*), DESIGN §18, TESTING §13, `docs/round8-ids.txt`,
+  `tools/r7_gate.py --round 8`. No screens changed.
 - **What to read for round 7:** REQUIREMENTS §19 (R7-*), DESIGN §17, TESTING §12, `docs/round7-ids.txt`,
   `tools/r7_gate.py`, screens in `design/v7/` (as built) and canvas page "J · Round 7 · as built".
 - **What to read for round 6:** REQUIREMENTS §18 (R6-*), DESIGN §16, TESTING §11, screens in `design/v6/`.
@@ -39,6 +41,25 @@ Each round does all of these before it is called done:
    `design/v3/screens`, then `design/v4`, `design/v5`, `design/v6`), with PNGs
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 8 (2026-12-14)
+
+From the owner's test of 0.1.91: his HDFC credit card AutoPay alert for Netflix (₹649) was dropped with no
+transaction and no notification. The reader only took a message as a payment when it had a word like "debited";
+this one said "Success!" and "Txn Amt", and "CC" with the card ending wasn't read as a card.
+
+| Id | What changed | Phone checks |
+|---|---|---|
+| R8-1 | AutoPay, e-mandate and standing instruction "Success / executed / processed" alerts are spends; failed, upcoming and set-up ones are skipped | 2 (+3 core) |
+| R8-2 | "CC 4417", "CC XX4417", "Bank CC" read as a credit card ending; a bank payment towards a CC stays a card bill | 2 (+2 core) |
+| R8-3 | The alert arriving through the real SMS receiver, in two parts, shows a notification | 2 |
+| R8-4 | Re-sent old alerts add nothing (same words 6 h+ later, or a stated date matching one already read); real same-amount payments minutes apart stay | 3 (+1 core) |
+| R8-5 | AutoPay links to its subscription whether the subscription or the alert comes first; a re-sent alert adds nothing | 3 |
+
+- Bank sites don't publish their alert texts, so apart from his message (word for word, with sample card digits) the
+  test formats are the usual shapes, written as samples.
+- Results (run 49369251411, 0.1.92): round 8 gate 5/5 ids, 12 checks; every earlier round, the round 7 gate, the
+  fresh-install restore, the layout check and the Android 16 installs pass.
 
 ## Round 7 (2026-12-14)
 
