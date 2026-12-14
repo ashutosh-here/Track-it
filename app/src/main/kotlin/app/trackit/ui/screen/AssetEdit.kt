@@ -237,9 +237,9 @@ class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId
                 f.sip && f.sipMoney != null -> {
                     val o = f.originalSip
                     val m = f.sipMoney!!
-                    val same = o != null && o.amountPaise == m.paise && o.dayOfMonth == f.sipDay && o.unit == f.unit && o.step == f.step && !o.paused
+                    val same = o != null && o.amountPaise == m.paise && o.dayOfMonth == f.sipDay && o.unit == f.unit && (if (f.unit == "MONTH") o.everyMonths == f.step else o.step == f.step) && !o.paused
                     // The amount invested so far already covers today, so a new or changed schedule starts tomorrow.
-                    val end = if (p.maturity != null && p.at != AtMaturity.REINVEST) p.maturity.toString() else if (p.maturity != null) p.maturity.toString() else null
+                    val end = p.maturity?.toString()
                     (o ?: RecurringEntity(name = h.name, kind = RecurringKind.INVESTMENT, amountPaise = m.paise, dayOfMonth = f.sipDay, startDate = ""))
                         .copy(
                             name = h.name, amountPaise = m.paise, dayOfMonth = f.sipDay, unit = f.unit, step = if (f.unit == "MONTH") 1 else f.step,
@@ -360,11 +360,12 @@ fun AssetEditScreen(s: AssetEditState, vm: AssetEditVm, back: () -> Unit) {
                 }
             }
         }
-        if (p.maturity != null) Text(
+        val mat = p.maturity
+        if (mat != null) Text(
             when (p.at) {
-                AtMaturity.REINVEST -> "On ${Fmt.date(p.maturity, s.today)} the matured amount becomes the new amount invested, for ${p.reinvestMonths?.let(Tenure::label) ?: "the same tenure"}, at the same rate until you change it."
-                AtMaturity.TO_ACCOUNT -> "On ${Fmt.date(p.maturity, s.today)} the matured amount moves into the bank you pick and this holding closes."
-                AtMaturity.NONE -> "It shows as matured on ${Fmt.date(p.maturity, s.today)}; nothing else changes."
+                AtMaturity.REINVEST -> "On ${Fmt.date(mat, s.today)} the matured amount becomes the new amount invested, for ${p.reinvestMonths?.let(Tenure::label) ?: "the same tenure"}, at the same rate until you change it."
+                AtMaturity.TO_ACCOUNT -> "On ${Fmt.date(mat, s.today)} the matured amount moves into the bank you pick and this holding closes."
+                AtMaturity.NONE -> "It shows as matured on ${Fmt.date(mat, s.today)}; nothing else changes."
             },
             style = T.small, color = Ink.textMuted, modifier = Modifier.testTag("asset_term_note"),
         )

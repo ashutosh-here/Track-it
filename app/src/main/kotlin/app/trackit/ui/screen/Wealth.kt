@@ -216,7 +216,8 @@ class WealthVm(val repo: Repo) : ViewModel() {
         val essential = withContext(Dispatchers.IO) { repo.monthlyBase(settings, today, average) }
         val months = settings[Settings.EMERGENCY_MONTHS]?.toIntOrNull() ?: 6
         val base = WealthView.of(infos, WealthScreenMath.points(values), range, balances, balances, essential, months)
-        val view = base.copy(emergency = base.emergency.copy(reachable = repo.emergencyMoney() ?: Money.ZERO))
+        val target = settings[Settings.EMERGENCY_TARGET]?.toLongOrNull()?.takeIf { it > 0 }?.let(::Money)
+        val view = base.copy(emergency = base.emergency.copy(reachable = repo.emergencyMoney() ?: Money.ZERO, targetAmount = target))
         val sips = rec.map { it.rule }.filter { it.kind == RecurringKind.INVESTMENT && it.holdingId != null && !it.paused }.groupBy { it.holdingId!! }
         val typeOf = types.associateBy { it.id }
         val notes = holdings.associate { h ->
@@ -253,7 +254,10 @@ class WealthVm(val repo: Repo) : ViewModel() {
         }.sortedByDescending { it.amount.paise }
         val growth = GrowthView.of(infos, WealthScreenMath.points(values), range.from, range.to)
         val netWorth = Money(parts.sumOf { it.signed.paise })
-        val line = WorthLine.of(snaps, netWorth, today, p?.range(today)?.from, growth.worth, growth.putInLine)
+        // R7-21: saved points count a holding entered later at its opening value, so entering it is not growth.
+        val firstDay = settings[Settings.FIRST_DAY]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val opened = app.trackit.core.wealth.WealthMath.withOpenings(snaps, firstDay, WealthScreenMath.points(values))
+        val line = WorthLine.of(opened, netWorth, today, p?.range(today)?.from, growth.worth, growth.putInLine)
         val pct = line.worth.firstOrNull()?.second?.takeIf { it.paise > 0 }?.let { s0 ->
             val x = (netWorth.paise - s0.paise) * 100.0 / s0.paise
             (if (x < 0) "−" else "+") + String.format(Locale.ENGLISH, "%.1f%%", kotlin.math.abs(x))
@@ -263,7 +267,6 @@ class WealthVm(val repo: Repo) : ViewModel() {
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun period(p: Period?) { period.value = p }
-    fun target(months: Int) = viewModelScope.launch { repo.putSetting(Settings.EMERGENCY_MONTHS, months.toString()) }
 }
 
 private data class Quad5<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
@@ -276,7 +279,7 @@ fun WealthRoute(vm: WealthVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
     var sheet by remember { mutableStateOf(false) }
     var periods by remember { mutableStateOf(false) }
     var bank by remember { mutableStateOf<Long?>(null) }
-    s?.let { WealthScreen(it, h, { m -> vm.target(m) }, go, tab, onEye = { scope.launch { vm.repo.toggleEye() } }, onHideSettings = { sheet = true }, onPeriod = { periods = true }, onBank = { id -> bank = id }) }
+    s?.let { WealthScreen(it, h, go, tab, onEye = { scope.launch { vm.repo.toggleEye() } }, onHideSettings = { sheet = true }, onPeriod = { periods = true }, onBank = { id -> bank = id }) }
     if (sheet) HideSheet(h, { w, sp, t -> scope.launch { vm.repo.setHide(w, sp, t) } }) { sheet = false }
     if (periods && s != null) PeriodSheet(
         "Show wealth for", s!!.period ?: Period.AllTime, s!!.today,
@@ -288,10 +291,9 @@ fun WealthRoute(vm: WealthVm, go: (String) -> Unit, tab: (Tab) -> Unit) {
 
 @Composable
 fun WealthScreen(
-    s: WealthState, h: HideState, target: (Int) -> Unit, go: (String) -> Unit, tab: (Tab) -> Unit,
+    s: WealthState, h: HideState, go: (String) -> Unit, tab: (Tab) -> Unit,
     onEye: () -> Unit = {}, onHideSettings: () -> Unit = {}, onPeriod: () -> Unit = {}, onBank: (Long) -> Unit = {},
 ) {
-    var pickTarget by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<String?>(null) }
     val v = s.view
     val hidden = h.hideWealth
@@ -349,7 +351,7 @@ fun WealthScreen(
                     Stat3("Market", if (known) signed(l.market) else "–", if (l.market.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f))
                 }
                 if (known) {
-                    WorthChart(l, Modifier.fillMaxWidth().height(140.dp).testTag("worth_chart"))
+                    WorthChart(l, Modifier.fillMaxWidth().height(140.dp).clickable(role = Role.Button) { go(Routes.WEALTH_DETAIL) }.testTag("worth_chart"))
                     if (!partial) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Legend("Worth", false); Legend("Put in", true)
                         Text(
@@ -358,6 +360,11 @@ fun WealthScreen(
                         )
                     }
                 } else Text("Your chart starts once 2 months of balances are known.", style = T.label, color = Ink.textMuted)
+                Text(
+                    "See every type, its share and how quickly you can take it out", style = T.labelM, color = Ink.wealth,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { go(Routes.WEALTH_DETAIL) }
+                        .padding(vertical = 8.dp).testTag("wealth_detail_link"),
+                )
             }
         }
         if (partial) AddElsewhereCard { go(Routes.ASSET_TYPES) }
@@ -401,11 +408,9 @@ fun WealthScreen(
                 }
             }
         }
-        EmergencyCard(s, hidden, onClick = { pickTarget = true })
+        // R7-13: the card opens the detail of what counts as emergency money.
+        EmergencyCard(s, hidden, onClick = { go(Routes.EMERGENCY) })
     }
-    if (pickTarget) PickerDialog(
-        "Emergency fund target", listOf(3, 6, 9, 12), { "$it months of spending" }, { target(it); pickTarget = false }, { pickTarget = false },
-    )
 }
 
 /** Wealth without investments (R4-3): what to add for the real net worth. */
@@ -508,11 +513,11 @@ private fun EmergencyCard(s: WealthState, hidden: Boolean, onClick: () -> Unit) 
             Text("Set a monthly budget to see how long the money you marked for emergencies would last.", style = T.label, color = Ink.textSecondary)
         } else {
             Bar(e.fraction, tint, height = 8.dp)
-            val basis = if (s.budgetBase) "your ${Rupees.format(e.monthly)} monthly budget" else "your average ${Rupees.format(e.monthly)} a month"
+            val basis = if (e.byAmount) "" else if (s.budgetBase) "your ${Rupees.format(e.monthly)} monthly budget" else "your average ${Rupees.format(e.monthly)} a month"
             Text(
                 if (hidden) "${(e.fraction * 100).toInt()}% of a ${e.targetMonths} month target, from money you marked for emergencies."
-                else if (e.reachable.isZero) "Nothing marked yet. Tap a bank account or deposit and turn on Emergency money. Target ${Rupees.format(e.target)}: ${e.targetMonths} × $basis."
-                else "${Rupees.format(e.reachable)} marked, against ${Rupees.format(e.target)}: ${e.targetMonths} × $basis.",
+                else if (e.reachable.isZero) "Nothing marked yet. Tap here to choose what counts. Target ${Rupees.format(e.target)}" + (if (e.byAmount) "." else ": ${e.targetMonths} × $basis.")
+                else "${Rupees.format(e.reachable)} counted, against ${Rupees.format(e.target)}" + (if (e.byAmount) ". Tap to see what counts." else ": ${e.targetMonths} × $basis."),
                 style = T.label, color = Ink.textSecondary,
             )
         }

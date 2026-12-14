@@ -1,0 +1,507 @@
+package app.trackit.ui.screen
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import app.trackit.core.format.Rupees
+import app.trackit.core.model.Money
+import app.trackit.core.wealth.Emergency
+import app.trackit.core.wealth.Liquidity
+import app.trackit.core.wealth.WealthMath
+import app.trackit.data.EmergencySource
+import app.trackit.data.HideState
+import app.trackit.data.Repo
+import app.trackit.data.Settings
+import app.trackit.data.WealthItem
+import app.trackit.data.emergencyHistory
+import app.trackit.data.emergencySources
+import app.trackit.data.emergencyView
+import app.trackit.data.observeHide
+import app.trackit.data.observeSnapshots
+import app.trackit.data.setEmergency
+import app.trackit.data.setEmergencyTarget
+import app.trackit.data.setReachDays
+import app.trackit.data.wealthItems
+import app.trackit.ui.component.Bar
+import app.trackit.ui.component.Bar3
+import app.trackit.ui.component.Caption
+import app.trackit.ui.component.Chev
+import app.trackit.ui.component.FitText
+import app.trackit.ui.component.Fmt
+import app.trackit.ui.component.Hairline
+import app.trackit.ui.component.HBar
+import app.trackit.ui.component.HBars
+import app.trackit.ui.component.IndianGrouping
+import app.trackit.ui.component.InkField
+import app.trackit.ui.component.PickedLine
+import app.trackit.ui.component.PickerDialog
+import app.trackit.ui.component.PrimaryButton
+import app.trackit.ui.component.Row3
+import app.trackit.ui.component.RowsCard
+import app.trackit.ui.component.RowsOf
+import app.trackit.ui.component.ScreenFrame
+import app.trackit.ui.component.Segmented
+import app.trackit.ui.component.TapBar
+import app.trackit.ui.component.TapBars
+import app.trackit.ui.component.Tile
+import app.trackit.ui.component.moneyText
+import app.trackit.ui.theme.AppIcons
+import app.trackit.ui.theme.Ink
+import app.trackit.ui.theme.T
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val shortMonth = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+private val monthYearFmt = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
+
+/** A tappable donut: each slice can be picked by tapping it on the ring (R7-16). */
+data class DonutSlice(val key: String, val label: String, val value: Money, val color: Color)
+
+@Composable
+fun Donut(slices: List<DonutSlice>, selected: String?, onTap: (DonutSlice) -> Unit, center: String, under: String, modifier: Modifier = Modifier, tag: String = "donut") {
+    val total = slices.sumOf { it.value.paise }.coerceAtLeast(1)
+    val desc = slices.joinToString(", ") { "${it.label} ${Math.round(it.value.paise * 100.0 / total)}%" }
+    Box(modifier.size(200.dp).testTag(tag).semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
+        Canvas(
+            Modifier.size(200.dp).pointerInput(slices) {
+                detectTapGestures { p ->
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val d = p - c
+                    val r = kotlin.math.sqrt(d.x * d.x + d.y * d.y)
+                    if (r < size.width * 0.25f || r > size.width * 0.52f) return@detectTapGestures
+                    // Angle from the top, clockwise, 0..360.
+                    var a = Math.toDegrees(kotlin.math.atan2(d.y.toDouble(), d.x.toDouble())) + 90.0
+                    if (a < 0) a += 360.0
+                    var start = 0.0
+                    for (s in slices) {
+                        val sweep = s.value.paise * 360.0 / total
+                        if (a >= start && a < start + sweep) { onTap(s); break }
+                        start += sweep
+                    }
+                }
+            },
+        ) {
+            val w = 26.dp.toPx()
+            val inset = w / 2 + 6.dp.toPx()
+            val arc = Size(size.width - 2 * inset, size.height - 2 * inset)
+            var start = -90f
+            for (s in slices) {
+                val sweep = (s.value.paise * 360.0 / total).toFloat()
+                val picked = selected == null || selected == s.key
+                val grow = if (selected == s.key) 4.dp.toPx() else 0f
+                drawArc(
+                    s.color.copy(alpha = if (picked) 1f else 0.35f), start + 0.6f, (sweep - 1.2f).coerceAtLeast(0.5f), false,
+                    Offset(inset - grow / 2, inset - grow / 2), Size(arc.width + grow, arc.height + grow), style = Stroke(w + grow),
+                )
+                start += sweep
+            }
+        }
+        Column(Modifier.width(120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            FitText(center, T.amountM, Ink.text, Modifier.fillMaxWidth(), tag = "donut_center")
+            Text(under, style = T.small, color = Ink.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+}
+
+// ---------------- Wealth detail (R7-16, R7-17) ----------------
+
+data class TypeShare(val type: String, val amount: Money, val share: Int, val items: List<WealthItem>)
+
+data class WealthDetailState(
+    val today: LocalDate,
+    val total: Money,
+    val types: List<TypeShare>,
+    val reach: List<Liquidity.GroupTotal>,
+    val items: List<WealthItem>,
+    val trend: List<Pair<LocalDate, Money>>,
+    val hide: HideState,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class WealthDetailVm(val repo: Repo) : ViewModel() {
+    val state: StateFlow<WealthDetailState?> = combine(
+        repo.observeAccounts(), repo.observeHoldings(), repo.observeHoldingValues(), repo.observeSnapshots(), repo.observeHide(),
+    ) { _, _, values, snaps, h -> Triple(values, snaps, h) }.mapLatest { (values, snaps, h) ->
+        val items = repo.wealthItems()
+        val total = Money(items.sumOf { it.value.paise })
+        val types = items.groupBy { it.type }.map { (t, l) ->
+            val a = l.sumOf { it.value.paise }
+            TypeShare(t, Money(a), if (total.paise > 0) Math.round(a * 100.0 / total.paise).toInt() else 0, l.sortedByDescending { it.value.paise })
+        }.sortedByDescending { it.amount.paise }
+        val reach = Liquidity.groups(items.map { Liquidity.Item(it.name, it.value, it.days) })
+        val settings = repo.observeSettingsOnce()
+        val firstDay = settings[Settings.FIRST_DAY]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val opened = WealthMath.withOpenings(snaps, firstDay, WealthScreenMath.points(values))
+        // R7-16: net worth at each month end for the last 12 months, and today.
+        val today = repo.clock.today()
+        val byMonth = opened.filter { !it.first.isAfter(today) }.groupBy { YearMonth.from(it.first) }.toSortedMap()
+            .map { (_, l) -> l.maxBy { it.first } }.filter { YearMonth.from(it.first) != YearMonth.from(today) }.takeLast(11)
+        WealthDetailState(today, total, types, reach, items, byMonth + (today to total), h)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setDays(id: Long, days: Int?) = viewModelScope.launch { repo.setReachDays(id, days) }
+}
+
+@Composable
+fun WealthDetailRoute(vm: WealthDetailVm, go: (String) -> Unit, back: () -> Unit) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    s?.let { WealthDetailScreen(it, go, back, vm::setDays) }
+}
+
+@Composable
+fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> Unit, setDays: (Long, Int?) -> Unit) {
+    val hidden = s.hide.hideWealth
+    fun m(x: Money) = moneyText(x, hidden)
+    var type by remember { mutableStateOf<String?>(null) }
+    var month by remember { mutableStateOf<String?>(null) }
+    var group by remember { mutableStateOf<Liquidity.Group?>(null) }
+    var editDays by remember { mutableStateOf<WealthItem?>(null) }
+    ScreenFrame(top = { Bar3("Your wealth", back, "Every type and how quickly you can take it out") }) {
+        if (s.items.isEmpty()) {
+            app.trackit.ui.component.EmptyNote("Add bank balances or what you hold to see how your wealth is split.")
+            return@ScreenFrame
+        }
+        // Share of each type.
+        Caption("Share by type")
+        RowsCard(Modifier.testTag("wd_share")) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val picked = s.types.firstOrNull { it.type == type }
+                Donut(
+                    s.types.map { DonutSlice(it.type, it.type, it.amount, holdingColor(it.type)) }, type, { sl -> type = if (type == sl.key) null else sl.key },
+                    center = picked?.let { "${it.share}%" } ?: m(s.total), under = picked?.type ?: "${s.items.size} items",
+                    tag = "wd_donut",
+                )
+                for (t in s.types) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { type = if (type == t.type) null else t.type }
+                            .background(if (type == t.type) Ink.surfaceRaised else Color.Transparent).padding(horizontal = 8.dp, vertical = 8.dp).testTag("wd_type_${t.type}"),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(holdingColor(t.type)))
+                        Text(t.type, style = T.body, color = Ink.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${t.share}%", style = T.label, color = Ink.textSecondary, maxLines = 1)
+                        Text(m(t.amount), style = T.amountS, color = Ink.text, maxLines = 1)
+                    }
+                }
+            }
+        }
+        // Bars by type.
+        Caption("By type")
+        RowsCard(Modifier.testTag("wd_bars")) {
+            Column(Modifier.padding(vertical = 14.dp)) {
+                HBars(
+                    s.types.map { HBar(it.type, it.amount, "${it.share}% · ${it.items.size} ${if (it.items.size == 1) "item" else "items"}", holdingColor(it.type), it.type) },
+                    hidden, onTap = { b -> type = if (type == b.key) null else b.key }, selected = type, tag = "wd_type_bars",
+                )
+            }
+        }
+        s.types.firstOrNull { it.type == type }?.let { t ->
+            RowsCard(Modifier.testTag("wd_picked_type")) {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    PickedLine(t.type, m(t.amount), "${t.share}% of your wealth", onClear = { type = null })
+                    RowsOf(t.items) { x -> ItemRow(x, hidden, go) }
+                }
+            }
+        }
+        // Trend.
+        if (s.trend.size >= 2) {
+            Caption("Trend")
+            RowsCard(Modifier.testTag("wd_trend")) {
+                Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val bars = s.trend.map { (d, v) -> TapBar(if (d == s.today) "Now" else d.format(shortMonth), v, d.toString()) }
+                    TapBars(bars, month, { b -> month = if (month == b.key) null else b.key }, hidden, Ink.wealth, tag = "wd_trend_bars")
+                    val pick = s.trend.firstOrNull { it.first.toString() == month }
+                    if (pick != null) {
+                        val i = s.trend.indexOf(pick)
+                        val prev = s.trend.getOrNull(i - 1)?.second
+                        PickedLine(
+                            if (pick.first == s.today) "Today" else "End of " + pick.first.format(monthYearFmt), m(pick.second),
+                            prev?.let { p -> val d = pick.second - p; (if (d.isNegative) "−" else "+") + moneyText(if (d.isNegative) -d else d, hidden) + " on the month before" },
+                            onClear = { month = null },
+                        )
+                    } else Text("Net worth at each month end. Tap a bar for its amount.", style = T.small, color = Ink.textMuted)
+                }
+            }
+        }
+        // How quickly it can be reached (R7-17).
+        Caption("How quickly you can take it out")
+        RowsCard(Modifier.testTag("wd_reach")) {
+            Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                app.trackit.ui.component.SplitBar(s.reach.map { it.share / 100.0 to reachColor(it.group) })
+                for (g in s.reach) {
+                    Row3(
+                        g.group.label, "${g.share}% · ${g.group.note}",
+                        lead = { Box(Modifier.size(12.dp).clip(CircleShape).background(reachColor(g.group))) },
+                        onClick = { group = if (group == g.group) null else g.group },
+                    ) {
+                        Text(m(g.amount), style = T.amountS, color = Ink.text, maxLines = 1)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(AppIcons.get(if (group == g.group) "chevd" else "chev"), null, tint = Ink.textMuted, modifier = Modifier.size(18.dp))
+                    }
+                    if (group == g.group) Column(Modifier.padding(start = 24.dp).testTag("wd_reach_${g.group.name}")) {
+                        for (it in s.items.filter { x -> Liquidity.groupOf(x.days) == g.group }) {
+                            Hairline()
+                            Row3(it.name, it.type + " · " + Liquidity.label(it.days, it.penalty) + if (it.holding && it.days != it.usualDays) " (you set)" else "", onClick = if (it.holding) ({ editDays = it }) else null) {
+                                Text(m(it.value), style = T.amountS, color = Ink.text, maxLines = 1)
+                                if (it.holding) { Spacer(Modifier.width(4.dp)); Chev() }
+                            }
+                        }
+                    }
+                }
+                Text("Tap a group to see what's in it, and tap a holding to change how long it takes.", style = T.small, color = Ink.textMuted)
+            }
+        }
+        // Every type with its holdings.
+        Caption("Everything you hold")
+        RowsCard(Modifier.testTag("wd_all")) {
+            for ((i, t) in s.types.withIndex()) {
+                if (i > 0) Hairline()
+                Row3(t.type, "${t.share}%", lead = { Tile(holdingIcon(t.type), holdingColor(t.type)) }) {
+                    Text(m(t.amount), style = T.amount, color = Ink.text, maxLines = 1)
+                }
+                Column(Modifier.padding(start = 48.dp)) {
+                    for (x in t.items) { Hairline(); ItemRow(x, hidden, go) }
+                }
+            }
+        }
+    }
+    editDays?.let { x ->
+        PickerDialog(
+            "How quickly can you take out ${x.name}?", listOf<Int?>(null, 0, 1, 2, 3, 5, 7, 15, 30, Liquidity.LOCKED),
+            { it?.let { d -> Liquidity.label(d) } ?: "Usual for ${x.type} (${Liquidity.label(x.usualDays)})" },
+            { d -> setDays(x.id, d); editDays = null }, { editDays = null },
+        )
+    }
+}
+
+@Composable
+private fun ItemRow(x: WealthItem, hidden: Boolean, go: (String) -> Unit) {
+    Row3(x.name, x.type + " · " + Liquidity.label(x.days, x.penalty), onClick = { if (x.holding) go(Routes.assetEdit(x.id)) else go(Routes.NET_WORTH) }) {
+        Text(moneyText(x.value, hidden), style = T.amountS, color = Ink.text, maxLines = 1)
+        Spacer(Modifier.width(4.dp)); Chev()
+    }
+}
+
+fun reachColor(g: Liquidity.Group): Color = when (g) {
+    Liquidity.Group.SAME_DAY -> Ink.wealth
+    Liquidity.Group.NEXT_DAY -> Color(0xFF7FA7F5)
+    Liquidity.Group.FEW_DAYS -> Color(0xFFB79CF2)
+    Liquidity.Group.WEEK_PLUS -> Color(0xFFE3A869)
+    Liquidity.Group.LOCKED -> Ink.textMuted
+}
+
+// ---------------- Emergency money (R7-13, R7-14, R7-15, R7-22) ----------------
+
+data class EmergencyState(
+    val today: LocalDate,
+    val view: Emergency,
+    val sources: List<EmergencySource>,
+    val history: List<Pair<LocalDate, Money>>,
+    val hide: HideState,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EmergencyVm(val repo: Repo) : ViewModel() {
+    val state: StateFlow<EmergencyState?> = combine(
+        repo.observeAccounts(), repo.observeHoldings(), repo.observeHoldingValues(), repo.observeSettings(), repo.observeHide(),
+    ) { _, _, _, _, h -> h }.mapLatest { h ->
+        EmergencyState(repo.clock.today(), repo.emergencyView(), repo.emergencySources(), repo.emergencyHistory(12), h)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun set(src: EmergencySource, on: Boolean, cap: Money?) = viewModelScope.launch { repo.setEmergency(src.holding, src.id, on, cap) }
+    fun target(months: Int?, amount: Money?) = viewModelScope.launch { repo.setEmergencyTarget(months, amount) }
+}
+
+@Composable
+fun EmergencyRoute(vm: EmergencyVm, go: (String) -> Unit, back: () -> Unit) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    s?.let { EmergencyScreen(it, back, vm::set, vm::target) }
+}
+
+@Composable
+fun EmergencyScreen(
+    s: EmergencyState, back: () -> Unit, set: (EmergencySource, Boolean, Money?) -> Unit, target: (Int?, Money?) -> Unit,
+) {
+    val hidden = s.hide.hideWealth
+    fun m(x: Money) = moneyText(x, hidden)
+    val e = s.view
+    var month by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<EmergencySource?>(null) }
+    var targetSheet by remember { mutableStateOf(false) }
+    val tint = if (e.covered) Ink.wealth else Ink.warning
+    ScreenFrame(top = { Bar3("Emergency money", back, "What counts, and how it has grown") }) {
+        RowsCard(Modifier.testTag("em_top")) {
+            Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FitText(m(e.reachable), T.amountXL, Ink.text, Modifier.fillMaxWidth(), tag = "em_total")
+                Bar(e.fraction, tint, height = 8.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (hidden) "${(e.fraction * 100).toInt()}% of your target"
+                        else "of ${Rupees.format(e.target)} target" + (e.months?.let { " · lasts ${it.stripTrailingZeros().toPlainString()} months" } ?: ""),
+                        style = T.label, color = Ink.textSecondary, modifier = Modifier.weight(1f).testTag("em_target_line"), maxLines = 2,
+                    )
+                    Text(
+                        "Change", style = T.labelM, color = Ink.wealth,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { targetSheet = true }.padding(10.dp).testTag("em_target_change"),
+                    )
+                }
+                Text(
+                    if (e.byAmount) "Target set in rupees."
+                    else if (e.monthly.isZero) "Set a monthly budget, or set the target in rupees."
+                    else "Target: ${e.targetMonths} months × ${Rupees.format(e.monthly)} a month.",
+                    style = T.small, color = Ink.textMuted,
+                )
+            }
+        }
+        if (s.history.size >= 2) {
+            Caption("Month by month")
+            RowsCard(Modifier.testTag("em_history")) {
+                Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val bars = s.history.map { (d, v) -> TapBar(if (d == s.today) "Now" else d.format(shortMonth), v, d.toString()) }
+                    TapBars(bars, month, { b -> month = if (month == b.key) null else b.key }, hidden, Ink.wealth, line = e.target.takeIf { it.paise > 0 }, tag = "em_bars")
+                    val pick = s.history.firstOrNull { it.first.toString() == month }
+                    if (pick != null) {
+                        val i = s.history.indexOf(pick)
+                        val prev = s.history.getOrNull(i - 1)?.second
+                        PickedLine(
+                            if (pick.first == s.today) "Today" else "End of " + pick.first.format(monthYearFmt), m(pick.second),
+                            prev?.let { p -> val d = pick.second - p; (if (d.isNegative) "−" else "+") + moneyText(if (d.isNegative) -d else d, hidden) + " on the month before" },
+                            onClear = { month = null },
+                        )
+                    } else Text("What the money marked below was worth at each month end. The line is your target.", style = T.small, color = Ink.textMuted)
+                }
+            }
+        }
+        val on = s.sources.filter { it.on }
+        val off = s.sources.filter { !it.on }
+        Caption("Counted (${on.size})")
+        RowsCard(Modifier.testTag("em_on")) {
+            if (on.isEmpty()) Text("Nothing is counted yet. Switch on an account or holding below.", style = T.label, color = Ink.textSecondary, modifier = Modifier.padding(vertical = 14.dp))
+            RowsOf(on) { x -> SourceRow(x, hidden, { v -> set(x, v, x.cap) }, { editing = x }) }
+        }
+        if (off.isNotEmpty()) {
+            Caption("Not counted")
+            RowsCard(Modifier.testTag("em_off")) {
+                RowsOf(off) { x -> SourceRow(x, hidden, { v -> set(x, v, x.cap) }, { editing = x }) }
+            }
+        }
+    }
+    editing?.let { x -> PartDialog(x, { cap -> set(x, true, cap); editing = null }, { editing = null }) }
+    if (targetSheet) TargetDialog(e, { mo, amt -> target(mo, amt); targetSheet = false }, { targetSheet = false })
+}
+
+@Composable
+private fun SourceRow(x: EmergencySource, hidden: Boolean, onToggle: (Boolean) -> Unit, onEdit: () -> Unit) {
+    val sub = buildString {
+        append(x.type)
+        if (x.value == null) append(" · no balance yet")
+        else if (x.on && x.cap != null && x.cap < x.value) append(" · ${moneyText(x.cap, hidden)} of ${moneyText(x.value, hidden)}")
+    }
+    Row(Modifier.fillMaxWidth().testTag("em_src_${if (x.holding) "h" else "a"}${x.id}"), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            Row3(x.name, sub, onClick = onEdit) {
+                Text(x.value?.let { if (x.on) moneyText(x.counted, hidden) else moneyText(it, hidden) } ?: "—", style = T.amountS, color = if (x.on) Ink.text else Ink.textMuted, maxLines = 1)
+            }
+        }
+        Switch(
+            x.on, onToggle, Modifier.padding(start = 8.dp).testTag("em_toggle_${if (x.holding) "h" else "a"}${x.id}"),
+            colors = SwitchDefaults.colors(checkedTrackColor = Ink.wealth, checkedThumbColor = Ink.onWealth, uncheckedTrackColor = Ink.surfaceRaised),
+        )
+    }
+}
+
+@Composable
+private fun PartDialog(x: EmergencySource, onSave: (Money?) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(x.cap?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "") }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp).testTag("em_part_dialog"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Emergency part of ${x.name}", style = T.titleS, color = Ink.text)
+            Text(x.value?.let { "Worth ${Rupees.format(it)} now. Leave empty to count all of it." } ?: "No balance yet. Leave empty to count all of it.", style = T.label, color = Ink.textSecondary)
+            InkField(text, { text = IndianGrouping.clean(it) }, "Amount in ₹", Modifier.testTag("em_part_amount"), keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            PrimaryButton("Save", { onSave(Money.parsePositive(text)) }, Modifier.testTag("em_part_save"))
+        }
+    }
+}
+
+@Composable
+private fun TargetDialog(e: Emergency, onSave: (Int?, Money?) -> Unit, onDismiss: () -> Unit) {
+    var byAmount by remember { mutableStateOf(e.byAmount) }
+    var months by remember { mutableStateOf(e.targetMonths) }
+    var text by remember { mutableStateOf(e.targetAmount?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "") }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp).testTag("em_target_dialog"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Emergency target", style = T.titleS, color = Ink.text)
+            Segmented(listOf("Months of spending", "Amount in ₹"), if (byAmount) 1 else 0, { byAmount = it == 1 }, Modifier.testTag("em_target_mode"))
+            if (byAmount) {
+                InkField(text, { text = IndianGrouping.clean(it) }, "e.g. 3,60,000", Modifier.testTag("em_target_amount"), keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (n in listOf(3, 6, 9, 12)) {
+                        val sel = months == n
+                        Text(
+                            "$n", style = T.labelM, color = if (sel) Ink.onWealth else Ink.text,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) Ink.wealth else Ink.surface).clickable(role = Role.Button) { months = n }
+                                .padding(horizontal = 16.dp, vertical = 10.dp).testTag("em_months_$n"),
+                        )
+                    }
+                }
+                if (!e.monthly.isZero) Text("${months} × ${Rupees.format(e.monthly)} = ${Rupees.format(e.monthly * months)}", style = T.label, color = Ink.textSecondary)
+            }
+            PrimaryButton(
+                "Save", { if (byAmount) onSave(null, Money.parsePositive(text)) else onSave(months, null) },
+                Modifier.testTag("em_target_save"), enabled = !byAmount || Money.parsePositive(text) != null,
+            )
+        }
+    }
+}

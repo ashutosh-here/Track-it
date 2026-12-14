@@ -136,6 +136,8 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
             composable(Routes.PLAN) { PlanRoute(viewModel { PlanVm(repo) }, go, back) }
             composable(Routes.INSIGHTS) { InsightsRoute(viewModel { InsightsVm(repo) }, go, tab) }
             composable(Routes.NET_WORTH) { NetWorthRoute(viewModel { NetWorthVm(repo) }, go, back) }
+            composable(Routes.WEALTH_DETAIL) { WealthDetailRoute(viewModel { WealthDetailVm(repo) }, go, back) }
+            composable(Routes.EMERGENCY) { EmergencyRoute(viewModel { EmergencyVm(repo) }, go, back) }
             composable(Routes.SEARCH, arguments = listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" })) { e ->
                 val q = e.arguments?.getString("q").orEmpty()
                 SearchRoute(viewModel { SearchVm(repo, q) }, go, back)

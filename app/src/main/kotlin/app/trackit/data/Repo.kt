@@ -125,6 +125,11 @@ object Settings {
     const val R4_FIX = "r4_fix"
     /** The first day the app saved a net worth point itself; history before it is rebuilt (R4-3). */
     const val FIRST_DAY = "first_day"
+    // Round 7.
+    /** The emergency target in paise, when the owner set it in rupees rather than in months (R7-22). */
+    const val EMERGENCY_TARGET = "emergency_target"
+    /** Restore notes: what an older backup lacked, one item per line (R7-9). */
+    const val RESTORE_NEEDS = "restore_needs"
 }
 
 class Repo(val db: TrackitDb, val clock: Clock = Clock()) {

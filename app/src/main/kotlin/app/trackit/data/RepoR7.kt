@@ -82,7 +82,8 @@ internal fun Repo.processMaturitiesNow(): Int {
     for (h in db.wealth().holdings()) {
         if (h.archived) continue
         val plan = h.plan()
-        if (plan.at == AtMaturity.NONE || plan.maturity == null || plan.maturity.isAfter(today)) continue
+        val due = plan.maturity
+        if (plan.at == AtMaturity.NONE || due == null || due.isAfter(today)) continue
         val values = db.wealth().valuesFor(h.id)
         val sip = db.recurring().all().map { it.rule }.firstOrNull { it.holdingId == h.id && it.kind == RecurringKind.INVESTMENT }
         fun valueAt(principal: Money, start: LocalDate, maturity: LocalDate, first: Boolean): Money {
@@ -225,3 +226,71 @@ suspend fun Repo.setReachDays(holdingId: Long, days: Int?) = r7io {
 suspend fun Repo.setPaidFrom(recurringId: Long, from: PaidFrom, accountId: Long?) = r7io {
     db.recurring().get(recurringId)?.rule?.let { db.recurring().update(it.copy(paidFrom = from.name, accountId = accountId ?: it.accountId)) }
 }
+
+
+// ---------- emergency target and view (R7-13, R7-15, R7-22) ----------
+
+/** Emergency money now: what is counted, the monthly base, and the target in months or in rupees. */
+fun Repo.emergencyNow(settings: Map<String, String>): app.trackit.core.wealth.Emergency {
+    val today = clock.today()
+    val from = today.withDayOfMonth(1).minusMonths(3)
+    val byMonth = HashMap<YearMonth, Money>()
+    for (t in db.txns().all()) {
+        val d = clock.dateTime(t.atMillis).toLocalDate()
+        if (d.isBefore(from)) continue
+        val m = YearMonth.from(d)
+        when (t.type) {
+            app.trackit.core.model.TxnType.EXPENSE -> byMonth[m] = (byMonth[m] ?: Money.ZERO) + Money(t.amountPaise)
+            app.trackit.core.model.TxnType.REFUND -> byMonth[m] = (byMonth[m] ?: Money.ZERO) - Money(t.amountPaise)
+            else -> Unit
+        }
+    }
+    val average = app.trackit.core.wealth.WealthView.averageMonthlySpend(byMonth, today)
+    val monthly = monthlyBase(settings, today, average)
+    val months = settings[Settings.EMERGENCY_MONTHS]?.toIntOrNull() ?: 6
+    val target = settings[Settings.EMERGENCY_TARGET]?.toLongOrNull()?.takeIf { it > 0 }?.let(::Money)
+    val reach = emergencySourcesNow().fold(Money.ZERO) { a, x -> a + x.counted }
+    return app.trackit.core.wealth.Emergency(reach, monthly, months, target)
+}
+
+suspend fun Repo.emergencyView(): app.trackit.core.wealth.Emergency = r7io { emergencyNow(db.settings().all().associate { it.key to it.value }) }
+
+/** Sets the target as months of spending (clears a rupee target) or as an amount in rupees (R7-22). */
+suspend fun Repo.setEmergencyTarget(months: Int?, amount: Money?) = r7io {
+    if (amount != null && amount.paise > 0) db.settings().put(SettingEntity(Settings.EMERGENCY_TARGET, amount.paise.toString()))
+    else db.settings().remove(Settings.EMERGENCY_TARGET)
+    if (months != null) db.settings().put(SettingEntity(Settings.EMERGENCY_MONTHS, months.toString()))
+}
+
+// ---------- wealth detail (R7-16, R7-17) ----------
+
+/** One holding, bank account or the cash wallet in the wealth detail. */
+data class WealthItem(
+    val holding: Boolean, val id: Long, val name: String, val type: String, val value: Money,
+    val days: Int, val usualDays: Int, val penalty: Boolean,
+)
+
+/** Everything counted in net worth that has a value, with how quickly it can be taken out. */
+fun Repo.wealthItemsNow(): List<WealthItem> {
+    val out = ArrayList<WealthItem>()
+    val cash = cashId()
+    for (a in db.accounts().all()) {
+        if (a.archived || !a.includeInNetWorth || a.kind == AccountKind.CREDIT_CARD || a.kind == AccountKind.DEBIT_CARD) continue
+        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else a.balancePaise?.let(::Money)
+        if (v == null || v.paise <= 0) continue
+        val type = if (a.id == cash) "Cash" else "Bank account"
+        out += WealthItem(false, a.id, app.trackit.ui.screen.Lookups.accountName(a), type, v, 0, 0, false)
+    }
+    val types = db.wealth().types().associateBy { it.id }
+    val values = db.wealth().values().groupBy { it.holdingId }
+    for (h in db.wealth().holdings()) {
+        if (h.archived) continue
+        val v = values[h.id]?.maxByOrNull { it.date }?.let { Money(it.valuePaise) } ?: continue
+        if (v.paise <= 0) continue
+        val type = types[h.assetTypeId]?.name ?: "Other"
+        out += WealthItem(true, h.id, h.name, type, v, h.reachDays(type), Liquidity.defaultDays(type), Liquidity.penalty(type))
+    }
+    return out.sortedByDescending { it.value.paise }
+}
+
+suspend fun Repo.wealthItems(): List<WealthItem> = r7io { wealthItemsNow() }

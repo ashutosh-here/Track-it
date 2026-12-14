@@ -314,7 +314,10 @@ suspend fun Repo.backfillHistory(): Int = r3io {
     }
     val values = db.wealth().values().groupBy { it.holdingId }
     val holdings = db.wealth().holdings().filter { !it.archived }.mapNotNull { h ->
-        values[h.id]?.map { LocalDate.parse(it.date) to it.valuePaise }?.takeIf { it.isNotEmpty() }?.let(WorthHistory::Holding)
+        // R7-21: a holding counts at its first known value from the start, not from the day it was entered, so the
+        // older points include it and entering it today is not shown as growth.
+        values[h.id]?.map { LocalDate.parse(it.date) to it.valuePaise }?.sortedBy { it.first }?.takeIf { it.isNotEmpty() }
+            ?.mapIndexed { i, x -> if (i == 0) app.trackit.core.wealth.WealthMath.OPENING to x.second else x }?.let(WorthHistory::Holding)
     }
 
     val first = clock.dateTime(txns.minOf { it.atMillis }).toLocalDate()
