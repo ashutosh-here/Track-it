@@ -614,7 +614,8 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
      * the amount invested writes today's snapshot, with the extra money counted as put in. [sip], if given, is
      * saved as a repeating investment that adds to this holding (WL-5).
      */
-    suspend fun saveHolding(h: HoldingEntity, worth: Money?, sip: RecurringEntity? = null): Long = tx {
+    suspend fun saveHolding(given: HoldingEntity, worth: Money?, sip: RecurringEntity? = null): Long = tx {
+        val h = given.withPlanDates()
         val today = clock.today().toString()
         val id: Long
         if (h.id == 0L) {

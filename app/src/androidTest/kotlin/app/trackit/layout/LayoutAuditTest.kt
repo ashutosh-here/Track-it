@@ -1,5 +1,7 @@
 package app.trackit.layout
 
+import app.trackit.data.saveRestoreNeeds
+import app.trackit.data.clearRestoreNeeds
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -245,6 +247,19 @@ class LayoutAuditTest {
         if (tap(text = "Hide amounts")) { audit("24-hide"); back() }
         show(Routes.search("Swiggy")); audit("25-search")
         show(Routes.NET_WORTH); audit("26-net-worth")
+        // Round 7 screens (R7-1 to R7-22).
+        show(Routes.WEALTH_DETAIL); audit("27-wealth-detail")
+        show(Routes.EMERGENCY); audit("28-emergency")
+        val fdType = runBlocking { c.db.wealth().types().first { it.name == "Fixed deposit" }.id }
+        show(Routes.assetEdit(type = fdType)); audit("29-asset-form")
+        if (tap(text = "Repeating")) audit("29-asset-form-repeating")
+        runBlocking {
+            c.repo.saveRestoreNeeds(listOf(app.trackit.core.restore.RestoreIssue("txn", "Sample Store 1", "categoryId 9 was not in the backup, cleared")), 4)
+        }
+        show(Routes.RESTORE_NEEDS); audit("30-needs-details")
+        runBlocking { c.repo.clearRestoreNeeds() }
+        show(Routes.EXPORT_PDF); audit("31-export")
+        if (tap(text = "Both")) audit("31-export-both")
         show(Routes.RECURRING); audit("recurring")
         show(Routes.CATEGORIES); audit("categories")
 

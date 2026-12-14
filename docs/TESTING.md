@@ -299,3 +299,21 @@ run again; the end-to-end moved totals now count a move once, and the backup che
 | `AnalysisTest`, `BalanceCheckTest` (core unit tests) | Trends and pace; bank directory and replies | Rent on day 1 not up, an unpaid subscription has no change, a fixed item never stretched, month end counts rent once; numbers per bank, encode and decode, balance-only replies read, a spend or a card limit is not a reply |
 
 The earlier rounds' device tests, `LayoutAuditTest` and the fresh-install restore run again.
+
+## 12. Round 7: every id enforced in CI (R7-*)
+
+The owner asked that none of the 23 items, nested parts included, can be skipped. So each id and
+sub-id is listed in `docs/round7-ids.txt`, and CI fails when any of them has no passing check on the
+phone.
+
+| Test | What it does | Checks |
+|---|---|---|
+| `Round7Test.round7Items` (device run, log tag `TrackitR7`, `r7-report.txt`) | Sample data over eight months, then an RD paid from a bank, EPF (default), NPS (default), VPF switched to a bank, weekly gold, a yearly item of his own type, three FDs at maturity (reinvest same tenure, reinvest for 6 months, pay into a bank), a mutual fund with no end and an FD with only a tenure | R7-1 (instalments posted for every schedule, the repeat options on his own type's form), R7-2 and R7-3 (the form's term line: no end; start, tenure and maturity worked out), R7-4a/b/c and R7-5 (each FD's new term, amount, rate and the bank transfer; a second run does nothing), R7-6a/b (bank balance, wealth postings, the Spends money line and Insights "Invested"), R7-7 (defaults, the switch on the form), R7-8 (a SIP debit SMS becomes the instalment, an EPF-sized debit does not), R7-10 (each label's centre within 2 px of its icon, one line), R7-11 (no refresh text anywhere in Wealth), R7-12 (+ on Home and Spends only), R7-13/14/15/22 (Emergency list, toggle and amount change the total on Home and Wealth, the 12-month chart, the target in rupees), R7-16/17 (Wealth detail pie, bars, trend, types; reach groups add up; changing a holding's days moves it), R7-21 (Grew is not the holdings entered today), R7-23 (income defaults to the bank after a card spend), R7-18/19/20 (the three choices, files per choice, every CSV header equals the README's columns, README first in the zip, every transaction in the period, wealth PDF pages and rows) |
+| `Round7Test.restoreOldBackup` (inside the run above) | Makes a backup exactly as 0.1.84 would: schema 4, no round 7 columns or table, an EPF item paid from a bank, a spend whose category is missing and one whose payee is missing, zipped with a PIN | R7-9a–9i: a wrong PIN and a cut-off file stop it; otherwise every table's count, every type's sum, balances, tags and categories come back; EPF becomes cut from salary; the dangling links are repaired; "Needs details" lists the EPF item and the fixes; the Wealth card and the list show, and Done clears it |
+| `Round7CoreTest` (core unit tests) | The rules behind each item | Due dates for each schedule, tenure maths, reinvest and pay out, maturities once with the old rate, money left after bank and salary investing, payroll defaults, SIP link window, row fitting, reach groups, export scopes, README and CSV headers, wealth PDF text, openings, rupee target |
+| `MigrationTest.fourToFiveKeepsDataAndSetsPayrollToSalary` | A v4 database migrated to v5 | Rows kept, new columns present, EPF items set to salary |
+| `tools/r7_gate.py` (device job step "Round 7 gate") | Reads `docs/round7-ids.txt` and `r7-report.txt` | Fails CI if any id or sub-id has no PASS line, if any line says FAIL, or if a line names an id not in the list. The build job runs it on the core test results too, for information only. |
+
+The earlier rounds' device tests, `LayoutAuditTest` (with the Wealth detail, Emergency, Needs
+details and Export screens and the asset form added), the fresh-install restore and the Android 16
+installs run again.

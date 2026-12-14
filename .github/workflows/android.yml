@@ -70,6 +70,10 @@ jobs:
             app/build/reports/tests/
             app/build/test-results/
           if-no-files-found: ignore
+      - name: Print the Room schema (so it can be committed)
+        if: always()
+        run: |
+          for f in app/schemas/app.trackit.data.TrackitDb/*.json; do echo "SCHEMA-BEGIN $(basename $f)"; base64 -w0 "$f"; echo; echo "SCHEMA-END"; done
       - name: Upload Room schema
         if: always()
         uses: actions/upload-artifact@v4

@@ -204,43 +204,28 @@ fun FitText(text: String, style: TextStyle, color: Color = Ink.text, modifier: M
 @Composable
 fun GridLabel(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, tag: String = "cell_label") {
     val measurer = rememberTextMeasurer()
-    val shown = remember { mutableStateOf<TextLayoutResult?>(null) }
-    Layout(
-        content = {},
-        modifier = modifier
-            .semantics {
-                this.text = AnnotatedString(text)
-                getTextLayoutResult { out -> shown.value?.let { out.add(it) } != null }
+    // R7-10: the label is an ordinary Text at the cell's full width with centred lines, so one-line
+    // labels ("PPF", "Stocks") sit under their icon like two-line ones. Only the size is worked out here.
+    BoxWithConstraints(modifier) {
+        val max = constraints.maxWidth
+        val (st, tooLong) = remember(text, style, max) {
+            val words = text.split(' ').filter { it.isNotEmpty() }
+            fun widest(st: TextStyle) = words.maxOfOrNull { measurer.measure(it, st, softWrap = false, maxLines = 1).size.width } ?: 0
+            fun twoLinesFit(st: TextStyle) =
+                !measurer.measure(text, st, overflow = TextOverflow.Ellipsis, maxLines = 2, constraints = Constraints(maxWidth = max)).hasVisualOverflow
+            var st = style
+            var step = 0
+            while (max != Constraints.Infinity && (widest(st) > max || !twoLinesFit(st)) && step < 4) {
+                step++
+                st = style.copy(fontSize = style.fontSize * (1f - step * 0.05f), lineHeight = style.lineHeight * (1f - step * 0.05f))
             }
-            .drawBehind { shown.value?.let { drawText(it, color = color) } }
-            .testTag(tag),
-    ) { _, c ->
-        val max = c.maxWidth
-        val words = text.split(' ').filter { it.isNotEmpty() }
-        fun widest(st: TextStyle) = words.maxOfOrNull { measurer.measure(it, st, softWrap = false, maxLines = 1).size.width } ?: 0
-        var st = style
-        var step = 0
-        fun twoLinesFit(st: TextStyle) =
-            !measurer.measure(text, st, overflow = TextOverflow.Ellipsis, maxLines = 2, constraints = Constraints(maxWidth = max)).hasVisualOverflow
-        while (max != Constraints.Infinity && (widest(st) > max || !twoLinesFit(st)) && step < 4) {
-            step++
-            st = style.copy(fontSize = style.fontSize * (1f - step * 0.05f), lineHeight = style.lineHeight * (1f - step * 0.05f))
+            st to (max != Constraints.Infinity && widest(st) > max)
         }
-        val tooLong = max != Constraints.Infinity && widest(st) > max
-        val res = measurer.measure(
-            text, st, overflow = TextOverflow.Ellipsis, softWrap = !tooLong, maxLines = if (tooLong) 1 else 2,
-            constraints = if (max == Constraints.Infinity) Constraints() else Constraints(maxWidth = max),
+        Text(
+            text, Modifier.fillMaxWidth().testTag(tag), color = color,
+            style = st.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            maxLines = if (tooLong) 1 else 2, softWrap = !tooLong, overflow = TextOverflow.Ellipsis,
         )
-        val w = (if (max == Constraints.Infinity) res.size.width else max).coerceAtLeast(c.minWidth)
-        // R7-10: always lay out at the cell's full width. A text measured with only a maximum width
-        // comes back as wide as its words, so a one-line label ("PPF") sat at the cell's left edge
-        // while two-line labels were centred. At a fixed width the centre alignment works on every line.
-        val laid = measurer.measure(
-            text, st.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), overflow = TextOverflow.Ellipsis,
-            softWrap = !tooLong, maxLines = if (tooLong) 1 else 2, constraints = Constraints.fixedWidth(w),
-        )
-        shown.value = laid
-        layout(w, laid.size.height.coerceIn(c.minHeight, c.maxHeight)) {}
     }
 }
 

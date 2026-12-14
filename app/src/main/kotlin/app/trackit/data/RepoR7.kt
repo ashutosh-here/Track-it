@@ -26,15 +26,26 @@ import java.time.YearMonth
 
 private suspend fun <T> Repo.r7io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
-/** The holding's tenure as the core sees it. */
-fun HoldingEntity.plan(): TenurePlan = TenurePlan(
-    startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
-    tenureMonths,
-    maturityDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
-    runCatching { AtMaturity.valueOf(atMaturity) }.getOrDefault(AtMaturity.NONE),
-    reinvestMonths,
-    maturityAccountId,
-)
+/**
+ * The holding's tenure as the core sees it. Any two of start, tenure and maturity give the third (R7-3), also for a
+ * holding saved or restored with only two of them, so a start and a tenure always have a maturity date.
+ */
+fun HoldingEntity.plan(): TenurePlan {
+    val start = startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val mat = maturityDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val months = tenureMonths?.takeIf { it > 0 }
+    return TenurePlan(
+        start ?: if (mat != null && months != null) mat.minusMonths(months.toLong()) else null,
+        months,
+        mat ?: if (start != null && months != null) start.plusMonths(months.toLong()) else null,
+        runCatching { AtMaturity.valueOf(atMaturity) }.getOrDefault(AtMaturity.NONE),
+        reinvestMonths,
+        maturityAccountId,
+    )
+}
+
+/** The holding with the date that its other two dates give filled in (R7-3). */
+fun HoldingEntity.withPlanDates(): HoldingEntity = plan().let { p -> copy(startDate = p.start?.toString() ?: startDate, maturityDate = p.maturity?.toString() ?: maturityDate) }
 
 val RecurringEntity.fromSalary: Boolean get() = kind == RecurringKind.INVESTMENT && PaidFrom.parse(paidFrom) == PaidFrom.SALARY
 

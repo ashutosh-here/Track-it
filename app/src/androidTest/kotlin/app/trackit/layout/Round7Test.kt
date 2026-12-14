@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -169,7 +170,7 @@ class Round7Test {
         nodes[0].apply { runCatching { performScrollTo() } }.performClick(); settle(900); true
     }.getOrDefault(false)
     private fun type(tag: String, value: String): Boolean = runCatching {
-        rule.onAllNodes(hasSetTextAction() and hasTestTag(tag), useUnmergedTree = true)[0].performTextInput(value); settle(500); true
+        rule.onAllNodes(hasSetTextAction() and (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))), useUnmergedTree = true)[0].performTextInput(value); settle(500); true
     }.getOrElse { runCatching { rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true)[0].performTextInput(value); settle(500); true }.getOrDefault(false) }
 
     private fun rs(paise: Long) = Rupees.format(Money(paise))
@@ -279,8 +280,12 @@ class Round7Test {
         val paidIn = after.firstOrNull { it.type == TxnType.TRANSFER && it.toAccountId == ids.sbi && it.payee == "Sample FD out matured" }
         item("R7-4c", "Add to an account: the matured amount moves into the bank and the FD closes",
             paidIn != null && paidIn.amountPaise > 40_000_00 && hOut.archived, "txn=$paidIn holding=$hOut", picture = false)
-        item("R7-5", "Maturities run by themselves once, a second run does nothing (handled $handled, then $again)",
-            handled == 3 && again == 0 && after.size == before + 1, "handled=$handled again=$again txns ${before}→${after.size}", picture = false)
+        // The app runs this itself on opening and in its daily run (it may already have done so while the test ran).
+        val payouts = after.count { it.payee == "Sample FD out matured" }
+        val stamped = listOf(hSame, hNew, hOut).all { it.maturedThrough == matDate.toString() }
+        item("R7-5", "Each maturity is handled once on its date; running again changes nothing (now $handled, then $again)",
+            handled in 0..3 && again == 0 && payouts == 1 && stamped && io { c.db.txns().all().size } == after.size && after.size - before <= 1,
+            "handled=$handled again=$again payouts=$payouts stamped=$stamped txns ${before}→${after.size}", picture = false)
         item("R7-5", "A renewed FD keeps its old rate", hSame.rateBp == 700 && hNew.rateBp == 650, "rates=${hSame.rateBp},${hNew.rateBp}", picture = false)
         show(Routes.assetEdit(id = fdSame))
         waitTag("asset_term_note")
@@ -328,6 +333,8 @@ class Round7Test {
         }
         item("R7-6a", "Spends: ${rs(bankInvest)} invested from banks comes off what's left", bankInvest > 0 && flow.contains("${rs(bankInvest)} invested from your banks") && sumOk, "flow=$flow")
         item("R7-6b", "Spends: ${rs(salaryInvest)} cut from salary is shown but takes nothing off", salaryInvest > 0 && flow.contains("${rs(salaryInvest)} cut from salary") && sumOk, "flow=$flow")
+        // Insights keeps the period it was last shown for; look at this month, as Spends does.
+        c.repo.memory.insightsPeriod.value = app.trackit.core.period.Period.ThisMonth
         show(Routes.INSIGHTS)
         waitTag("ins_invested", 8_000)
         item("R7-6a", "Insights: Invested is bank plus salary investing (${rs(bankInvest + salaryInvest)})", (textOf("ins_invested") ?: "").contains(rs(bankInvest + salaryInvest)), "inv=${textOf("ins_invested")}")

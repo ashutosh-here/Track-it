@@ -189,7 +189,8 @@ class BackupManager(private val ctx: Context, private val c: AppContainer) {
         c.db.invalidationTracker.refreshVersionsAsync()
         // R7-9: what the restore had to fill in or leave out, and wealth items that need details, listed for the owner.
         runCatching { c.repo.saveRestoreNeeds(issues, fromSchema) }
-        runCatching { c.repo.backfillHistory() }
+        // A backup from before round 7 has no opening values on its net worth line (R7-21); a current one is an exact copy.
+        if (fromSchema in 1..4) runCatching { c.repo.backfillHistory() }
         opened.manifest
     }
 

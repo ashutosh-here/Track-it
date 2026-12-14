@@ -715,7 +715,7 @@ class EndToEndTest {
         check("net worth ${rs(partsTotal)} matches its parts", waitText(rs(partsTotal)), "holdings ${rs(worth)} balances ${rs(balances)}")
         val reach = c.repo.emergencyMoney()?.paise ?: 0L
         val marked = holdings.filter { it.reachable }.sumOf { h -> values.filter { it.holdingId == h.id }.maxByOrNull { it.date }?.valuePaise ?: 0 }
-        check("emergency money counts only money marked for it (${rs(reach)})", reach >= marked && waitText("${rs(reach)} marked", substring = true))
+        check("emergency money counts only money marked for it (${rs(reach)})", reach >= marked && waitText("${rs(reach)} counted", substring = true))
         show(Routes.NET_WORTH)
         check("net worth sources screen shows", waitText("Counted"))
         shot("net-worth-sources")

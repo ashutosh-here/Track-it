@@ -121,11 +121,42 @@ object DbSnapshot {
                 }
             }
             issues += repairLinks(db)
+            issues += repairSoftLinks(db)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
         return issues
+    }
+
+    /**
+     * R7-9: links the database does not enforce (a spend's category, account or repeating item; a repeating item's
+     * category, account or holding; a deposit's payout bank). One that points to a row the backup does not have is
+     * cleared, so the spend or item is kept and shows as needing a category or account.
+     */
+    private val softLinks = listOf(
+        Triple("txn", "categoryId", "category"), Triple("txn", "accountId", "account"), Triple("txn", "toAccountId", "account"),
+        Triple("txn", "recurringId", "recurring"), Triple("recurring", "categoryId", "category"), Triple("recurring", "accountId", "account"),
+        Triple("recurring", "toAccountId", "account"), Triple("recurring", "holdingId", "holding"), Triple("holding", "maturityAccountId", "account"),
+    )
+
+    private fun repairSoftLinks(db: SupportSQLiteDatabase): List<RestoreIssue> {
+        val out = ArrayList<RestoreIssue>()
+        for ((table, col, parent) in softLinks) {
+            val cols = runCatching { colInfo(db, table) }.getOrDefault(emptyList())
+            val c = cols.firstOrNull { it.name == col } ?: continue
+            if (c.notNull || runCatching { colInfo(db, parent) }.getOrDefault(emptyList()).none { it.name == "id" }) continue
+            val where = "`$col` IS NOT NULL AND `$col` NOT IN (SELECT `id` FROM `$parent`)"
+            val keys = db.query("SELECT * FROM `$table` WHERE $where").use { q ->
+                buildList {
+                    while (q.moveToNext()) add(RestoreFix.keyOf(cols, cols.associate { k -> k.name to q.getColumnIndex(k.name).takeIf { it >= 0 && !q.isNull(it) }?.let { q.getString(it) } }))
+                }
+            }
+            if (keys.isEmpty()) continue
+            db.execSQL("UPDATE `$table` SET `$col` = NULL WHERE $where")
+            for (k in keys) out += RestoreIssue(table, k, "link to a missing ${RestoreFix.label(parent)} entry was cleared")
+        }
+        return out
     }
 
     /** Links to rows the backup does not have: cleared where the link may be empty, otherwise the row is left out. */

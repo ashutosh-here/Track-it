@@ -254,14 +254,14 @@ class Round3Test {
 
         // ---- Insights ----
         show(Routes.INSIGHTS)
-        item("#16", "Floating + on Insights", count(Tags.FAB) == 1)
+        item("#16", "No + on Insights (round 7 keeps it to Home and Spends, R7-12)", count(Tags.FAB) == 0)
         item("R3-47", "Settings gear on Insights", count(Tags.GEAR) == 1)
         item("#27", "Insights: spent each month, where the money goes, top payees", count("spent_each_month") == 1 && count("where_money_goes") == 1 && count("top_payees") == 1, seen())
 
         // ---- Wealth ----
         show(Routes.WEALTH)
         waitTag(Tags.FAB)
-        item("#16", "Floating + on Wealth", count(Tags.FAB) == 1)
+        item("#16", "No + on Wealth (round 7 keeps it to Home and Spends, R7-12)", count(Tags.FAB) == 0)
         item("R3-47", "Settings gear on Wealth", count(Tags.GEAR) == 1)
         item("#25", "Wealth: arrow to sources and small add icon at the top", count("net_worth_sources") == 1 && count("add_wealth") == 1)
         item("#06", "Emergency target uses the set ₹35,000 budget", waitHas("6 × your ₹35,000 monthly budget"), seen())
