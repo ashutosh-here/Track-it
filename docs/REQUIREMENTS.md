@@ -434,3 +434,29 @@ RuPay credit card. It is the second wording in two days to slip through, so a fa
 | R9-6 | After this update, the app looks once at the last 7 days of bank messages and reads again any that an older version skipped. They wait in Review and are never posted by themselves. Anything the user confirmed, dismissed or deleted is left as it is. |
 
 Full testing as every round, every earlier round still passing.
+
+## 22. Round 10: emergency need vs have, goals, wealth fixes, day picker, bank messages (owner's 15 Dec asks)
+
+The owner approved 18 items on 15 Dec and asked for every item and nested part to go into the test plan and the CI gate
+before the code. `docs/round10-ids.txt` has the 37 ids.
+
+| Id | Requirement |
+|---|---|
+| R10-1a/b | Emergency money shows what is needed against what is counted, the surplus or shortfall in rupees, and a marker at the target on the bar. |
+| R10-2a/b | What is counted is split into Ready now (bank, cash), In 1 to 3 days (liquid funds, FDs, other funds) and Locked (EPF, PPF, NPS, anything slower); the three add up to the total. |
+| R10-3a/b | The target is split by purpose (job loss, medical, anything else), each as months of spending or rupees; the target is their sum. A target set before round 10 becomes one purpose with the same amount. |
+| R10-4a/b/c | Purposes can be added, renamed, re-amounted and deleted on the Emergency screen. |
+| R10-5 | The month-by-month bars count a holding only from when it existed, never today's value copied back. |
+| R10-6a/b | A goal sets aside part of money already held in a bank, cash or a holding. Net worth never changes, and goals in one place never set aside more than it holds. |
+| R10-7a/b | A goal has a name, target, optional date, where it sits, and an optional repeating amount on the usual schedules, set aside once per due date. |
+| R10-8a/b | A goal shows saved vs target, the percentage, what is left, a progress chart and when it should be reached at the current pace. |
+| R10-9a/b | Reaching a goal shows one notification. Each goal's monthly reminder day can be changed and the reminder turned off. |
+| R10-10 | Wealth has a Goals section, and a Goals screen shows all goals with their shares and gaps. |
+| R10-11a/b/c | Everything in a goal can be edited; deleting a goal leaves the money where it is. Goals and purposes travel in backups; a 0.1.93 backup without them restores. |
+| R10-12 | The arrow above the net worth chart opens the Wealth detail screen. |
+| R10-13a/b | On the Wealth pie, tapping the picked slice again, the middle, or anywhere off the ring clears the pick. |
+| R10-14 | The Wealth list and the detail screen use one base for percentages (all wealth) and say so. |
+| R10-15a/b | Holdings entered by hand count as their starting value: entering one changes neither Grew nor Put in, and the chart's last step doesn't jump. |
+| R10-16a/b/c/d | The day picker offers the 29th to 31st (31st is the last day of shorter months), the first and last day, and the first and last working day (Monday to Friday). A salary message on the 30th links to a salary set to the last working day. |
+| R10-17a/b/c | A transfer between own accounts read from both banks' messages counts once, moves both balances and is not a spend or income, also when the second message is late or missing (sample messages). |
+| R10-18a/b | "From a bank SMS" opens the full original message with sender and time, for spends, income and transfers. An entry an older version made without the text says "Message text not saved (added by an older version)." |

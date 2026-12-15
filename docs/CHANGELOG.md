@@ -6,23 +6,20 @@ start here, then read the round's section in each doc.
 
 ## Current state (updated 2026-12-15)
 
-- **Round:** 9, built and tested on 2026-12-15 (every id passes; table under round 9 below).
+- **Round:** 10, built and tested on 2026-12-15 (every id passes; table under round 10 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.93, the round 9 build (CI run 49550276236). Round 8 was 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
-- **Final results (run 49550276236):** round 9 gate passed, 6 of 6 ids with 17 phone checks and none failing;
-  round 8 gate (5 ids, 12 checks) and round 7 gate (34 ids, 60 checks) still pass; end-to-end 139, Round 3 59,
-  Round 4 19, Round 5 37, Round 6 10, all passing; the fresh-install restore passes; the layout check passes at
-  411/360 dp × font 1.0/1.3; core tests (191, including 8 new round 9 tests) pass; installs on Android 16
-  (4 KB and 16 KB pages) pass. The first emulator pass stopped once in the layout check at 411 dp, font 1.0, with a
-  Compose test error ("performMeasureAndLayout called during measure layout") and no layout finding; the re-run of
-  that job passed every step. If it comes back, look first at the new start-up re-read (R9-6) running while the
-  layout test seeds its data.
+  is 0.1.94, the round 10 build (CI run 49581789462). Round 9 was 0.1.93, round 8 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
+- **Final results (run 49581789462):** round 10 gate passed, 37 of 37 ids with 48 phone checks and none failing;
+  round 7 (34 ids, 60 checks), round 8 (5 ids, 12 checks) and round 9 (6 ids, 17 checks) gates still pass; every
+  earlier round's emulator tests, the fresh-install restore and the layout check at 411/360 dp × font 1.0/1.3 pass;
+  core tests (218, including 27 round 10 tests) pass; installs on Android 16 (4 KB and 16 KB pages), over the
+  previous build, pass. Database is now version 6 (`app/schemas/.../6.json`).
 - **Branch:** `main` only. No other branches or pull requests.
-- **What to read for round 9:** REQUIREMENTS §21 (R9-*), DESIGN §19, TESTING §14, `docs/round9-ids.txt`,
-  `tools/r7_gate.py --round 9`. No screens changed.
-- **What to read for round 8:** REQUIREMENTS §20 (R8-*), DESIGN §18, TESTING §13, `docs/round8-ids.txt`,
-  `tools/r7_gate.py --round 8`. No screens changed.
+- **What to read for round 10:** REQUIREMENTS §22 (R10-*), DESIGN §20, TESTING §15, `docs/round10-ids.txt`,
+  `tools/r7_gate.py --round 10`, screens as built in `design/v10/png`.
+- **What to read for round 9:** REQUIREMENTS §21 (R9-*), DESIGN §19, TESTING §14, `docs/round9-ids.txt`.
+- **What to read for round 8:** REQUIREMENTS §20 (R8-*), DESIGN §18, TESTING §13, `docs/round8-ids.txt`.
 - **What to read for round 7:** REQUIREMENTS §19 (R7-*), DESIGN §17, TESTING §12, `docs/round7-ids.txt`,
   `tools/r7_gate.py`, screens in `design/v7/` (as built) and canvas page "J · Round 7 · as built".
 - **What to read for round 6:** REQUIREMENTS §18 (R6-*), DESIGN §16, TESTING §11, screens in `design/v6/`.
@@ -35,6 +32,7 @@ start here, then read the round's section in each doc.
   screens in `design/v2/` (`README.md` maps each screen to its R2 ids).
 - **Open items:** the one-time Google setup for Drive backup (`docs/DRIVE_SETUP.md`) and a private
   release key (both need the owner). Held at the owner's request: a restore check sent to his email.
+  Noted for a later round: the day picker lists last day and first/last working day after the 31st; they could sit at the top.
 
 ## How the repo is kept in sync
 
@@ -44,9 +42,40 @@ Each round does all of these before it is called done:
 2. Build approach in `docs/DESIGN.md`, matching what was actually built.
 3. Tests listed in `docs/TESTING.md`, matching what CI actually runs.
 4. Screens in `design/` (round 1 in `design/screens`, round 2 in `design/v2/screens`, round 3 in
-   `design/v3/screens`, then `design/v4`, `design/v5`, `design/v6`), with PNGs
+   `design/v3/screens`, then `design/v4` to `design/v7`, and `design/v10` as built), with PNGs
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 10 (2026-12-15)
+
+From the owner's 15 Dec asks after entering his wealth in 0.1.93. He approved 18 items and asked for every item and
+nested part to be written into the test plan and the CI gate first (37 ids in `docs/round10-ids.txt`), then built.
+
+| Id | What changed | Phone checks |
+|---|---|---|
+| R10-1 | Emergency shows need vs have, the surplus or shortfall in rupees, and a target marker | 3 |
+| R10-2 | Ready now / In 1 to 3 days / Locked, adding up to the total | 3 |
+| R10-3 | Target split by purpose (months or rupees); an old target becomes one purpose | 2 |
+| R10-4 | Purposes added, renamed, re-amounted, deleted on screen | 3 |
+| R10-5 | Month bars count a holding only from when it existed | 2 |
+| R10-6 | Goals set aside money already held; net worth unchanged; never more than the place holds | 3 |
+| R10-7 | Name, target, date, place, repeating amount (monthly, weekly), set aside once per due date | 2 |
+| R10-8 | Saved vs target, %, what is left, progress chart, when it will be reached | 2 |
+| R10-9 | Reached notification once; reminder day changed and turned off | 2 |
+| R10-10 | Goals section on Wealth and a Goals screen with shares | 2 |
+| R10-11 | Goals fully editable, deleted with the money in place, kept in backups; a 0.1.93 backup restores | 5 |
+| R10-12 | Arrow above the net worth chart opens the detail | 1 |
+| R10-13 | Pie pick clears on a second tap, the middle, or off the ring | 2 |
+| R10-14 | One % base (all wealth) on the list and the detail, labelled | 1 |
+| R10-15 | A holding entered today changes neither Grew nor Put in; no jump at the end of the chart | 2 |
+| R10-16 | Day picker 29th to 31st, first/last day, first/last working day; salary on the 30th links | 5 |
+| R10-17 | HDFC to SBI transfer (sample messages) counted once, both balances move; late and missing second message | 5 |
+| R10-18 | Full original message with sender and time; older entries say the text was not saved | 3 |
+
+- Grew equal to Put in with Market at ₹0 is right when every holding still has the value it was entered with: Market
+  only moves once a holding's value is updated above or below what was put in.
+- Results (run 49581789462, 0.1.94): round 10 gate 37/37 ids, 48 checks; every earlier round, the round 7 to 9 gates,
+  the fresh-install restore, the layout check and the Android 16 installs pass, on the first run.
 
 ## Round 9 (2026-12-15)
 

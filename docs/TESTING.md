@@ -349,8 +349,13 @@ when any of them has no PASS line in `r10-report.txt` or any line says FAIL.
 | --- | --- |
 | `Round10CoreTest` (core, names start with their id) | Emergency maths: need vs have, surplus and shortfall, the marker position, the three reach groups adding up, purposes summing to the target, a pre-round-10 target becoming one purpose, history counting a holding only from its first month (R10-1 … R10-5). Goals: set-aside never above what the holding has, net worth unchanged, progress, what's left, expected finish from a repeating amount, reached once (R10-6 … R10-9). The day rules: 29th to 31st with clamping in Feb (leap and not) and Apr, first/last day, first/last working day when the month starts or ends on a weekend, a salary on the 30th matching the last working day (R10-16). Starting value vs growth for holdings entered on 14 and 15 Dec in an Aug 2025 to Dec 2026 history (R10-15). |
 | `Round10Test.round10Items` (phone, tag `TrackitR10`, `r10-report.txt`) | Sample data over many months, then: Emergency screen numbers, marker, groups and purposes (add, rename, re-amount, delete) on screen; month bars with a holding added mid-history; goals made, edited, reminders off, reached notification once, deleted with the money still in place, Goals section shares and gaps; arrow opens the detail; pie re-tap and tap-outside clear; one percentage base on both screens with its label; Grew and the chart's last step; the day picker's new choices and their posted dates; HDFC to SBI transfer samples in order, late and missing; the full SMS view and the older-version note. |
-| `Round10Test.restoreRound9Backup` | A backup made as 0.1.93 would (schema 5, no goals or purposes) restores with one purpose from the old target, and a backup with goals and purposes round-trips (R10-11c). |
-| `MigrationTest.fiveToSix` | A v5 database migrated to v6 keeps its rows and turns the old target into one purpose. |
+| `Round10Test.round10Items`, last step | A backup with goals and purposes round-trips, and a backup made as 0.1.93 would (schema 5, no goal tables) restores everything else with no goals (R10-11c). |
+| `MigrationTest.fiveToSixKeepsDataAndAddsGoals` | A v5 database migrated to v6 keeps its rows and gains the goal tables. |
 
 Every earlier round's gate, the fresh-install restore, install over 0.1.93 on Android 16, and the
 layout check at 411/360 dp × font 1.0/1.3 (with the new Goals and Emergency screens added) run again.
+
+Results (run 49581789462, 0.1.94): round 10 gate 37 of 37 ids with 48 phone checks and none failing; the round 7
+(34 ids, 60 checks), round 8 (5 ids, 12 checks) and round 9 (6 ids, 17 checks) gates still pass; every earlier
+round's tests, the fresh-install restore, the layout check at 411/360 dp × font 1.0/1.3 (now with the Emergency
+purpose dialog, Goals, one goal and the goal form) and installs on Android 16 (4 KB and 16 KB pages) pass; core tests 218 pass.
