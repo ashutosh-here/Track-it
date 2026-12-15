@@ -101,6 +101,7 @@ import app.trackit.data.ledger
 import app.trackit.data.ledgerView
 import app.trackit.data.firstDayMillis
 import app.trackit.data.holdingTypeNames
+import app.trackit.data.ledgerNowMs
 import app.trackit.data.backfillHistory
 import app.trackit.data.recordSnapshot
 import app.trackit.data.goals
@@ -279,7 +280,7 @@ class WealthVm(val repo: Repo) : ViewModel() {
         }.sortedByDescending { it.amount.paise }
         // R11-3, R11-10, R11-11: the total, the chart and Grew, Put in and Market all come from the one ledger.
         val ledger = repo.ledger()
-        val nowMs = clock.nowMillis()
+        val nowMs = repo.ledgerNowMs()
         val netWorth = Money(ledger.netWorth(nowMs))
         val startDay = (p?.range(today)?.from ?: withContext(Dispatchers.IO) { clock.dateTime(repo.firstDayMillis()).toLocalDate() }).minusDays(1)
         val dayEnd = { d: LocalDate -> clock.millis(d.plusDays(1).atStartOfDay()) - 1 }
@@ -408,7 +409,7 @@ fun WealthScreen(
                         onClick = { onBank(b.id) },
                         subRich = subLine(b.sub, b.emergency),
                     ) {
-                        Text(b.amount?.let(::m) ?: "—", style = T.amount, color = if (b.counted) Ink.text else Ink.textMuted, maxLines = 1)
+                        Text(b.amount?.let(::m) ?: "—", style = T.amount, color = if (b.counted) Ink.text else Ink.textMuted, maxLines = 1, modifier = Modifier.testTag("bank_amount_${b.id}"))
                         Spacer(Modifier.width(4.dp)); Chev()
                     }
                 }
@@ -619,7 +620,7 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
             }
             Text(if (isCash) "Cash in hand now" else "Balance", style = T.label, color = Ink.textSecondary)
             InkField(
-                bal ?: "", { bal = app.trackit.ui.component.IndianGrouping.clean(it) }, "₹ amount",
+                bal ?: "", { bal = app.trackit.ui.component.IndianGrouping.clean(it) }, "₹ amount", Modifier.testTag("bank_balance"),
                 keyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
             )
             sms?.let { (m, d) ->

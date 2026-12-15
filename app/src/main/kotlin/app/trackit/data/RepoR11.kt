@@ -125,15 +125,21 @@ suspend fun Repo.ledger(): Ledger = r11io { ledgerNow() }
 fun Repo.ledgerBalance(l: Ledger, accountId: Long): Money? {
     val key = LedgerBuild.accountKey(accountId)
     if (l.book(key) == null) return null
-    return Money(l.value(key, clock.nowMillis()))
+    return Money(l.value(key, ledgerNowMs()))
 }
+
+/**
+ * The moment "now" balances are read at: the end of today, so a spend saved for later today already counts, while a
+ * date picked in the future does not.
+ */
+fun Repo.ledgerNowMs(): Long = maxOf(clock.nowMillis(), clock.millis(clock.today().plusDays(1).atStartOfDay()) - 1)
 
 /** What the Wealth tab shows for a period: the sums and the lines, newest first (R11-8). */
 data class LedgerView(val sums: LedgerSums, val lines: List<Line>, val from: Long, val to: Long)
 
 suspend fun Repo.ledgerView(fromMillis: Long?, ledger: Ledger? = null): LedgerView = r11io {
     val l = ledger ?: ledgerNow()
-    val to = clock.nowMillis()
+    val to = ledgerNowMs()
     val from = fromMillis ?: (firstDayMillis() - 1)
     LedgerView(LedgerSums.of(l, from, to), l.lines(from, to).sortedByDescending { it.atMillis }, from, to)
 }
