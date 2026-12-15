@@ -39,6 +39,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasScrollToNodeAction
+import app.trackit.data.search
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
@@ -647,7 +650,16 @@ class EndToEndTest {
         settle(800)
         rule.onAllNodes(hasSetTextAction())[0].performTextInput("1250")
         // On a slow emulator the search can take a moment after the text changes, so allow longer than for the payee.
-        check("search finds the vet visit by amount", waitText("Vet clinic", ms = 12_000))
+        // The results are a list, newest first: scroll it to the vet visit, since other matches can sit above it.
+        var byAmount = waitText("Vet clinic", ms = 6_000)
+        if (!byAmount) {
+            runCatching { rule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("Vet clinic")) }
+            byAmount = waitText("Vet clinic", ms = 4_000)
+        }
+        val dbHits = runBlocking { c.repo.search("1250") }.take(8).map { "${it.payee}/${it.amountPaise}/${it.atMillis}" }
+        val onScreen = rule.onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+            .mapNotNull { n -> n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }?.joinToString { it.text } }.take(25)
+        check("search finds the vet visit by amount", byAmount, "query=1250 db=$dbHits screen=$onScreen")
         show(Routes.drill("cat", cat("Pets"), Period.ThisMonth))
         check("drill-down by category lists its spends", waitText("Vet clinic", ms = 5_000))
         shot("drill-pets")
@@ -666,7 +678,7 @@ class EndToEndTest {
     }
 
     private fun textsOf(n: androidx.compose.ui.semantics.SemanticsNode): List<String> =
-        (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.map { it.text } ?: emptyList()) + n.children.flatMap { textsOf(it) }
+        (n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }?.map { it.text } ?: emptyList()) + n.children.flatMap { textsOf(it) }
 
     private fun textsUnder(tag: String): List<String> = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().flatMap { textsOf(it) }
 

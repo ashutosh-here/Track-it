@@ -585,9 +585,13 @@ class Round11Test {
         tap(text = "On day"); waitHas("On which day")
         val (assetOk, assetSeen) = specialsFirst()
         show(Routes.WEALTH_DETAIL); waitTag("wd_share", 8_000)
+        // The salary picker shows only on the salary account, so make sure the mark is there before opening it.
+        io { c.repo.setSalary(ids.salary, Money(55_000_00), DayRule.LAST_WORKING) }
         openBank(ids.salary, salaryItemName); settle(900)
+        val comesOnSeen = waitHas("Comes on", 4_000)
         if (!(tap(text = "Comes on") && waitHas("On which day"))) { settle(900); tap(text = "Comes on"); waitHas("On which day") }
-        val (salaryOk, salarySeen) = specialsFirst()
+        val (salaryOk, salarySeen0) = specialsFirst()
+        val salarySeen = "comesOn=$comesOnSeen mark=${io { c.repo.salaryAccount() }}/${ids.salary} $salarySeen0"
         item("R11-15", "First day, last day, first and last working day come first in the goal, SIP and salary day pickers",
             goalOk && assetOk && salaryOk && DayRule.choices.take(4) == listOf(1, DayRule.LAST_DAY, DayRule.FIRST_WORKING, DayRule.LAST_WORKING),
             "goal=$goalSeen // asset=$assetSeen // salary=$salarySeen")
