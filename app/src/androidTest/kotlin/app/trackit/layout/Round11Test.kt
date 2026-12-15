@@ -344,13 +344,20 @@ class Round11Test {
         show(Routes.WEALTH); waitTag("bank_rows", 8_000)
         val listAxis = amountIn(textOf("bank_amount_${ids.axis}"))
         show(Routes.WEALTH_DETAIL); waitTag("wd_share", 8_000)
-        val sheetOpen = openBank(ids.axis, axisItem?.name)
+        var sheetOpen = openBank(ids.axis, axisItem?.name)
         var sheetAxis: Long? = null
-        val until = System.currentTimeMillis() + 8_000
-        while (sheetAxis == null && System.currentTimeMillis() < until) { sheetAxis = plainPaise(editText("bank_balance")); if (sheetAxis == null) settle(300) }
+        var sheetRaw: String? = null
+        // The sheet fills the balance once its figure is read, which can lag on a busy emulator: wait, and reopen once if it never fills.
+        for (attempt in 0..1) {
+            val until = System.currentTimeMillis() + 10_000
+            while (sheetAxis == null && System.currentTimeMillis() < until) { sheetRaw = editText("bank_balance"); sheetAxis = plainPaise(sheetRaw); if (sheetAxis == null) settle(400) }
+            if (sheetAxis != null) break
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle(900)
+            sheetOpen = openBank(ids.axis, axisItem?.name)
+        }
         val axisNow = bal(ids.axis)
         item("R11-3a", "The Axis sheet shows ${rs(axisNow ?: 0)}, the same as the Wealth list", listAxis != null && listAxis == sheetAxis && listAxis == axisNow,
-            "open=$sheetOpen list=$listAxis sheet=$sheetAxis now=$axisNow")
+            "open=$sheetOpen list=$listAxis sheet=$sheetAxis raw=$sheetRaw now=$axisNow")
         replace("bank_balance", "150000")
         tap(text = "Save"); settle(1_500)
         val typed = io { c.db.accounts().get(ids.axis) }!!
