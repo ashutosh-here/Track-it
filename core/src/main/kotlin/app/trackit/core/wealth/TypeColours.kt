@@ -6,33 +6,52 @@ package app.trackit.core.wealth
  * types the colours never change, whatever order they are shown in.
  */
 object TypeColours {
-    /** Twenty-four colours that stay apart on the dark background, as ARGB. More types get [colour] beyond these. */
+    /**
+     * Twenty-four colours chosen so that the first ones shown together are as far apart as the eye can tell (each
+     * next colour is the one furthest, in CIE Lab, from all before it), as ARGB. More types get [colour] beyond these.
+     */
     val palette: List<Long> = listOf(
         0xFF7FA7F5, // blue
-        0xFF9ED6B0, // sage
-        0xFFE3A869, // orange
-        0xFFE9C46A, // gold
-        0xFFB79CF2, // purple
-        0xFF6FD3B8, // teal
-        0xFFF08A6C, // coral
-        0xFFF29CC0, // pink
-        0xFFA8D672, // lime
-        0xFFC9BBA6, // sand
-        0xFF5FC3E6, // sky
-        0xFFE07F9A, // raspberry
-        0xFF66C27A, // green
-        0xFFFFB547, // amber
-        0xFFD7C4F7, // lavender
-        0xFFC8734F, // rust
-        0xFFB8B86A, // olive
-        0xFF4FD8E0, // cyan
-        0xFFF7B6B6, // rose
-        0xFF9AA8BC, // slate
-        0xFFF5C39A, // peach
-        0xFFC77DBB, // plum
-        0xFF6E9CC0, // steel
-        0xFFB5F0D8, // mint
+        0xFF3BDC3B, // green
+        0xFFDC4B3B, // red
+        0xFFF1EBB5, // cream
+        0xFFDC3BDC, // magenta
+        0xFF3BDCDC, // cyan
+        0xFFDB70A5, // rose
+        0xFFDCDC3B, // yellow
+        0xFF58BF77, // leaf
+        0xFFDC9C3B, // orange
+        0xFFE7C0CF, // blush
+        0xFF8C67E4, // violet
+        0xFFBF7758, // clay
+        0xFF58A0BF, // steel
+        0xFFA5E467, // lime
+        0xFFC0E7E7, // ice
+        0xFFD192EB, // lilac
+        0xFFBFB558, // olive
+        0xFFA2DBAE, // mint
+        0xFFDC3BAC, // fuchsia
+        0xFFE46773, // coral
+        0xFFE5B798, // sand
+        0xFFB5C7F1, // periwinkle
+        0xFF47D162, // emerald
     )
+
+    /** How different two colours look (CIE76 distance in Lab); about 25 or more reads clearly as two colours. */
+    fun distance(a: Long, b: Long): Double {
+        val x = lab(a); val y = lab(b)
+        return kotlin.math.sqrt((x[0] - y[0]) * (x[0] - y[0]) + (x[1] - y[1]) * (x[1] - y[1]) + (x[2] - y[2]) * (x[2] - y[2]))
+    }
+
+    private fun lab(c: Long): DoubleArray {
+        fun lin(v: Long): Double { val u = v / 255.0; return if (u <= 0.04045) u / 12.92 else Math.pow((u + 0.055) / 1.055, 2.4) }
+        val r = lin((c shr 16) and 0xFF); val g = lin((c shr 8) and 0xFF); val b = lin(c and 0xFF)
+        val x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+        val y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        val z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+        fun f(t: Double) = if (t > 0.008856) Math.cbrt(t) else 7.787 * t + 16.0 / 116.0
+        return doubleArrayOf(116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z)))
+    }
 
     /** The colour for index [i]: the palette, then further colours spread around the wheel, never repeating. */
     fun colour(i: Int): Long {
@@ -76,18 +95,31 @@ object TypeColours {
         }
     }
 
-    /** An index for [colour] for each of [types]; no two alike, however many types there are. */
+    /**
+     * An index for [colour] for each of [types]; no two alike, however many types there are. Built-in kinds are placed
+     * first and keep their own colour when it stands clearly apart from those already used; otherwise, and for types
+     * the owner adds, each takes the free colour that looks most different from every colour already used, so the
+     * types shown together are as easy to tell apart as possible. The same set always gives the same colours.
+     */
     fun assign(types: Collection<String>): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()
-        val used = HashSet<Int>()
-        val names = types.distinct().sortedBy { it.lowercase() }
-        // Built-in kinds first, so a type the owner adds never takes their colour.
-        for (n in names.sortedBy { if (preferred(it) >= 0) 0 else 1 }) {
+        val used = ArrayList<Int>()
+        val names = types.distinct().sortedWith(compareBy<String>({ if (preferred(it) >= 0) 0 else 1 }, { preferred(it) }, { it.lowercase() }, { it }))
+        fun apart(i: Int): Double = used.minOfOrNull { distance(colour(i), colour(it)) } ?: Double.MAX_VALUE
+        for (n in names) {
             val want = preferred(n)
-            val pick = if (want >= 0 && want !in used) want else generateSequence(0) { it + 1 }.first { it !in used }
+            val free = palette.indices.filter { it !in used }
+            val pick = when {
+                want >= 0 && want !in used && apart(want) >= CLEAR -> want
+                free.isNotEmpty() -> free.maxWith(compareBy<Int>({ apart(it) }, { -it }))
+                else -> generateSequence(palette.size) { it + 1 }.first { it !in used }
+            }
             out[n] = pick
             used += pick
         }
         return out
     }
+
+    /** A distance at which two colours read clearly as different. */
+    const val CLEAR = 28.0
 }

@@ -58,7 +58,7 @@ maths, so every item and nested part was written into the test plan and the CI g
 | R11-2a, 2b | A bank row in the wealth detail opens that account's edit sheet; Cash opens the cash sheet; holdings still open the holding |
 | R11-3a to 3e | One balance everywhere: the edit sheet and the list read the same ledger figure; a typed balance is kept as typed with later money on top; money already inside a bank message's balance is not added again; re-sent and older-day messages never set a balance |
 | R11-4a to 4d | Goal: Remind me checkbox with its day, and a separate "Alert me when I reach this goal" checkbox; both editable later |
-| R11-5a, 5b | Every wealth type has its own colour (24 fixed, then generated), including types he adds |
+| R11-5a, 5b | Every wealth type has a colour that looks clearly different from the others shown with it, not just a different code; types he adds included |
 | R11-6a to 6c | One bank is the salary account; salary is amount, day and bank; the salary message on a last-working-day salary links to it |
 | R11-7a, 7b | Spends with no account come out of the salary account; an overspend month lowers it and net worth by exactly the spend |
 | R11-8a to 8d | Ledger at the bottom of the Wealth tab: each plus and minus with reason and account, adding up exactly to the change in net worth; a randomised check reconciles every account to the paisa; tapping a line opens what is behind it |
@@ -82,7 +82,10 @@ paid, so an old card history does not show as a large debt.
 
 **Phone runs:** the first run found 12 failing checks (holdings with values typed for older days, colours for 22+
 types, an older-day bank message, test timing); the second found the bank sheet opened half way, leaving Save off
-screen once the salary fields showed. The sheet now opens fully and scrolls.
+screen once the salary fields showed. The sheet now opens fully and scrolls. Looking at the screens from the fourth
+run, savings and fixed deposit were still two oranges, and recurring deposit and mutual funds two greens: distinct
+codes, but not distinct to the eye. The palette and the assignment were redone on how colours look, with a core test
+that measures it.
 
 ## Round 10 (2026-12-15)
 

@@ -536,6 +536,32 @@ class Round11CoreTest {
         assertEquals(names.size, colours.distinct().size)
     }
 
+    private fun closest(m: Map<String, Int>): Double {
+        val cs = m.values.map { TypeColours.colour(it) }
+        return cs.indices.flatMap { i -> (i + 1 until cs.size).map { j -> TypeColours.distance(cs[i], cs[j]) } }.minOrNull() ?: 999.0
+    }
+
+    @Test fun `R11-5a types shown together look clearly different, not just different codes`() {
+        // A 14-type wealth like a real one (sample names), the 11 common kinds, and all 22 built-ins.
+        val fourteen = listOf("Bank account", "ETFs", "Corporate bonds", "Savings account", "Recurring deposit", "Post office schemes",
+            "Mutual fund or SIP", "Money lent", "Fixed deposit", "Cash at home", "Cash", "Gold or silver", "PPF", "EPF and VPF")
+        val eleven = listOf("Bank account", "Cash", "Mutual funds", "Fixed deposit", "Recurring deposit", "Stocks", "Gold", "PPF", "EPF", "NPS", "Property")
+        val all22 = listOf("Bank account", "Cash", "Savings account", "Mutual fund or SIP", "Fixed deposit", "Recurring deposit",
+            "Stocks", "Gold or silver", "Sovereign gold bonds", "PPF", "EPF and VPF", "NPS", "Property", "Cash at home",
+            "Insurance with returns", "Money lent", "Post office schemes", "Corporate bonds", "Government bonds", "P2P lending", "Crypto", "Sample art")
+        assertTrue(closest(TypeColours.assign(eleven)) >= 35.0, "11 kinds: ${closest(TypeColours.assign(eleven))}")
+        assertTrue(closest(TypeColours.assign(fourteen)) >= TypeColours.CLEAR, "14 types: ${closest(TypeColours.assign(fourteen))}")
+        assertTrue(closest(TypeColours.assign(all22)) >= 22.0, "22 types: ${closest(TypeColours.assign(all22))}")
+        // The pairs the owner pointed at: mutual funds vs bank account, fixed deposit vs cash.
+        val m = TypeColours.assign(fourteen)
+        fun d(a: String, b: String) = TypeColours.distance(TypeColours.colour(m.getValue(a)), TypeColours.colour(m.getValue(b)))
+        assertTrue(d("Mutual fund or SIP", "Bank account") >= TypeColours.CLEAR)
+        assertTrue(d("Fixed deposit", "Cash") >= TypeColours.CLEAR)
+        assertTrue(d("Fixed deposit", "Savings account") >= TypeColours.CLEAR)
+        assertTrue(d("Recurring deposit", "Mutual fund or SIP") >= TypeColours.CLEAR)
+        assertEquals(m.toSortedMap(), TypeColours.assign(fourteen.shuffled(java.util.Random(7))).toSortedMap())
+    }
+
     @Test fun `R11-5b a type the owner adds gets a colour no other type has`() {
         val types = listOf("Bank account", "Mutual funds", "Fixed deposit", "Cash", "My chit fund", "Watches")
         val m = TypeColours.assign(types)

@@ -726,7 +726,10 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
 - **Holdings in the ledger (R11-11):** a holding's book is anchored at the value it was entered with. Values typed
   for older days are market moves leading up to it; instalments that fell due before it was entered are put in, and
   the value entered already holds them, so entering a holding is never growth or put in.
-- **Colours (R11-5):** `TypeColourMap` gives built-in types fixed distinct colours from a palette of 24 and any further
-  type the next unused colour (`TypeColours.colour`, spread around the colour wheel past the palette), so no two match.
+- **Colours (R11-5):** different codes are not enough (round 10's mutual funds and bank greens were different codes that
+  looked the same), so `TypeColours.assign` works on how colours look: a palette of 24 ordered so each colour is the
+  furthest in CIE Lab from those before it, and for the types on screen each built-in kind keeps its own colour only if
+  it stands clearly apart (distance 28 or more) from those already used, otherwise every type takes the free colour that
+  looks most different from all used so far. Past 24 types, `TypeColours.colour` spreads more around the wheel.
 - **Day picker (R11-15):** `DayRule.choices` lists first day, last day, first working day, last working day, then 2nd to 31st.
 - **Database:** still version 6; round 11 settings travel in backups as settings rows.
