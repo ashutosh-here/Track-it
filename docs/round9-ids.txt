@@ -1,0 +1,6 @@
+R9-1	The HDFC "Txn Rs" UPI-on-card alert (his message, sample digits) is a spend on the credit card, payee the UPI handle, with a notification
+R9-2	A known bank's new wording with an amount and an account or card ending waits in Review with a notification, never posted by itself
+R9-3	OTPs, balance alerts, bills and statements, promos, declines, upcoming debits and account notices still add nothing
+R9-4	Sibling formats (samples): "Sent Rs From A/C", "Spent Rs On Card", "Txn of Rs", "INR spent"
+R9-5	A re-sent copy adds nothing, and earlier rounds still read the same
+R9-6	After the update, messages an older reader skipped in the last week are read once more and wait in Review; nothing the user confirmed, dismissed or deleted is touched

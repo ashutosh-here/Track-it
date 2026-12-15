@@ -30,6 +30,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
+/** R9-6: raised when the SMS reader learns wordings it used to skip; an update then looks again at the last week once. */
+const val READER_VERSION = 9
+
 /** What the user decided for one SMS on the review screen (SM-6). */
 data class ReviewChoice(
     val type: TxnType,
@@ -75,6 +78,31 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
 
     suspend fun scanFrom(): Long = io { db.settings().get(Settings.SMS_SCAN_FROM)?.toLongOrNull() ?: 0L }
     suspend fun lastReceived(): Long = io { db.sms().lastReceived() ?: 0L }
+
+    /** R9-6: true once after an update whose reader reads more wordings than the one before. */
+    suspend fun needsReread(): Boolean = io { (db.settings().get(Settings.SMS_REREAD)?.toIntOrNull() ?: 0) < READER_VERSION }
+    suspend fun markReread() = io { db.settings().put(app.trackit.data.SettingEntity(Settings.SMS_REREAD, READER_VERSION.toString())) }
+
+    /**
+     * R9-6: a message that an older reader skipped (kept only as "seen", with no text) is read again with this reader.
+     * Only such machine-skipped records are touched: anything the user confirmed, dismissed or deleted stays as it is.
+     * What is found waits in Review and is never posted by itself. Returns the new record's id, or null.
+     */
+    suspend fun reread(sender: String, body: String, receivedMillis: Long, enabled: Set<String>? = null): Long? {
+        val on = enabled ?: enabledBanks() ?: return null
+        if (senderKey(sender) !in on) return null
+        val hash = SmsReader.hash(sender, body, receivedMillis)
+        val old = io { db.sms().byHash(hash) } ?: return null
+        if (old.status != SmsStatus.IGNORED || old.body.isNotEmpty() || old.amountPaise != null || old.bank != null || old.txnId != null) return null
+        val p = (SmsReader.read(sender, body, clock.dateTime(receivedMillis).toLocalDate()) as? SmsResult.Parsed)?.sms ?: return null
+        return tx {
+            db.sms().deleteRecord(old.id)
+            val id = place(sender, body, hash, receivedMillis, p, review = true)
+            // Still a copy or a duplicate: remember it as seen again, as before.
+            if (id == null && db.sms().exists(hash) == 0) db.sms().insert(old.copy(id = 0))
+            id
+        }
+    }
 
     /** Which sender the user would have to enable for this SMS: a bank's short name, or the header for unknown senders. */
     fun senderKey(sender: String): String = BankDirectory.bankFor(sender)?.short ?: BankDirectory.header(sender)
@@ -141,7 +169,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         return p.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
     }
 
-    private suspend fun place(sender: String, body: String, hash: String, receivedMillis: Long, p: ParsedSms): Long? {
+    private suspend fun place(sender: String, body: String, hash: String, receivedMillis: Long, p: ParsedSms, review: Boolean = false): Long? {
         if (db.sms().exists(hash) > 0) return null
         // Only a known bank makes an account; a shop or app sender ("SWIGGY") never does (R2-1, R2-4).
         val knownBank = p.bank ?: BankDirectory.bankFor(sender)
@@ -227,6 +255,8 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         // 2. A repeating item (RC-3).
         for (rw in db.recurring().all()) {
             if (ownMoney) break
+            // R9-2: a guessed spend is never matched to a repeating item; the user says what it is in Review.
+            if (p.guessed) break
             val r = rw.rule
             if (r.paused) continue
             // R7-6b: money cut from salary never leaves a bank, so no bank SMS is its instalment.
@@ -264,7 +294,7 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         }
 
         // 3. Card bills and money moved between own accounts (SM-8, SM-11, SM-12).
-        if (rec.suggestedRecurringId == null && type != TxnType.REFUND && accountId != null) {
+        if (rec.suggestedRecurringId == null && type != TxnType.REFUND && accountId != null && !p.guessed) {
             when (val o = linkStep(rec, p, accountId, kind, atMillis)) {
                 is LinkOutcome.Done -> return o.id
                 is LinkOutcome.Ask -> rec = o.rec
@@ -311,7 +341,8 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
 
         // 5. Optional: confirm straight away when the payee is already known (SM-10).
         // Salary and other income already named by the user for this sender and account are taken as before (SM-13).
-        val auto = db.settings().get(Settings.SMS_AUTO_CONFIRM) == "1" || bySource
+        // R9-2: a guessed spend always waits in Review, whatever the auto-confirm setting.
+        val auto = !p.guessed && !review && (db.settings().get(Settings.SMS_AUTO_CONFIRM) == "1" || bySource)
         if (auto && rec.suggestedCategoryId != null && rec.linkType == null && rec.suggestedTransferAccountId == null && rec.suggestedRecurringId == null) {
             val tid = insertTxn(rec.copy(id = id), accountId, ReviewChoice(type, rec.suggestedCategoryId, tagSet(rec.suggestedTagIds), payee), atMillis, auto = true)
             db.sms().update(rec.copy(id = id, status = SmsStatus.CONFIRMED, txnId = tid))

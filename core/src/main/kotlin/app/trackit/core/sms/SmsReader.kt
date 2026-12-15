@@ -34,6 +34,8 @@ data class ParsedSms(
     val ownTransfer: Boolean = false,
     /** The last four of the other account or card the message names, if any. */
     val otherLast4: String? = null,
+    /** R9-2: no wording said debit or credit; read as a spend that always waits in Review. */
+    val guessed: Boolean = false,
 )
 
 sealed interface SmsResult {
@@ -55,6 +57,10 @@ object SmsReader {
 
     private val cardPaymentRx = Regex("""(?i)(payment|amount)\s+of\s+$CUR\s*:?\s*$NUM\s+(has been\s+)?received\s+(towards|on|for|against)\s+.{0,40}\bcard\b|received\s+(a\s+)?payment\s+of\s+$CUR\s*:?\s*$NUM\s+(towards|on|for)\s+.{0,40}\bcard\b|thank you for (the |your )?payment of""")
     private val debitWords = Regex("""(?i)\b(debited|debit(?!\s+card)|spent|paid|sent|withdrawn|withdrawal|dr\b\.?|purchase(d)?|deducted|transferred(?! to your))|payment of.{0,40}success""")
+    /** R9-1: "Txn Rs.45.00 On HDFC Bank Card …", "Txn of Rs.320 on …": a card or UPI spend with no verb. */
+    private val txnSpend = Regex("""(?i)\btxn\.?\s*(?:of\s*|for\s*|amt\.?\s*:?\s*)?(?:rs\.?|inr|₹)\s*\d""")
+    /** R9-2: a known bank's message with an amount and an ending, but these words mean it is not a spend. */
+    private val notSpend = Regex("""(?i)\b(bal(ance)?|avl|available|statement|stmt|min(imum)?\s+(amt|amount)|total\s+(amt|amount)\s+due|due|bill\s+(generated|amount)|limit|reward|points|beneficiary|payee\s+added|kyc|password|\bpin\b|login|log-?in|e-?mail|update\s+your|request(ed)?|blocked|hotlisted|reissue(d)?|activated|enabled|disabled|registered|emi\s+conversion|loan|interest\s+rate)\b""")
     private val creditWords = Regex("""(?i)\b(credited|received|deposited|refunded|refund of|cr\b\.?|credit alert|added to)""")
 
     private val amountRx = Regex("""(?i)$CUR\s*:?\s*$NUM""")
@@ -108,11 +114,16 @@ object SmsReader {
         // R8-1: a mandate that ran ("Success", "executed") is money out; one being set up or cancelled is nothing.
         val mandate = mandateDone.find(t)
         if (mandate != null && mandateSetup.containsMatchIn(t) && !txnAmt.containsMatchIn(t) && !debitWords.containsMatchIn(t)) return SmsResult.Ignored(IgnoreReason.NO_TXN)
+        // R9-3: adding a payee moves no money, though it says "added to … for up to Rs".
+        if (Regex("""(?i)\b(beneficiary|payee)\b.{0,60}\b(added|registered|activated|approved)\b""").containsMatchIn(t) && !debitWords.containsMatchIn(t)) return SmsResult.Ignored(IgnoreReason.NO_TXN)
         val dir: Direction = if (cardPay) Direction.CREDIT else {
-            val d = listOfNotNull(debitWords.find(t)?.range?.first, mandate?.range?.first).minOrNull()
+            val d = listOfNotNull(debitWords.find(t)?.range?.first, mandate?.range?.first, txnSpend.find(t)?.range?.first).minOrNull()
             val c = creditWords.find(t)?.range?.first
             when {
-                d == null && c == null -> return SmsResult.Ignored(if (promo.containsMatchIn(t)) IgnoreReason.PROMO else IgnoreReason.NO_TXN)
+                d == null && c == null -> {
+                    if (promo.containsMatchIn(t)) return SmsResult.Ignored(IgnoreReason.PROMO)
+                    return guess(bank, t, received) ?: SmsResult.Ignored(IgnoreReason.NO_TXN)
+                }
                 c == null -> Direction.DEBIT
                 d == null -> Direction.CREDIT
                 d < c -> Direction.DEBIT
@@ -132,6 +143,8 @@ object SmsReader {
             cardPay || "credit card" in lower || bank?.cardOnly == true -> Instrument.CREDIT_CARD
             ccRx.containsMatchIn(t) && !Regex("""(?i)\b(a/?c|acct|account)\b""").containsMatchIn(t) -> Instrument.CREDIT_CARD
             "debit card" in lower -> Instrument.DEBIT_CARD
+            // R9-1: UPI paid from "HDFC Bank Card 4417" is a RuPay credit card on UPI, not the bank account.
+            cardTail.containsMatchIn(t) && (vpa != null || Regex("""(?i)\bupi\b""").containsMatchIn(t)) && !Regex("""(?i)\b(a/?c|acct|account)\b""").containsMatchIn(t) -> Instrument.CREDIT_CARD
             // A mandate on a card, with no account named, charges that card (R8-2).
             autoDebit.containsMatchIn(t) && Regex("""(?i)\bcard\b""").containsMatchIn(t) && !Regex("""(?i)\b(a/?c|acct|account)\b""").containsMatchIn(t) -> Instrument.CREDIT_CARD
             autoDebit.containsMatchIn(t) -> Instrument.AUTO_DEBIT
@@ -156,6 +169,36 @@ object SmsReader {
                 balance = balance(t), ref = refRx.find(t)?.groupValues?.get(1), date = date(t, received),
                 refund = refund, cardPayment = cardPayment, cardBill = cardBill,
                 ownTransfer = ownRx.containsMatchIn(t), otherLast4 = otherLast4(t, cardBill),
+            ),
+        )
+    }
+
+    private val cardTail = Regex("""(?i)\bcard\s*(?:no\.?|ending(?:\s+(?:in|with))?|xx+|\*+)?\s*[x*]*\d{4}(?!\d)""")
+    private val tailRx = Regex("""(?i)(?:\b(?:a/?c|acct|account|card|cc)\b|\ba/c)[\s:.#-]*(?:no\.?|number|ending(?:\s+(?:in|with))?|xx+|\*+)?[\s:.#-]*[x*]*\d{3,4}(?!\d)""")
+
+    /**
+     * R9-2: a known bank's message that names an amount and an account or card ending, with no word that says
+     * debit or credit, is read as a likely spend. It never posts by itself: it waits in Review with a notification,
+     * so a new wording is seen instead of being skipped in silence. Balance, bill, reward and account-service
+     * messages stay out.
+     */
+    private fun guess(bank: Bank?, t: String, received: LocalDate?): SmsResult? {
+        if (bank == null) return null
+        if (notSpend.containsMatchIn(t)) return null
+        if (!tailRx.containsMatchIn(t)) return null
+        val m = amountRx.find(t) ?: return null
+        val amount = money(m.groupValues[1]) ?: return null
+        val vpa = PayeeKeys.findVpa(t)
+        val instrument = when {
+            "credit card" in t.lowercase() || bank.cardOnly || cardTail.containsMatchIn(t) || ccRx.containsMatchIn(t) -> Instrument.CREDIT_CARD
+            "debit card" in t.lowercase() -> Instrument.DEBIT_CARD
+            Regex("""(?i)\bupi\b""").containsMatchIn(t) || vpa != null -> Instrument.UPI
+            else -> Instrument.BANK
+        }
+        return SmsResult.Parsed(
+            ParsedSms(
+                bank = bank, direction = Direction.DEBIT, amount = amount, last4 = last4(t), payee = payee(t, Direction.DEBIT, vpa),
+                instrument = instrument, balance = null, ref = refRx.find(t)?.groupValues?.get(1), date = date(t, received), guessed = true,
             ),
         )
     }
@@ -256,8 +299,16 @@ object SmsReader {
                 if (received == null || (!d.isBefore(earliest) && !d.isAfter(received.plusDays(1)))) return d
             }
         }
+        // R9-1: "On 15-12" gives day and month only; the year is the one that puts it nearest before the message.
+        if (received != null) dayMonthRx.find(t)?.let { m ->
+            val day = m.groupValues[1].toInt(); val month = m.groupValues[2].toInt()
+            val d = runCatching { LocalDate.of(received.year, month, day) }.getOrNull()
+                ?.let { if (it.isAfter(received.plusDays(1))) it.minusYears(1) else it } ?: return null
+            if (!d.isBefore(received.minusDays(10))) return d
+        }
         return null
     }
+    private val dayMonthRx = Regex("""(?i)\bon\s+(\d{1,2})[-/](\d{1,2})(?![-/]?\d)""")
 
     /** Identifies one message so it is never imported twice (SM-5). */
     fun hash(sender: String, body: String, receivedMillis: Long): String {

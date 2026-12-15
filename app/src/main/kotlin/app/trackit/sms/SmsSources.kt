@@ -86,13 +86,19 @@ class SmsCatchUpWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         val inbox = applicationContext.container.sms
         val enabled = inbox.enabledBanks() ?: return Result.success()
         if (!SmsAccess.granted(applicationContext)) return Result.success()
-        val from = maxOf(inbox.scanFrom(), inbox.lastReceived() - 2 * 24 * 60 * 60 * 1000L)
+        // R9-6: once after an update with a reader that knows more wordings, look again at the last week.
+        val reread = inbox.needsReread()
+        val day = 24 * 60 * 60 * 1000L
+        val from = if (reread) maxOf(inbox.scanFrom(), System.currentTimeMillis() - 7 * day)
+            else maxOf(inbox.scanFrom(), inbox.lastReceived() - 2 * day)
         val recent = mutableListOf<Long>()
-        val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        val dayAgo = System.currentTimeMillis() - day
         for (m in SmsAccess.readInbox(applicationContext, from)) {
-            val id = inbox.ingest(m.sender, m.body, m.receivedMillis, enabled) ?: continue
-            if (m.receivedMillis >= dayAgo) recent += inbox.toNotify(id)
+            val id = (if (reread) inbox.reread(m.sender, m.body, m.receivedMillis, enabled) else null)
+                ?: inbox.ingest(m.sender, m.body, m.receivedMillis, enabled) ?: continue
+            if (m.receivedMillis >= dayAgo || reread) recent += inbox.toNotify(id)
         }
+        if (reread) inbox.markReread()
         // Only the last day's messages get their own notification; older ones wait in Review.
         if (recent.isNotEmpty() && !inputData.getBoolean("quiet", false)) {
             Notifier.transactions(applicationContext, inbox, applicationContext.container.repo.observeSettings().first(), recent.distinct().takeLast(10))
@@ -104,6 +110,11 @@ class SmsCatchUpWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         fun schedule(ctx: Context) {
             val req = PeriodicWorkRequestBuilder<SmsCatchUpWorker>(6, TimeUnit.HOURS).build()
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("sms-catch-up", ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+
+        /** R9-6: after an update, the first start looks again at recently skipped messages. */
+        suspend fun rereadIfNew(ctx: Context) {
+            if (ctx.container.sms.needsReread()) runNow(ctx, quiet = false)
         }
 
         fun runNow(ctx: Context, quiet: Boolean = true) {

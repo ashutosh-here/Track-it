@@ -222,6 +222,8 @@ interface SmsDao {
     @Query("SELECT * FROM sms_record WHERE status = 'PENDING' ORDER BY receivedAt DESC") fun observePending(): Flow<List<SmsRecordEntity>>
     @Query("SELECT * FROM sms_record WHERE status = 'PENDING' ORDER BY receivedAt DESC") fun pending(): List<SmsRecordEntity>
     @Query("SELECT COUNT(*) FROM sms_record WHERE bodyHash = :hash") fun exists(hash: String): Int
+    @Query("SELECT * FROM sms_record WHERE bodyHash = :hash") fun byHash(hash: String): SmsRecordEntity?
+    @Query("DELETE FROM sms_record WHERE id = :id") fun deleteRecord(id: Long)
     @Query("SELECT MAX(receivedAt) FROM sms_record") fun lastReceived(): Long?
     @Query("SELECT * FROM sms_record") fun all(): List<SmsRecordEntity>
     @Query("SELECT COUNT(*) FROM sms_record WHERE status = 'PENDING'") fun observePendingCount(): Flow<Int>

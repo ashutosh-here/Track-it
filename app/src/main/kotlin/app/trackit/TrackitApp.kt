@@ -88,6 +88,7 @@ class TrackitApp : Application() {
         app.trackit.sms.SmsCatchUpWorker.schedule(this)
         app.trackit.work.ValueReminderWorker.schedule(this)
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { app.trackit.work.BackupWorker.ensureScheduled(this@TrackitApp) }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { app.trackit.sms.SmsCatchUpWorker.rereadIfNew(this@TrackitApp) } }
         app.trackit.sms.Notifier.channels(this)
     }
 }

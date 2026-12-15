@@ -77,6 +77,8 @@ object Settings {
     const val OWN_VPAS = "own_vpas"
     const val SMS_ENABLED = "sms_enabled"
     const val SMS_SCAN_FROM = "sms_scan_from"
+    /** R9-6: the reader version that last looked again at recently skipped messages. */
+    const val SMS_REREAD = "sms_reread_version"
     const val EMERGENCY_MONTHS = "emergency_months"
     const val ESSENTIAL_MONTHLY = "essential_monthly"
     const val RECURRING_SKIPPED = "recurring_skipped"
