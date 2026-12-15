@@ -44,7 +44,10 @@ if [ -f "$BEFORE" ] && [ -f "$NEW" ]; then
   adb shell monkey -p app.trackit -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
   sleep 10
   PID=$(adb shell pidof app.trackit | tr -d '\r')
-  CRASH=$(adb logcat -d | grep -c "FATAL EXCEPTION" || true)
+  # Only this app's crashes count; other apps on the emulator (such as the keyboard) can crash on their own.
+  adb logcat -d -b crash > "$OUT/upgrade-crash-buffer.txt" 2>/dev/null || true
+  echo "crash buffer:"; cat "$OUT/upgrade-crash-buffer.txt" | head -40
+  CRASH=$(grep -c "Process: app.trackit" "$OUT/upgrade-crash-buffer.txt" || true)
   echo "UPGRADE LAUNCH: ${PID:+running (pid $PID)}${PID:-not running}, crashes: $CRASH"
   adb exec-out screencap -p > "$OUT/upgrade-first-screen.png"
   { [ "${R#Success}" = "$R" ] || [ -z "$PID" ] || [ "$CRASH" != 0 ]; } && { adb logcat -d '*:E' | tail -30; FAIL=1; }
