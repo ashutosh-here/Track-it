@@ -433,12 +433,16 @@ class Round11Test {
         // ===================== Salary account (R11-6) =====================
         val salaryItemName = io { c.repo.wealthItems() }.firstOrNull { !it.holding && it.id == ids.salary }?.name
         val openA = openBank(ids.salary, salaryItemName) && waitTag("salary_switch", 6_000)
+        // The sheet slides up; a tap while it moves can miss the switch, so wait and try once more if needed.
+        settle(900)
         tap(tag = "salary_switch")
-        val amountShown = waitTag("salary_amount", 3_000)
+        var amountShown = waitTag("salary_amount", 3_000)
+        if (!amountShown) { settle(900); tap(tag = "salary_switch"); amountShown = waitTag("salary_amount", 3_000) }
         replace("salary_amount", "55000")
         tap(text = "Save"); settle(1_800)
         val markA = io { c.repo.salaryAccount() }
         val openB = openBank(ids.axis, axisItem?.name) && waitTag("salary_switch", 6_000)
+        settle(900)
         tap(tag = "salary_switch"); settle(600)
         tap(text = "Save"); settle(1_800)
         val markB = io { c.repo.salaryAccount() }

@@ -41,6 +41,8 @@ import app.trackit.ui.component.Fmt
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.rememberCoroutineScope
@@ -603,8 +605,16 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
             salaryDay = r.dayOfMonth
         }
     }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDone, containerColor = Ink.surface) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp).testTag("bank_sheet"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Opens fully and scrolls, so Save stays reachable when the salary fields make the sheet tall (R11-6a).
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDone, containerColor = Ink.surface,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).imePadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp).testTag("bank_sheet"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isCash) Tile("cash", Ink.cashBar, 44.dp) else BankBadge(a.bank, bankColor(a.bank), 44.dp)
                 Spacer(Modifier.width(12.dp))
