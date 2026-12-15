@@ -684,3 +684,11 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
   adds nothing. New queries `sameBody` and `withAmount` on `SmsDao`; no schema change (database stays at version 5).
 - **Subscriptions:** no new code was needed once the alert parses: the existing step 2 of `SmsInbox.place` links it to
   the posted instalment or posts it once from the SMS; R8-5 checks both orders.
+
+## 19. Round 9 build notes (R9-*)
+
+- **Cause (R9-1):** `SmsReader.read` decides debit or credit from words like "debited", "spent", "paid". "Txn Rs.45.00 On HDFC Bank Card ..." has none, so it returned `Ignored(NO_TXN)` and the message was stored only as seen.
+- **Reader:** a new `txnSpend` pattern ("Txn Rs", "Txn of Rs", "Txn Amt Rs") counts as a debit word. A UPI message that names "Card nnnn" and no account is `CREDIT_CARD`. `date()` also reads "On dd-mm" with the year taken from when the message arrived. Payee-added notices are skipped before direction is decided.
+- **Fallback (R9-2):** when no debit or credit word matches, `guess()` returns a debit with `ParsedSms.guessed = true` only if the sender is a known bank, a currency amount and an account or card ending are present, and none of the `notSpend` words (balance, statement, due, limit, reward, points, beneficiary, KYC, PIN, login, request, blocked, registered, loan and similar) appear. Promos are still skipped first.
+- **Inbox:** `SmsInbox.place` skips the repeating-item match, the transfer and card-bill links, and auto-confirm for a guessed spend, so it always lands in Review as PENDING, and the receiver's usual notification fires.
+- **Re-read once (R9-6):** skipped messages are stored with no text, status IGNORED, and their hash, so the catch-up worker never looked at them again. `READER_VERSION = 9` and the setting `sms_reread_version` mark when a look again is due. On the first start after the update, and on the next catch-up run, the worker reads the last 7 days and calls `SmsInbox.reread` for each message. That replaces only a machine-skipped record (IGNORED, empty text, no amount, bank or transaction) and places the message with `review = true`, so it never auto-confirms. Records with text (a transaction the user deleted) and DISMISSED records are never touched. A re-sent copy is still found to be a copy and stays seen.

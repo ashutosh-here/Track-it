@@ -4,17 +4,23 @@ This file is updated at the end of every round, together with `REQUIREMENTS.md`,
 `TESTING.md` and the screens in `design/`. Anyone (person or agent) picking the work up should
 start here, then read the round's section in each doc.
 
-## Current state (updated 2026-12-14)
+## Current state (updated 2026-12-15)
 
-- **Round:** 8, built and tested on 2026-12-14 (every id passes; table under round 8 below).
+- **Round:** 9, built and tested on 2026-12-15 (every id passes; table under round 9 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.92, the round 8 build (CI run 49369251411). Round 7 was 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
-- **Final results (run 49369251411):** round 8 gate passed, 5 of 5 ids with 12 phone checks and none failing;
-  round 7 gate still passes (34 of 34 ids, 60 checks); end-to-end 139, Round 3 59, Round 4 19, Round 5 37,
-  Round 6 10, all passing; the fresh-install restore passes; the layout check passes; core tests (183, including
-  6 new round 8 tests and every older SMS fixture) pass; installs on Android 16 (4 KB and 16 KB pages) pass.
+  is 0.1.93, the round 9 build (CI run 49550276236). Round 8 was 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
+- **Final results (run 49550276236):** round 9 gate passed, 6 of 6 ids with 17 phone checks and none failing;
+  round 8 gate (5 ids, 12 checks) and round 7 gate (34 ids, 60 checks) still pass; end-to-end 139, Round 3 59,
+  Round 4 19, Round 5 37, Round 6 10, all passing; the fresh-install restore passes; the layout check passes at
+  411/360 dp × font 1.0/1.3; core tests (191, including 8 new round 9 tests) pass; installs on Android 16
+  (4 KB and 16 KB pages) pass. The first emulator pass stopped once in the layout check at 411 dp, font 1.0, with a
+  Compose test error ("performMeasureAndLayout called during measure layout") and no layout finding; the re-run of
+  that job passed every step. If it comes back, look first at the new start-up re-read (R9-6) running while the
+  layout test seeds its data.
 - **Branch:** `main` only. No other branches or pull requests.
+- **What to read for round 9:** REQUIREMENTS §21 (R9-*), DESIGN §19, TESTING §14, `docs/round9-ids.txt`,
+  `tools/r7_gate.py --round 9`. No screens changed.
 - **What to read for round 8:** REQUIREMENTS §20 (R8-*), DESIGN §18, TESTING §13, `docs/round8-ids.txt`,
   `tools/r7_gate.py --round 8`. No screens changed.
 - **What to read for round 7:** REQUIREMENTS §19 (R7-*), DESIGN §17, TESTING §12, `docs/round7-ids.txt`,
@@ -41,6 +47,29 @@ Each round does all of these before it is called done:
    `design/v3/screens`, then `design/v4`, `design/v5`, `design/v6`), with PNGs
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 9 (2026-12-15)
+
+From the owner's test of 0.1.92: his HDFC alert "Txn Rs.45.00 On HDFC Bank Card xxxx At ...@ybl by UPI ..." (UPI paid
+from a RuPay credit card) was dropped with no transaction and no notification. Cause: the reader decides debit or
+credit from words like "debited" or "spent", and this message has none, so it was stored only as seen.
+
+| Id | What changed | Phone checks |
+|---|---|---|
+| R9-1 | "Txn Rs", "Txn of Rs" and "Txn Amt" are spends; UPI from "Bank Card nnnn" lands on that credit card; payee is the UPI handle; "On 15-12" gets its year | 4 (+3 core) |
+| R9-2 | A known bank's new wording with an amount and an account or card ending goes to Review with a notification, never posted by itself, even with auto-confirm on | 3 (+2 core) |
+| R9-3 | OTP, balance, statement, decline, upcoming debit, promo, rewards and payee-added messages still add nothing | 1 (8 messages, +1 core with 10) |
+| R9-4 | Sibling formats (samples): "Sent Rs From A/C", "Spent Rs On Card", "Txn of Rs", "INR spent" | 1 (5 formats, +1 core) |
+| R9-5 | A re-sent copy adds nothing; the round 8 AutoPay alert reads the same | 2 (+1 core) |
+| R9-6 | After the update, the app looks once at the last 7 days and reads again messages an older version skipped; they wait in Review; confirmed, dismissed and deleted ones are untouched | 6 |
+
+- Before this round there was no way to re-read a message once it had been skipped: it was kept only as "seen"
+  (no text), and the catch-up worker passes over anything already seen. R9-6 adds the one-time look on the first
+  start after updating and on the next catch-up run.
+- Bank sites don't publish their alert texts, so apart from his message (word for word, with sample card digits) the
+  test formats are the usual shapes, written as samples.
+- Results (run 49550276236, 0.1.93): round 9 gate 6/6 ids, 17 checks; every earlier round, the round 7 and 8 gates,
+  the fresh-install restore, the layout check and the Android 16 installs pass.
 
 ## Round 8 (2026-12-14)
 

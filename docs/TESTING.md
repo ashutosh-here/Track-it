@@ -331,3 +331,10 @@ installs run again.
   set-up messages add nothing; re-sends the same alert a day later and an old alert in other words 20 days later
   (R8-4), and keeps two real same-amount payments minutes apart; and links AutoPay alerts to a subscription posted
   first and to one posted after (R8-5).
+
+## 14. Round 9: every id enforced in CI (R9-*)
+
+- Ids: `docs/round9-ids.txt` (R9-1 … R9-6).
+- Core: `core/src/test/kotlin/app/trackit/core/sms/Round9SmsTest.kt`. The owner's HDFC alert word for word with sample card digits 4417, five sibling formats (samples), the fallback, ten messages that must stay out, and earlier rounds' messages.
+- Phone: `app/src/androidTest/kotlin/app/trackit/layout/Round9Test.kt`, log tag `TrackitR9`, report `r9-report.txt`. His alert arrives through `SmsReceiver` as a real PDU and is checked for the spend, the card account, the payee and the notification; siblings; a new wording landing in Review with auto-confirm on and still not posted; eight messages that add nothing; a re-sent copy; the round 8 AutoPay alert; and the one-time re-read (skipped message read again into Review, a second read adds nothing, a dismissed message stays dismissed, a re-sent copy stays a copy, it runs only once).
+- Gate: `tools/r7_gate.py --round 9` fails the build if any R9 id has no passing phone check. Every earlier round's gate, the fresh-install restore, the layout check and the Android 16 installs still run.

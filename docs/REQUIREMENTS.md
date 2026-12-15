@@ -417,3 +417,20 @@ His HDFC credit card AutoPay alert for Netflix was dropped with no transaction a
 | R8-5 | An AutoPay spend links to its repeating subscription whether the subscription posted first or the alert came first, and a re-sent alert adds no second spend. |
 
 Full testing as every round, every earlier round still passing.
+
+## 21. Round 9: card spends with no debit word, and no more silent skips (from the owner's 0.1.92 test, 15 Dec)
+
+His HDFC alert "Txn Rs.45.00 On HDFC Bank Card xxxx At *1289@ybl by UPI ... On 15-12 Not You? ... SMS BLOCK CC xxxx ..."
+was dropped with no transaction and no notification: it has no word like "debited" or "spent". This is UPI paid from a
+RuPay credit card. It is the second wording in two days to slip through, so a fallback now catches new wordings.
+
+| Id | Requirement |
+|---|---|
+| R9-1 | "Txn Rs.X", "Txn of Rs.X" and "Txn Amt" alerts are spends. UPI paid from "Bank Card nnnn" with no account named lands on that credit card. The payee is the UPI handle; "BLOCK CC nnnn", phone numbers and the UPI reference are never the payee or the amount. A date with only day and month ("On 15-12") takes the year that puts it just before the message. A notification shows. |
+| R9-2 | A known bank's message with a currency amount and an account or card ending, but no word that says debit or credit, is read as a likely spend. It waits in Review with a notification and is never posted by itself, even with auto-confirm on, and is never matched to a repeating item or a transfer by itself. |
+| R9-3 | OTPs, balance alerts, bills and statements, reward points, limits, promos, declines, upcoming debits and account notices (payee added, card blocked, and the like) still add nothing. |
+| R9-4 | Common sibling formats are read: "Sent Rs.X From ... A/C", "Spent Rs.X On ... Card", "Txn of Rs.X on ... Credit Card", "INR X spent on ... Card". These are typical shapes written as samples; banks don't publish their alert texts. |
+| R9-5 | A re-sent copy adds nothing, and every earlier round reads the same. |
+| R9-6 | After this update, the app looks once at the last 7 days of bank messages and reads again any that an older version skipped. They wait in Review and are never posted by themselves. Anything the user confirmed, dismissed or deleted is left as it is. |
+
+Full testing as every round, every earlier round still passing.
