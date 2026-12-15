@@ -337,7 +337,7 @@ fun GoalScreen(
         Spacer(Modifier.padding(bottom = 24.dp))
     }
     if (adding) AddMoneyDialog(v, { a -> add(a); adding = false }, { adding = false })
-    if (dayPick) PickerDialog("Remind me on", (1..28).toList(), { DayRule.label(it).substringBefore(" (") }, { d -> remind(true, d); dayPick = false }, { dayPick = false })
+    if (dayPick) PickerDialog("Remind me on", DayRule.choices, { DayRule.label(it).substringBefore(" (") }, { d -> remind(true, d); dayPick = false }, { dayPick = false })
     if (deleting) ConfirmDialog(
         "Delete ${g.name}?", "The money stays where it is. Only the goal and its progress go.", "Delete",
         { deleting = false; delete() }, { deleting = false }, danger = true,

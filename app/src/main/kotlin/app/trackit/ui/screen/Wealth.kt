@@ -360,7 +360,7 @@ fun WealthScreen(
                     // R3-42: no data shows "–", never ₹0.
                     Stat3("Grew", if (known) signed(l.grew) else "–", if (l.grew.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f).testTag("wealth_grew"))
                     VLine()
-                    Stat3("Put in", if (!known) "–" else if (hidden) "••••" else (if (l.putIn.isNegative) "−" + Rupees.format(-l.putIn) else Rupees.format(l.putIn)), Ink.text, Modifier.weight(1f))
+                    Stat3("Put in", if (!known) "–" else if (hidden) "••••" else (if (l.putIn.isNegative) "−" + Rupees.format(-l.putIn) else Rupees.format(l.putIn)), Ink.text, Modifier.weight(1f).testTag("wealth_putin"))
                     VLine()
                     Stat3("Market", if (known) signed(l.market) else "–", if (l.market.isNegative) Ink.spend else Ink.wealth, Modifier.weight(1f))
                 }

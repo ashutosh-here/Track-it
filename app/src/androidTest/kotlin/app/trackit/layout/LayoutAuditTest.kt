@@ -45,6 +45,7 @@ import app.trackit.data.Settings
 import app.trackit.data.TagEntity
 import app.trackit.data.TxnDraft
 import app.trackit.data.backfillHistory
+import app.trackit.data.addGoal
 import app.trackit.data.recordSnapshot
 import app.trackit.data.setBalance
 import app.trackit.ui.component.Tags
@@ -250,6 +251,19 @@ class LayoutAuditTest {
         // Round 7 screens (R7-1 to R7-22).
         show(Routes.WEALTH_DETAIL); audit("27-wealth-detail")
         show(Routes.EMERGENCY); audit("28-emergency")
+        // Round 10 screens: emergency purposes, goals list, one goal, the goal form.
+        if (tap(text = "Add a purpose")) { audit("28-emergency-purpose"); back() }
+        val goalId = runBlocking {
+            val bank = c.db.accounts().all().first { it.last4 == "2207" }.id
+            c.repo.addGoal(app.trackit.data.GoalEntity(name = "Sample console", targetPaise = 50_000_00, sourceId = bank, repeatPaise = 5_000_00, dayOfMonth = 42,
+                startDate = java.time.LocalDate.now().minusMonths(2).toString(), targetDate = java.time.LocalDate.now().plusMonths(6).toString()), Money(12_000_00))
+        }
+        show(Routes.WEALTH); audit("15-wealth-goals")
+        show(Routes.GOALS); audit("32-goals")
+        show(Routes.goal(goalId)); audit("33-goal")
+        if (tap(tag = "goal_add")) { audit("33-goal-add"); back() }
+        show(Routes.goalEdit(goalId)); audit("34-goal-form")
+        show(Routes.goalEdit()); audit("34-goal-new")
         val fdType = runBlocking { c.db.wealth().types().first { it.name == "Fixed deposit" }.id }
         show(Routes.assetEdit(type = fdType)); audit("29-asset-form")
         if (tap(text = "Repeating")) audit("29-asset-form-repeating")
