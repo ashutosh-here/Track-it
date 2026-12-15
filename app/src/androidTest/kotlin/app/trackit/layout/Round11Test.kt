@@ -585,8 +585,8 @@ class Round11Test {
         tap(text = "On day"); waitHas("On which day")
         val (assetOk, assetSeen) = specialsFirst()
         show(Routes.WEALTH_DETAIL); waitTag("wd_share", 8_000)
-        tap(tag = "wd_item_$salaryItemName"); waitTag("bank_sheet", 6_000)
-        tap(text = "Comes on"); waitHas("On which day")
+        openBank(ids.salary, salaryItemName); settle(900)
+        if (!(tap(text = "Comes on") && waitHas("On which day"))) { settle(900); tap(text = "Comes on"); waitHas("On which day") }
         val (salaryOk, salarySeen) = specialsFirst()
         item("R11-15", "First day, last day, first and last working day come first in the goal, SIP and salary day pickers",
             goalOk && assetOk && salaryOk && DayRule.choices.take(4) == listOf(1, DayRule.LAST_DAY, DayRule.FIRST_WORKING, DayRule.LAST_WORKING),
