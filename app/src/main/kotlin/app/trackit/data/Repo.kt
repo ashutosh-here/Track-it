@@ -130,6 +130,10 @@ object Settings {
     // Round 7.
     /** The emergency target in paise, when the owner set it in rupees rather than in months (R7-22). */
     const val EMERGENCY_TARGET = "emergency_target"
+    /** R10-3: emergency purposes, [app.trackit.core.wealth.Purposes.encode]. When missing, the round 7 target stands. */
+    const val EMERGENCY_PURPOSES = "emergency_purposes"
+    /** R10-9b: "goalId=yyyy-MM" for the month each goal's reminder last went. */
+    const val GOAL_REMINDED = "goal_reminded"
     /** Restore notes: what an older backup lacked, one item per line (R7-9). */
     const val RESTORE_NEEDS = "restore_needs"
 }
@@ -506,7 +510,8 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
             }
         }
         // R7-5: deposits that reached their maturity date are reinvested or paid out, once.
-        posted + processMaturitiesNow()
+        // R10-7b: goals set aside their repeating amounts.
+        posted + processMaturitiesNow() + postDueGoalsNow()
     }
 
     private fun postOne(rw: RecurringWithTags, due: LocalDate): Boolean {

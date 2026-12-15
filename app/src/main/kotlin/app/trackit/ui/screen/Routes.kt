@@ -13,6 +13,9 @@ object Routes {
     const val NET_WORTH = "networth"
     const val WEALTH_DETAIL = "wealthdetail"
     const val EMERGENCY = "emergency"
+    const val GOALS = "goals"
+    const val GOAL = "goal?id={id}"
+    const val GOAL_EDIT = "goal/edit?id={id}"
     const val RESTORE_NEEDS = "restoreneeds"
     const val SEARCH = "search?q={q}"
     const val DRILL = "spends/drill?kind={kind}&id={id}&p={p}"
@@ -46,6 +49,8 @@ object Routes {
     fun edit(id: Long) = "add?type=&id=$id&repeat=false"
     fun newItem(kind: String, id: Long = 0) = "new?kind=$kind&id=$id"
     fun recurringEdit(id: Long = 0, fromTxn: Long = 0, fromSms: Long = 0, fromCat: Long = 0) = "recurring/edit?id=$id&fromTxn=$fromTxn&fromSms=$fromSms&fromCat=$fromCat"
+    fun goal(id: Long) = "goal?id=$id"
+    fun goalEdit(id: Long = 0) = "goal/edit?id=$id"
     fun assetEdit(id: Long = 0, type: Long = 0) = "asset/edit?id=$id&type=$type"
     fun search(q: String = "") = "search?q=" + android.net.Uri.encode(q)
     fun accountEdit(id: Long) = "accounts/edit?id=$id"

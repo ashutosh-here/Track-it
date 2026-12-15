@@ -63,6 +63,8 @@ import app.trackit.data.observeSnapshots
 import app.trackit.data.setEmergency
 import app.trackit.data.setEmergencyTarget
 import app.trackit.data.setReachDays
+import app.trackit.data.emergencyPlan
+import app.trackit.data.setPurposes
 import app.trackit.data.wealthItems
 import app.trackit.ui.component.Bar
 import app.trackit.ui.component.Bar3
@@ -109,7 +111,7 @@ private val monthYearFmt = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLIS
 data class DonutSlice(val key: String, val label: String, val value: Money, val color: Color)
 
 @Composable
-fun Donut(slices: List<DonutSlice>, selected: String?, onTap: (DonutSlice) -> Unit, center: String, under: String, modifier: Modifier = Modifier, tag: String = "donut") {
+fun Donut(slices: List<DonutSlice>, selected: String?, onTap: (DonutSlice) -> Unit, center: String, under: String, modifier: Modifier = Modifier, tag: String = "donut", onClear: (() -> Unit)? = null) {
     val total = slices.sumOf { it.value.paise }.coerceAtLeast(1)
     val desc = slices.joinToString(", ") { "${it.label} ${Math.round(it.value.paise * 100.0 / total)}%" }
     Box(modifier.size(200.dp).testTag(tag).semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
@@ -119,7 +121,8 @@ fun Donut(slices: List<DonutSlice>, selected: String?, onTap: (DonutSlice) -> Un
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val d = p - c
                     val r = kotlin.math.sqrt(d.x * d.x + d.y * d.y)
-                    if (r < size.width * 0.25f || r > size.width * 0.52f) return@detectTapGestures
+                    // R10-13: a tap off the ring (in the middle or outside it) clears the picked slice.
+                    if (r < size.width * 0.25f || r > size.width * 0.52f) { onClear?.invoke(); return@detectTapGestures }
                     // Angle from the top, clockwise, 0..360.
                     var a = Math.toDegrees(kotlin.math.atan2(d.y.toDouble(), d.x.toDouble())) + 90.0
                     if (a < 0) a += 360.0
@@ -215,12 +218,16 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
         // Share of each type.
         Caption("Share by type")
         RowsCard(Modifier.testTag("wd_share")) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { type = null } }.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val picked = s.types.firstOrNull { it.type == type }
                 Donut(
                     s.types.map { DonutSlice(it.type, it.type, it.amount, holdingColor(it.type)) }, type, { sl -> type = if (type == sl.key) null else sl.key },
                     center = picked?.let { "${it.share}%" } ?: m(s.total), under = picked?.type ?: "${s.items.size} items",
-                    tag = "wd_donut",
+                    tag = "wd_donut", onClear = { type = null },
+                )
+                Text(
+                    if (type != null) "Tap the slice again, or anywhere off the ring, to see all types." else "Shares are of all your wealth: bank, cash and investments.",
+                    style = T.small, color = Ink.textMuted, modifier = Modifier.testTag("wd_base"),
                 )
                 for (t in s.types) {
                     Row(
@@ -236,6 +243,9 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
                 }
             }
         }
+        RowsCard(Modifier.testTag("wd_sources")) {
+            Row3("Where your net worth comes from", "Each account and holding, with what it adds", lead = { Tile("bank", Ink.wealth) }, onClick = { go(Routes.NET_WORTH) }) { Chev() }
+        }
         // Bars by type.
         Caption("By type")
         RowsCard(Modifier.testTag("wd_bars")) {
@@ -249,7 +259,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
         s.types.firstOrNull { it.type == type }?.let { t ->
             RowsCard(Modifier.testTag("wd_picked_type")) {
                 Column(Modifier.padding(vertical = 8.dp)) {
-                    PickedLine(t.type, m(t.amount), "${t.share}% of your wealth", onClear = { type = null })
+                    PickedLine(t.type, m(t.amount), "${t.share}% of all your wealth", onClear = { type = null })
                     RowsOf(t.items) { x -> ItemRow(x, hidden, go) }
                 }
             }
@@ -341,11 +351,13 @@ fun reachColor(g: Liquidity.Group): Color = when (g) {
     Liquidity.Group.LOCKED -> Ink.textMuted
 }
 
-// ---------------- Emergency money (R7-13, R7-14, R7-15, R7-22) ----------------
+// ---------------- Emergency money (R7-13..R7-15, R7-22, R10-1..R10-5) ----------------
 
 data class EmergencyState(
     val today: LocalDate,
     val view: Emergency,
+    val plan: app.trackit.core.wealth.EmergencyPlan,
+    val purposes: List<app.trackit.core.wealth.Purpose>,
     val sources: List<EmergencySource>,
     val history: List<Pair<LocalDate, Money>>,
     val hide: HideState,
@@ -355,36 +367,63 @@ data class EmergencyState(
 class EmergencyVm(val repo: Repo) : ViewModel() {
     val state: StateFlow<EmergencyState?> = combine(
         repo.observeAccounts(), repo.observeHoldings(), repo.observeHoldingValues(), repo.observeSettings(), repo.observeHide(),
-    ) { _, _, _, _, h -> h }.mapLatest { h ->
-        EmergencyState(repo.clock.today(), repo.emergencyView(), repo.emergencySources(), repo.emergencyHistory(12), h)
+    ) { _, _, _, settings, h -> settings to h }.mapLatest { (settings, h) ->
+        EmergencyState(
+            repo.clock.today(), repo.emergencyView(), repo.emergencyPlan(), app.trackit.data.purposesOf(settings),
+            repo.emergencySources(), repo.emergencyHistory(12), h,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun set(src: EmergencySource, on: Boolean, cap: Money?) = viewModelScope.launch { repo.setEmergency(src.holding, src.id, on, cap) }
     fun target(months: Int?, amount: Money?) = viewModelScope.launch { repo.setEmergencyTarget(months, amount) }
+    /** R10-4: saves the whole list of purposes after an add, rename, amount change or delete. */
+    fun purposes(list: List<app.trackit.core.wealth.Purpose>) = viewModelScope.launch { repo.setPurposes(list) }
 }
 
 @Composable
 fun EmergencyRoute(vm: EmergencyVm, go: (String) -> Unit, back: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
-    s?.let { EmergencyScreen(it, back, vm::set, vm::target) }
+    s?.let { EmergencyScreen(it, back, vm::set, vm::target, vm::purposes) }
+}
+
+/** R10-1: need against have, with the target marked on the bar. */
+@Composable
+fun NeedHaveBar(plan: app.trackit.core.wealth.EmergencyPlan, modifier: Modifier = Modifier) {
+    val fill = if (plan.surplus) Ink.wealth else Ink.warning
+    val desc = "Have ${Rupees.format(plan.have)}, need ${Rupees.format(plan.target)}"
+    Canvas(modifier.fillMaxWidth().height(22.dp).testTag("em_needbar").semantics { contentDescription = desc }) {
+        val h = 10.dp.toPx()
+        val top = (size.height - h) / 2
+        val r = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
+        drawRoundRect(Ink.surfaceSelected, Offset(0f, top), Size(size.width, h), r)
+        drawRoundRect(fill, Offset(0f, top), Size((size.width * plan.filled).toFloat().coerceAtLeast(0f), h), r)
+        if (plan.target.paise > 0) {
+            val x = (size.width * plan.markerAt).toFloat().coerceIn(1.5f, size.width - 1.5f)
+            drawLine(Ink.text, Offset(x, 0f), Offset(x, size.height), strokeWidth = 3f)
+        }
+    }
 }
 
 @Composable
 fun EmergencyScreen(
     s: EmergencyState, back: () -> Unit, set: (EmergencySource, Boolean, Money?) -> Unit, target: (Int?, Money?) -> Unit,
+    savePurposes: (List<app.trackit.core.wealth.Purpose>) -> Unit = {},
 ) {
     val hidden = s.hide.hideWealth
     fun m(x: Money) = moneyText(x, hidden)
     val e = s.view
+    val plan = s.plan
     var month by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<EmergencySource?>(null) }
     var targetSheet by remember { mutableStateOf(false) }
-    val tint = if (e.covered) Ink.wealth else Ink.warning
-    ScreenFrame(top = { Bar3("Emergency money", back, "What counts, and how it has grown") }) {
+    var purpose by remember { mutableStateOf<Int?>(null) }
+    var reachOpen by remember { mutableStateOf<app.trackit.core.wealth.Reach?>(null) }
+    ScreenFrame(top = { Bar3("Emergency money", back, "What you need, what you have, and how soon you can use it") }) {
         RowsCard(Modifier.testTag("em_top")) {
             Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("You have", style = T.label, color = Ink.textSecondary)
                 FitText(m(e.reachable), T.amountXL, Ink.text, Modifier.fillMaxWidth(), tag = "em_total")
-                Bar(e.fraction, tint, height = 8.dp)
+                NeedHaveBar(plan)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (hidden) "${(e.fraction * 100).toInt()}% of your target"
@@ -396,12 +435,64 @@ fun EmergencyScreen(
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { targetSheet = true }.padding(10.dp).testTag("em_target_change"),
                     )
                 }
-                Text(
-                    if (e.byAmount) "Target set in rupees."
-                    else if (e.monthly.isZero) "Set a monthly budget, or set the target in rupees."
-                    else "Target: ${e.targetMonths} months × ${Rupees.format(e.monthly)} a month.",
-                    style = T.small, color = Ink.textMuted,
-                )
+                // R10-1: the surplus or the shortfall, in rupees.
+                val gap = plan.gap
+                val tint = if (plan.surplus) Ink.wealth else Ink.warning
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 10.dp).testTag("em_gap"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        when {
+                            plan.target.isZero -> "Add a purpose below to set what you need."
+                            plan.surplus && gap.isZero -> "Exactly what you need."
+                            plan.surplus -> "${m(gap)} more than you need"
+                            else -> "${m(-gap)} short of what you need"
+                        },
+                        style = T.labelM, color = tint, modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        // R10-2: how soon the money can be used.
+        Caption("How soon you can use it")
+        RowsCard(Modifier.testTag("em_reach")) {
+            Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val tot = plan.have.paise.coerceAtLeast(1)
+                app.trackit.ui.component.SplitBar(plan.groups.filter { it.second.paise > 0 }.map { it.second.paise.toDouble() / tot to reachTint(it.first) })
+                for ((r, amt) in plan.groups) {
+                    Box(Modifier.testTag("em_reach_${r.name}")) {
+                        Row3(
+                            r.label, r.note, lead = { Box(Modifier.size(12.dp).clip(CircleShape).background(reachTint(r))) },
+                            onClick = { reachOpen = if (reachOpen == r) null else r },
+                        ) { Text(m(amt), style = T.amountS, color = if (amt.isZero) Ink.textMuted else Ink.text, maxLines = 1) }
+                    }
+                    if (reachOpen == r) Column(Modifier.padding(start = 24.dp)) {
+                        val inIt = s.sources.filter { it.on && it.reach == r && it.counted.paise > 0 }
+                        if (inIt.isEmpty()) Text("Nothing counted here.", style = T.small, color = Ink.textMuted, modifier = Modifier.padding(vertical = 6.dp))
+                        for (x in inIt) { Hairline(); Row3(x.name, x.type) { Text(m(x.counted), style = T.amountS, color = Ink.text, maxLines = 1) } }
+                    }
+                }
+            }
+        }
+        // R10-3, R10-4: what the money is for.
+        Caption("What it's for")
+        RowsCard(Modifier.testTag("em_purposes")) {
+            for ((i, pair) in plan.purposes.withIndex()) {
+                val (p, amt) = pair
+                if (i > 0) Hairline()
+                Box(Modifier.testTag("em_purpose_$i")) {
+                    Row3(
+                        p.name, if (p.byMonths) "${p.months} months × ${if (hidden) "••" else Rupees.format(plan.monthly)}" else "Set in rupees",
+                        onClick = { purpose = i },
+                    ) { Text(m(amt), style = T.amountS, color = Ink.text, maxLines = 1); Spacer(Modifier.width(4.dp)); Chev() }
+                }
+            }
+            if (plan.purposes.isNotEmpty()) Hairline()
+            Row3("Add a purpose", "Job loss, medical, anything else", lead = { Tile("plus", Ink.wealth) }, onClick = { purpose = -1 })
+            if (plan.purposes.size > 1) {
+                Hairline()
+                Row3("Total you need", "${plan.purposes.size} purposes") { Text(m(plan.target), style = T.amount, color = Ink.text, maxLines = 1) }
             }
         }
         if (s.history.size >= 2) {
@@ -419,7 +510,7 @@ fun EmergencyScreen(
                             prev?.let { p -> val d = pick.second - p; (if (d.isNegative) "−" else "+") + moneyText(if (d.isNegative) -d else d, hidden) + " on the month before" },
                             onClear = { month = null },
                         )
-                    } else Text("What the money counted below was worth at each month end. The dashed line is your target.", style = T.small, color = Ink.textMuted)
+                    } else Text("What the money counted below was worth at each month end, from when you had it. The dashed line is your target.", style = T.small, color = Ink.textMuted)
                 }
             }
         }
@@ -439,6 +530,61 @@ fun EmergencyScreen(
     }
     editing?.let { x -> PartDialog(x, { cap -> set(x, true, cap); editing = null }, { editing = null }) }
     if (targetSheet) TargetDialog(e, { mo, amt -> target(mo, amt); targetSheet = false }, { targetSheet = false })
+    purpose?.let { i ->
+        val list = s.purposes
+        PurposeDialog(
+            list.getOrNull(i), plan.monthly,
+            onSave = { p -> savePurposes(if (i in list.indices) list.mapIndexed { j, x -> if (j == i) p else x } else list + p); purpose = null },
+            onDelete = if (i in list.indices) ({ savePurposes(list.filterIndexed { j, _ -> j != i }); purpose = null }) else null,
+            onDismiss = { purpose = null },
+        )
+    }
+}
+
+fun reachTint(r: app.trackit.core.wealth.Reach): Color = when (r) {
+    app.trackit.core.wealth.Reach.READY_NOW -> Ink.wealth
+    app.trackit.core.wealth.Reach.SOON -> Color(0xFF7FA7F5)
+    app.trackit.core.wealth.Reach.LOCKED -> Ink.textMuted
+}
+
+/** R10-4: add, rename, re-amount or delete one purpose. */
+@Composable
+private fun PurposeDialog(
+    p: app.trackit.core.wealth.Purpose?, monthly: Money, onSave: (app.trackit.core.wealth.Purpose) -> Unit, onDelete: (() -> Unit)?, onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(p?.name ?: "") }
+    var byAmount by remember { mutableStateOf(p?.byMonths != true && (p != null || monthly.isZero)) }
+    var months by remember { mutableStateOf(p?.months ?: 6) }
+    var text by remember { mutableStateOf(p?.amount?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "") }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp).testTag("em_purpose_dialog"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (p == null) "New purpose" else "Edit purpose", style = T.titleS, color = Ink.text)
+            InkField(name, { name = it.take(40) }, "e.g. Medical, Job loss", Modifier.testTag("em_purpose_name"))
+            Segmented(listOf("Months of spending", "Amount in ₹"), if (byAmount) 1 else 0, { byAmount = it == 1 }, Modifier.testTag("em_purpose_mode"))
+            if (byAmount) {
+                InkField(text, { text = IndianGrouping.clean(it) }, "e.g. 1,00,000", Modifier.testTag("em_purpose_amount"), keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (n in listOf(1, 3, 6, 9, 12)) {
+                        val sel = months == n
+                        Text(
+                            "$n", style = T.labelM, color = if (sel) Ink.onWealth else Ink.text,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) Ink.wealth else Ink.surface).clickable(role = Role.Button) { months = n }
+                                .padding(horizontal = 14.dp, vertical = 10.dp).testTag("em_purpose_months_$n"),
+                        )
+                    }
+                }
+                Text(if (monthly.isZero) "Set a monthly budget first, or use an amount in rupees." else "$months × ${Rupees.format(monthly)} = ${Rupees.format(monthly * months)}", style = T.label, color = Ink.textSecondary)
+            }
+            val amount = Money.parsePositive(text)
+            val ok = name.isNotBlank() && (if (byAmount) amount != null else !monthly.isZero)
+            PrimaryButton(
+                "Save", { onSave(if (byAmount) app.trackit.core.wealth.Purpose(name.trim(), amount = amount) else app.trackit.core.wealth.Purpose(name.trim(), months = months)) },
+                Modifier.testTag("em_purpose_save"), enabled = ok,
+            )
+            if (onDelete != null) app.trackit.ui.component.SecondaryButton("Delete this purpose", onDelete, Modifier.fillMaxWidth().testTag("em_purpose_delete"), color = Ink.warning)
+        }
+    }
 }
 
 @Composable
@@ -481,7 +627,8 @@ private fun TargetDialog(e: Emergency, onSave: (Int?, Money?) -> Unit, onDismiss
     var text by remember { mutableStateOf(e.targetAmount?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "") }
     Dialog(onDismissRequest = onDismiss) {
         Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp).testTag("em_target_dialog"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Emergency target", style = T.titleS, color = Ink.text)
+            Text("Set one total target", style = T.titleS, color = Ink.text)
+            Text("This replaces the purposes with one amount. You can split it again under What it's for.", style = T.small, color = Ink.textMuted)
             Segmented(listOf("Months of spending", "Amount in ₹"), if (byAmount) 1 else 0, { byAmount = it == 1 }, Modifier.testTag("em_target_mode"))
             if (byAmount) {
                 InkField(text, { text = IndianGrouping.clean(it) }, "e.g. 3,60,000", Modifier.testTag("em_target_amount"), keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))

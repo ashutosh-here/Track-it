@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit
 class PostDueWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         applicationContext.container.repo.postDueRecurring()
+        // R10-9: goals reached and goal reminders.
+        app.trackit.sms.Notifier.goals(applicationContext, applicationContext.container.repo)
         return Result.success()
     }
 

@@ -155,6 +155,8 @@ data class EmergencySource(
     val holding: Boolean, val id: Long, val name: String, val type: String, val value: Money?, val on: Boolean,
     /** Part counted, when the owner set one; null means all of it. */
     val cap: Money?,
+    /** R10-2: how soon it can be used. Bank accounts, the wallet and cash are ready now. */
+    val reach: app.trackit.core.wealth.Reach = app.trackit.core.wealth.Reach.READY_NOW,
 ) {
     val counted: Money get() = if (!on || value == null) Money.ZERO else cap?.let { if (it < value) it else value } ?: value
 }
@@ -172,7 +174,11 @@ fun Repo.emergencySourcesNow(): List<EmergencySource> {
     for (h in db.wealth().holdings()) {
         if (h.archived) continue
         val last = values[h.id]?.maxByOrNull { it.date }
-        out += EmergencySource(true, h.id, h.name, types[h.assetTypeId]?.name ?: "Other", last?.let { Money(it.valuePaise) }, h.reachable, h.emergencyPaise?.let(::Money))
+        val tn = types[h.assetTypeId]?.name ?: "Other"
+        out += EmergencySource(
+            true, h.id, h.name, tn, last?.let { Money(it.valuePaise) }, h.reachable, h.emergencyPaise?.let(::Money),
+            app.trackit.core.wealth.Reach.of(h.reachDays(tn), Liquidity.penalty(tn)),
+        )
     }
     return out.sortedWith(compareByDescending<EmergencySource> { it.on }.thenByDescending { it.counted.paise }.thenByDescending { it.value?.paise ?: -1L })
 }
@@ -195,7 +201,10 @@ suspend fun Repo.emergencyHistory(months: Int = 12): List<Pair<LocalDate, Money>
     val src = emergencySourcesNow().filter { it.on }
     val holdIds = src.filter { it.holding }.associateBy { it.id }
     val accIds = src.filter { !it.holding }.associateBy { it.id }
-    val pts = WealthMath.opening(db.wealth().values().filter { it.holdingId in holdIds }.map { ValuePoint(it.holdingId, LocalDate.parse(it.date), Money(it.valuePaise), Money(it.addedPaise)) })
+    // R10-5: a holding counts only from the day it existed (its start date, or its first value), never copied back.
+    val pts = db.wealth().values().filter { it.holdingId in holdIds }.map { ValuePoint(it.holdingId, LocalDate.parse(it.date), Money(it.valuePaise), Money(it.addedPaise)) }
+    val started = db.wealth().holdings().filter { it.id in holdIds }
+        .mapNotNull { h -> h.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { h.id to it } }.toMap()
     val txnAcc = db.txns().all().associate { it.id to (it.accountId ?: it.toAccountId) }
     val readings = HashMap<Long, MutableList<Pair<Long, Long>>>()
     for (r in db.sms().all()) {
@@ -212,7 +221,7 @@ suspend fun Repo.emergencyHistory(months: Int = 12): List<Pair<LocalDate, Money>
     dates.map { d ->
         val end = clock.millis(d.plusDays(1).atStartOfDay())
         var total = 0L
-        for ((id, v) in WealthMath.valuesOn(pts, d)) {
+        for ((id, v) in app.trackit.core.wealth.EmergencyPlan.valuesFrom(pts, started, d)) {
             val cap = holdIds[id]?.cap?.paise
             total += if (cap != null) minOf(cap, v.paise) else v.paise
         }
@@ -259,7 +268,8 @@ fun Repo.emergencyNow(settings: Map<String, String>): app.trackit.core.wealth.Em
     val average = app.trackit.core.wealth.WealthView.averageMonthlySpend(byMonth, today)
     val monthly = monthlyBase(settings, today, average)
     val months = settings[Settings.EMERGENCY_MONTHS]?.toIntOrNull() ?: 6
-    val target = settings[Settings.EMERGENCY_TARGET]?.toLongOrNull()?.takeIf { it > 0 }?.let(::Money)
+    // R10-3: the purposes, when set, make the target; otherwise the round 7 target stands.
+    val target = purposeTarget(settings, monthly) ?: settings[Settings.EMERGENCY_TARGET]?.toLongOrNull()?.takeIf { it > 0 }?.let(::Money)
     val reach = emergencySourcesNow().fold(Money.ZERO) { a, x -> a + x.counted }
     return app.trackit.core.wealth.Emergency(reach, monthly, months, target)
 }
@@ -268,6 +278,7 @@ suspend fun Repo.emergencyView(): app.trackit.core.wealth.Emergency = r7io { eme
 
 /** Sets the target as months of spending (clears a rupee target) or as an amount in rupees (R7-22). */
 suspend fun Repo.setEmergencyTarget(months: Int?, amount: Money?) = r7io {
+    db.settings().remove(Settings.EMERGENCY_PURPOSES)
     if (amount != null && amount.paise > 0) db.settings().put(SettingEntity(Settings.EMERGENCY_TARGET, amount.paise.toString()))
     else db.settings().remove(Settings.EMERGENCY_TARGET)
     if (months != null) db.settings().put(SettingEntity(Settings.EMERGENCY_MONTHS, months.toString()))

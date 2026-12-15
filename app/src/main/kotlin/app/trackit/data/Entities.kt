@@ -313,3 +313,48 @@ data class NetWorthSnapshotEntity(
     @PrimaryKey val date: String,
     val paise: Long,
 )
+
+
+/**
+ * R10-6..R10-11: a goal sets aside part of money already held in a bank account, the cash wallet ([holding] false,
+ * [sourceId] the account) or a holding ([holding] true). It is an earmark, never a separate pot, so net worth is
+ * unchanged. What is set aside is the sum of its [GoalStepEntity] rows. An optional repeating amount follows the same
+ * schedule fields as repeating items ([unit], [step], [dayOfMonth], [startDate]).
+ */
+@Entity(tableName = "goal")
+data class GoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val targetPaise: Long,
+    val targetDate: String? = null,
+    val holding: Boolean = false,
+    val sourceId: Long? = null,
+    val repeatPaise: Long? = null,
+    val unit: String = "MONTH",
+    val step: Int = 1,
+    val dayOfMonth: Int = 1,
+    val startDate: String? = null,
+    /** Reminders for this goal (R10-9b): on or off, and the day of the month they come. Null day: the repeat day. */
+    val remind: Boolean = true,
+    val remindDay: Int? = null,
+    /** The reached notification was sent; cleared when the goal drops below its target again. */
+    val reachedTold: Boolean = false,
+    val note: String = "",
+    val createdAt: Long = 0,
+)
+
+/** One change to what a goal has set aside: the opening amount, a repeating step on [due], or one by hand. */
+@Entity(
+    tableName = "goal_step",
+    foreignKeys = [ForeignKey(GoalEntity::class, ["id"], ["goalId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["goalId", "due"], unique = true)],
+)
+data class GoalStepEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val date: String,
+    val amountPaise: Long,
+    /** START, REPEAT or HAND. */
+    val kind: String,
+    val due: String? = null,
+)

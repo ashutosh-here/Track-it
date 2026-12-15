@@ -288,3 +288,19 @@ interface SnapshotDao {
 
 /** R5-8: a payee and how often it was used. */
 data class PayeeCount(val name: String, val n: Int)
+
+/** R10-6..R10-11: goals and what each has set aside. */
+@Dao
+interface GoalDao {
+    @Query("SELECT * FROM goal ORDER BY createdAt, id") fun all(): List<GoalEntity>
+    @Query("SELECT * FROM goal ORDER BY createdAt, id") fun observeAll(): Flow<List<GoalEntity>>
+    @Query("SELECT * FROM goal WHERE id = :id") fun get(id: Long): GoalEntity?
+    @Insert fun insert(g: GoalEntity): Long
+    @Update fun update(g: GoalEntity)
+    @Query("DELETE FROM goal WHERE id = :id") fun delete(id: Long)
+    @Query("SELECT * FROM goal_step ORDER BY date, id") fun steps(): List<GoalStepEntity>
+    @Query("SELECT * FROM goal_step ORDER BY date, id") fun observeSteps(): Flow<List<GoalStepEntity>>
+    @Query("SELECT * FROM goal_step WHERE goalId = :goalId ORDER BY date, id") fun stepsOf(goalId: Long): List<GoalStepEntity>
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) fun addStep(s: GoalStepEntity): Long
+    @Query("DELETE FROM goal_step WHERE goalId = :goalId") fun deleteSteps(goalId: Long)
+}

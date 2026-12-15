@@ -11,9 +11,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TxnEntity::class, TxnTagEntity::class, SmsRecordEntity::class, PayeeRuleEntity::class,
         PlanMonthEntity::class, RecurringEntity::class, RecurringTagEntity::class,
         AssetTypeEntity::class, HoldingEntity::class, HoldingValueEntity::class, SettingEntity::class, LinkRuleEntity::class,
-        NetWorthSnapshotEntity::class, WealthPostingEntity::class,
+        NetWorthSnapshotEntity::class, WealthPostingEntity::class, GoalEntity::class, GoalStepEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class TrackitDb : RoomDatabase() {
@@ -29,8 +29,18 @@ abstract class TrackitDb : RoomDatabase() {
     abstract fun wealth(): WealthDao
     abstract fun links(): LinkDao
     abstract fun snapshots(): SnapshotDao
+    abstract fun goals(): GoalDao
 
     companion object {
+        /** Round 10 (R10-6..R10-11): goals. Only adds; nothing is dropped. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `goal` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `targetPaise` INTEGER NOT NULL, `targetDate` TEXT, `holding` INTEGER NOT NULL, `sourceId` INTEGER, `repeatPaise` INTEGER, `unit` TEXT NOT NULL, `step` INTEGER NOT NULL, `dayOfMonth` INTEGER NOT NULL, `startDate` TEXT, `remind` INTEGER NOT NULL, `remindDay` INTEGER, `reachedTold` INTEGER NOT NULL, `note` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `goal_step` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `date` TEXT NOT NULL, `amountPaise` INTEGER NOT NULL, `kind` TEXT NOT NULL, `due` TEXT, FOREIGN KEY(`goalId`) REFERENCES `goal`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_goal_step_goalId_due` ON `goal_step` (`goalId`, `due`)")
+            }
+        }
+
         /** Round 7 (R7-2..R7-7, R7-14, R7-17). Only adds; nothing is dropped. */
         /** Payroll items (EPF, VPF, NPS) start as cut from salary (R7-7). Used on update and on restoring an older backup. */
         const val MIGRATION_4_5_PAYROLL = "UPDATE `recurring` SET `paidFrom` = 'SALARY' WHERE `kind` = 'INVESTMENT' AND `holdingId` IN (SELECT h.`id` FROM `holding` h JOIN `asset_type` t ON t.`id` = h.`assetTypeId` WHERE lower(t.`name`) LIKE '%epf%' OR lower(t.`name`) LIKE '%vpf%' OR lower(t.`name`) LIKE '%nps%' OR lower(t.`name`) LIKE '%provident%')"

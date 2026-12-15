@@ -36,6 +36,12 @@ import app.trackit.data.Settings
 import app.trackit.data.recordSnapshot
 import app.trackit.ui.component.Tab
 import app.trackit.ui.screen.AccountsRoute
+import app.trackit.ui.screen.GoalEditRoute
+import app.trackit.ui.screen.GoalEditVm
+import app.trackit.ui.screen.GoalRoute
+import app.trackit.ui.screen.GoalVm
+import app.trackit.ui.screen.GoalsRoute
+import app.trackit.ui.screen.GoalsVm
 import app.trackit.ui.screen.AccountsVm
 import app.trackit.ui.screen.AddRoute
 import app.trackit.ui.screen.AddVm
@@ -89,6 +95,7 @@ fun NavHostController.tab(t: Tab) {
 @Composable
 fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
     var start by remember { mutableStateOf<String?>(null) }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(Unit) {
         c.repo.seedIfEmpty()
         c.repo.postDueRecurring()
@@ -97,6 +104,8 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
         // are already in the import stop counting as new.
         runCatching { c.repo.backfillHistory() }
         runCatching { c.repo.relinkImported() }
+        // R10-7b, R10-9: goal amounts due while the app was closed, then a goal just reached or its monthly reminder.
+        runCatching { app.trackit.sms.Notifier.goals(appCtx, c.repo) }
         // R3-17: All time starts at the first record.
         runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.repo.db.txns().firstAt() }?.let { app.trackit.core.period.Period.earliest = c.repo.dateTime(it).toLocalDate() } }
         start = if (c.repo.setting(Settings.ONBOARDED) == "1") Routes.HOME else Routes.WELCOME
@@ -139,6 +148,20 @@ fun TrackitNav(c: AppContainer, open: String? = null, opened: () -> Unit = {}) {
             composable(Routes.RESTORE_NEEDS) { RestoreNeedsRoute(viewModel { RestoreNeedsVm(repo) }, go, back) }
             composable(Routes.WEALTH_DETAIL) { WealthDetailRoute(viewModel { WealthDetailVm(repo) }, go, back) }
             composable(Routes.EMERGENCY) { EmergencyRoute(viewModel { EmergencyVm(repo) }, go, back) }
+            composable(Routes.GOALS) { GoalsRoute(viewModel { GoalsVm(repo) }, go, back) }
+            composable(Routes.GOAL, arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = 0L })) { e ->
+                val id = e.arguments?.getLong("id") ?: 0L
+                val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+                GoalRoute(viewModel(key = "goal$id") { GoalVm(repo, id, ctx) }, go, back)
+            }
+            composable(Routes.GOAL_EDIT, arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = 0L })) { e ->
+                val id = e.arguments?.getLong("id") ?: 0L
+                val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+                // After a delete, leave both the form and the goal it came from.
+                GoalEditRoute(viewModel(key = "goaledit$id") { GoalEditVm(repo, id, ctx) }, back) {
+                    onMain { if (!nav.popBackStack(Routes.WEALTH, false)) nav.navigate(Routes.WEALTH) }
+                }
+            }
             composable(Routes.SEARCH, arguments = listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" })) { e ->
                 val q = e.arguments?.getString("q").orEmpty()
                 SearchRoute(viewModel { SearchVm(repo, q) }, go, back)

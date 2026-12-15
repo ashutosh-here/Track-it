@@ -72,6 +72,8 @@ object RestoreFix {
         "category" -> "categories"
         "tag" -> "tags"
         "asset_type" -> "wealth types"
+        "goal" -> "goals"
+        "goal_step" -> "goal savings"
         else -> table.replace('_', ' ')
     }
 }

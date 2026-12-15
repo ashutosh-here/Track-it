@@ -34,7 +34,7 @@ class MigrationTest {
         // Room checks the upgraded tables against version 3 exactly.
         helper.runMigrationsAndValidate(name, 3, true, TrackitDb.MIGRATION_2_3).close()
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext<Application>(), TrackitDb::class.java, name)
-            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5).allowMainThreadQueries().build()
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5, TrackitDb.MIGRATION_5_6).allowMainThreadQueries().build()
         try {
             assertEquals("Green Leaf", db.txns().all().single().payee)
             assertEquals("", db.categories().all().single().icon)
@@ -58,7 +58,7 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate(n, 4, true, TrackitDb.MIGRATION_3_4).close()
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext<Application>(), TrackitDb::class.java, n)
-            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5).allowMainThreadQueries().build()
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5, TrackitDb.MIGRATION_5_6).allowMainThreadQueries().build()
         try {
             assertEquals("Green Leaf", db.txns().all().single().payee)
             val a = db.accounts().all().single()
@@ -83,7 +83,7 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate(n, 5, true, TrackitDb.MIGRATION_4_5).close()
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext<Application>(), TrackitDb::class.java, n)
-            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5).allowMainThreadQueries().build()
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5, TrackitDb.MIGRATION_5_6).allowMainThreadQueries().build()
         try {
             assertEquals(2, db.wealth().holdings().size)
             val h = db.wealth().holding(1)!!
@@ -94,6 +94,30 @@ class MigrationTest {
             assertEquals("BANK", rec[2]!!.paidFrom)
             assertEquals(null, db.accounts().all().single().emergencyPaise)
             assertEquals(0, db.wealth().postings().size)
+        } finally {
+            db.close()
+        }
+    }
+
+    /** R10-11c: round 10 adds goals; every row of a version 5 database (0.1.93) stays and there are no goals yet. */
+    @Test fun fiveToSixKeepsDataAndAddsGoals() {
+        val n = "migration-test-56"
+        helper.createDatabase(n, 5).apply {
+            execSQL("INSERT INTO account (id, name, bank, kind, last4, includeInNetWorth, archived, emergency, aliasKeys) VALUES (1, 'Salary account', 'Sample Bank', 'BANK', '6630', 1, 0, 1, '')")
+            execSQL("INSERT INTO setting (`key`, value) VALUES ('emergency_months', '6')")
+            close()
+        }
+        helper.runMigrationsAndValidate(n, 6, true, TrackitDb.MIGRATION_5_6).close()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext<Application>(), TrackitDb::class.java, n)
+            .addMigrations(TrackitDb.MIGRATION_2_3, TrackitDb.MIGRATION_3_4, TrackitDb.MIGRATION_4_5, TrackitDb.MIGRATION_5_6).allowMainThreadQueries().build()
+        try {
+            assertEquals("Salary account", db.accounts().all().single().name)
+            assertEquals(0, db.goals().all().size)
+            val id = db.goals().insert(app.trackit.data.GoalEntity(name = "Sample goal", targetPaise = 5_000_000, sourceId = 1))
+            db.goals().addStep(app.trackit.data.GoalStepEntity(goalId = id, date = "2026-12-15", amountPaise = 1_000_000, kind = "START"))
+            assertEquals(1, db.goals().steps().size)
+            db.goals().delete(id)
+            assertEquals(0, db.goals().steps().size)
         } finally {
             db.close()
         }

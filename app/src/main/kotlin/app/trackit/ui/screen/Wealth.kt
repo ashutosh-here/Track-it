@@ -92,6 +92,10 @@ import app.trackit.data.AssetTypeEntity
 import app.trackit.data.HoldingEntity
 import app.trackit.data.RecurringKind
 import app.trackit.data.Repo
+import app.trackit.data.goals
+import app.trackit.data.observeGoalSteps
+import app.trackit.data.observeGoals
+import app.trackit.data.wealthItems
 import app.trackit.data.Settings
 import app.trackit.ui.component.Amount
 import app.trackit.ui.component.BottomBar
@@ -178,6 +182,8 @@ data class WealthState(
     val budgetBase: Boolean,
     /** R7-9: how many items still need details after a restore. */
     val restoreNeeds: Int = 0,
+    /** R10-10: every goal, for the Goals section. */
+    val goals: List<app.trackit.data.GoalView> = emptyList(),
 )
 
 /** Wealth (R3-24, R3-25, R3-31): net worth with its history, bank accounts and cash, investments by type, emergency money. */
@@ -192,7 +198,7 @@ class WealthVm(val repo: Repo) : ViewModel() {
         period,
         combine(repo.observeHoldings(), repo.observeAssetTypes(), repo.observeHoldingValues()) { h, t, v -> Triple(h, t, v) },
         repo.observeAccounts(),
-        combine(repo.observeSettings(), repo.observeRecurring(), spend) { s, r, sp -> Triple(s, r, sp) },
+        combine(repo.observeSettings(), repo.observeRecurring(), spend, repo.observeGoals(), repo.observeGoalSteps()) { s, r, sp, _, _ -> Triple(s, r, sp) },
         repo.observeSnapshots(),
     ) { p, hv, accounts, srs, snaps -> Quad5(p, hv, accounts, srs, snaps) }.mapLatest { (p, hv, accounts, srs, snaps) ->
         val (holdings, types, values) = hv
@@ -218,7 +224,8 @@ class WealthVm(val repo: Repo) : ViewModel() {
         val essential = withContext(Dispatchers.IO) { repo.monthlyBase(settings, today, average) }
         val months = settings[Settings.EMERGENCY_MONTHS]?.toIntOrNull() ?: 6
         val base = WealthView.of(infos, WealthScreenMath.points(values), range, balances, balances, essential, months)
-        val target = settings[Settings.EMERGENCY_TARGET]?.toLongOrNull()?.takeIf { it > 0 }?.let(::Money)
+        // R10-3: the target is the sum of the purposes when there are any.
+        val target = app.trackit.data.purposeTarget(settings, essential) ?: settings[Settings.EMERGENCY_TARGET]?.toLongOrNull()?.takeIf { it > 0 }?.let(::Money)
         val view = base.copy(emergency = base.emergency.copy(reachable = repo.emergencyMoney() ?: Money.ZERO, targetAmount = target))
         val sips = rec.map { it.rule }.filter { it.kind == RecurringKind.INVESTMENT && it.holdingId != null && !it.paused }.groupBy { it.holdingId!! }
         val typeOf = types.associateBy { it.id }
@@ -246,7 +253,8 @@ class WealthVm(val repo: Repo) : ViewModel() {
             }
             BankRow(a.id, Lookups.accountName(a), if (a.id == cashId) "Cash" else a.bank, amount, src + if (!a.includeInNetWorth) " · not counted" else "", a.emergency, a.id == cashId, a.includeInNetWorth)
         }.sortedWith(compareBy<BankRow> { it.cash }.thenByDescending { it.amount?.paise ?: -1L })
-        val totalHold = view.lines.fold(Money.ZERO) { a, l -> a + l.end }
+        // R10-14: one base for every share, here and on the detail screen: all wealth (bank, cash and investments).
+        val totalHold = Money(repo.wealthItems().sumOf { it.value.paise })
         val typeRows = view.lines.groupBy { it.info.type }.map { (t, l) ->
             val amt = l.fold(Money.ZERO) { a, x -> a + x.end }
             TypeRow(
@@ -266,7 +274,7 @@ class WealthVm(val repo: Repo) : ViewModel() {
         }
         val budgetBase = settings[Settings.ESSENTIAL_MONTHLY] != null || essential != average
         WealthState(p, today, line.from ?: range.from, view, infos.isNotEmpty(), netWorth, line, banks, typeRows, pct, budgetBase,
-            app.trackit.data.parseRestoreNeeds(settings[Settings.RESTORE_NEEDS]).count { it.kind != "info" })
+            app.trackit.data.parseRestoreNeeds(settings[Settings.RESTORE_NEEDS]).count { it.kind != "info" }, repo.goals())
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun period(p: Period?) { period.value = p }
@@ -331,7 +339,7 @@ fun WealthScreen(
                         "Net worth · " + periodText.lowercase() + if (partial) " · not complete" else "",
                         style = T.label, color = Ink.textSecondary, modifier = Modifier.weight(1f).testTag("net_worth_label"), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    IconBtn("arrowr", "Where your net worth comes from", { go(Routes.NET_WORTH) }, Modifier.testTag("net_worth_sources"), bg = Ink.surfaceRaised)
+                    IconBtn("arrowr", "See every type of your wealth", { go(Routes.WEALTH_DETAIL) }, Modifier.testTag("net_worth_sources"), bg = Ink.surfaceRaised)
                 }
                 FitText(if (hidden) (s.growthPct ?: "••••") else Rupees.format(s.netWorth), T.amountXL, Ink.text, Modifier.fillMaxWidth().testTag("net-worth"))
                 if (hidden) Text(if (s.growthPct != null) "growth in this period" else "growth shows after a few weeks", style = T.label, color = Ink.textMuted)
@@ -388,7 +396,7 @@ fun WealthScreen(
             }
         }
         if (s.types.isNotEmpty()) {
-            Caption("Investments")
+            Caption("Investments · % of all wealth")
             RowsCard(Modifier.testTag("investment_rows")) {
                 RowsOf(s.types) { t ->
                     Row3(
@@ -413,6 +421,7 @@ fun WealthScreen(
         }
         // R7-13: the card opens the detail of what counts as emergency money.
         EmergencyCard(s, hidden, onClick = { go(Routes.EMERGENCY) })
+        GoalsSection(s.goals, hidden, go)
         if (s.restoreNeeds > 0) RowsCard(Modifier.testTag("wealth_restore_needs")) {
             Row3("${s.restoreNeeds} ${if (s.restoreNeeds == 1) "item needs" else "items need"} details", "From your restored backup", onClick = { go(Routes.RESTORE_NEEDS) }) { Chev() }
         }

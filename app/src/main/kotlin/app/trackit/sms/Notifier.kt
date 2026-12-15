@@ -19,6 +19,9 @@ import app.trackit.data.NoteKind
 import app.trackit.data.Settings
 import app.trackit.data.SmsInbox
 import app.trackit.data.TxnNote
+import app.trackit.data.postDueGoals
+import app.trackit.data.takeGoalReminders
+import app.trackit.data.takeReachedGoals
 import app.trackit.ui.screen.Routes
 import kotlinx.coroutines.flow.first
 
@@ -27,6 +30,7 @@ object Notifier {
     private const val BACKUP = "backup"
     private const val TXN = "txn"
     private const val REMIND = "remind"
+    private const val GOALS = "goals"
     private const val GROUP = "app.trackit.TXNS"
     private const val SUMMARY_ID = 3
     const val TAG = "txn"
@@ -38,6 +42,7 @@ object Notifier {
         nm.createNotificationChannel(NotificationChannel(TXN, "Each transaction found", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(BACKUP, "Backup problems", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(REMIND, "Monthly value reminder", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(GOALS, "Goals reached and goal reminders", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     private fun allowed(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
@@ -63,6 +68,44 @@ object Notifier {
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(1, note) }
     }
+
+    /** R10-9a: a goal reached its target. */
+    fun goalReached(ctx: Context, goalId: Long, name: String, target: Money) {
+        if (!allowed(ctx)) return
+        val note = NotificationCompat.Builder(ctx, GOALS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Goal reached: $name")
+            .setContentText("You've set aside ${Rupees.format(target)}. You can spend it now.")
+            .setContentIntent(open(ctx, Routes.goal(goalId)))
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(GOAL_BASE + goalId.toInt(), note) }
+    }
+
+    /** R10-9b: a goal's monthly reminder, with what is set aside and what is left. */
+    fun goalReminder(ctx: Context, goalId: Long, name: String, saved: Money, target: Money) {
+        if (!allowed(ctx)) return
+        val left = target - saved
+        val note = NotificationCompat.Builder(ctx, GOALS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("$name: ${Rupees.format(if (left.isNegative) Money.ZERO else left)} to go")
+            .setContentText("${Rupees.format(saved)} of ${Rupees.format(target)} set aside. Tap to add to it or change the reminder.")
+            .setContentIntent(open(ctx, Routes.goal(goalId)))
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(GOAL_BASE + 50_000 + goalId.toInt(), note) }
+    }
+
+    /** Posts due goal amounts, then tells about goals reached and reminders due. Used by the worker and at start. */
+    suspend fun goals(ctx: Context, repo: app.trackit.data.Repo) {
+        runCatching {
+            repo.postDueGoals()
+            for (v in repo.takeReachedGoals()) goalReached(ctx, v.id, v.goal.name, Money(v.goal.targetPaise))
+            for (v in repo.takeGoalReminders()) goalReminder(ctx, v.id, v.goal.name, v.saved, Money(v.goal.targetPaise))
+        }
+    }
+
+    const val GOAL_BASE = 100_000
 
     /** WL-4: monthly nudge to update what holdings are worth. */
     fun valueReminder(ctx: Context, holdings: Int) {
