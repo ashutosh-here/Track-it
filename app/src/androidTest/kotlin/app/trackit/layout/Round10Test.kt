@@ -524,7 +524,7 @@ class Round10Test {
         item("R10-16a", "The day picker offers the 29th, 30th and 31st, and the 31st is the last day in Feb and Apr",
             dayLabels.all { has(it) } && DayRule.dateIn(YearMonth.of(2027, 2), 31) == LocalDate.of(2027, 2, 28) && DayRule.dateIn(YearMonth.of(2027, 4), 31) == LocalDate.of(2027, 4, 30), seen())
         item("R10-16b", "It offers the first and the last day of the month",
-            has("1st (first day)") && has("last day") && DayRule.dateIn(YearMonth.of(2028, 2), DayRule.LAST_DAY) == LocalDate.of(2028, 2, 29) && DayRule.dateIn(YearMonth.of(2027, 5), 1) == LocalDate.of(2027, 5, 1), seen())
+            has("first day (1st)") && has("last day") && DayRule.dateIn(YearMonth.of(2028, 2), DayRule.LAST_DAY) == LocalDate.of(2028, 2, 29) && DayRule.dateIn(YearMonth.of(2027, 5), 1) == LocalDate.of(2027, 5, 1), seen())
         // May 2027 ends on a Monday? No: 31 May 2027 is a Monday; Jan 2027 ends on a Sunday, so its last working day is Fri 29 Jan.
         item("R10-16c", "It offers the first and last working day, skipping weekends",
             has("first working day") && has("last working day") && DayRule.dateIn(YearMonth.of(2027, 1), DayRule.LAST_WORKING) == LocalDate.of(2027, 1, 29) &&

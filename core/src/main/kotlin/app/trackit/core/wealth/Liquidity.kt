@@ -12,18 +12,23 @@ object Liquidity {
     /** A group on the Wealth detail screen. */
     enum class Group(val label: String, val note: String) {
         SAME_DAY("Same day", "Bank, cash, deposits"),
-        NEXT_DAY("Next day", "Liquid funds, stocks, ETFs"),
+        NEXT_DAY("Next working day", "Liquid and ultra short funds, stocks, ETFs"),
         FEW_DAYS("2 to 3 days", "Other mutual funds"),
         WEEK_PLUS("A week or more", "Gold, property, money lent"),
         LOCKED("Locked", "PPF, EPF, NPS"),
     }
 
-    /** The usual days for a type of holding, from its name (R7-17). */
-    fun defaultDays(typeName: String): Int {
+    /**
+     * The usual days for a holding, from its type's name and its own name (R7-17). R11-13: liquid, overnight, money
+     * market and ultra short funds pay out the next working day, whatever type they are filed under.
+     */
+    fun defaultDays(typeName: String, holdingName: String = ""): Int {
         val t = typeName.lowercase()
+        val n = holdingName.lowercase()
+        val quick = listOf("liquid", "overnight", "ultra short", "ultra-short", "ultrashort", "money market")
         return when {
             listOf("ppf", "epf", "vpf", "nps", "pension", "provident", "sukanya", "ssy").any { it in t } -> LOCKED
-            "liquid" in t -> 1
+            quick.any { it in t || it in n } -> 1
             "stock" in t || "share" in t || "etf" in t || "equity" in t -> 1
             "mutual" in t || "fund" in t || "sip" in t -> 3
             "fixed deposit" in t || t == "fd" || "recurring deposit" in t || t == "rd" || "savings" in t || "cash" in t || "bank" in t -> 0
@@ -52,7 +57,7 @@ object Liquidity {
     fun label(days: Int, penalty: Boolean = false): String = when {
         days == LOCKED -> "Locked"
         days <= 0 -> "Same day" + if (penalty) ", with a penalty" else ""
-        days == 1 -> "Next day"
+        days == 1 -> "Next working day"
         else -> "$days days"
     }
 

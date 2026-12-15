@@ -1,0 +1,37 @@
+R11-1	The wealth detail no longer has the "Where your net worth comes from" block
+R11-2a	In the wealth detail, a bank account row opens that account's edit sheet
+R11-2b	The Cash row opens the cash edit sheet; a holding row still opens that holding
+R11-3a	The bank edit sheet shows the same balance as the Wealth list
+R11-3b	A balance typed in the edit sheet is what the list shows from then on, marked by hand, with later money in and out on top
+R11-3c	Money already inside a bank message's balance is not added again when the other side of the move arrives later
+R11-3d	A re-sent old bank alert does not change the balance
+R11-3e	A message for an older day does not replace a newer balance
+R11-4a	New goal: a Remind me checkbox with the day of the reminder
+R11-4b	New goal: a separate "Alert me when I reach this goal" checkbox
+R11-4c	With the reached alert off, reaching the goal sends nothing; with it on, one notification
+R11-4d	Both can be changed later on the goal
+R11-5a	Every wealth type in the pie, its legend and the bars has its own colour, no two alike
+R11-5b	A type the owner adds also gets a colour no other type has
+R11-6a	One bank can be marked as the salary account; marking another moves the mark
+R11-6b	Salary is set as amount, day and bank, and posts into the salary account on that day
+R11-6c	A salary bank message near the day links to the salary entry instead of adding a second one, also on the 30th for a last-working-day salary
+R11-7a	A spend with no account comes out of the salary account
+R11-7b	An overspend month lowers the salary account and net worth by exactly what was spent
+R11-8a	The Wealth tab ends with a ledger: each plus and minus with its reason and account
+R11-8b	The ledger's lines add up exactly to the change in net worth over the period shown
+R11-8c	Randomised check: each account's balance equals its opening balance plus its ledger lines, and net worth's change equals all lines, to the paisa
+R11-8d	Tapping a ledger line opens the transaction, holding or account behind it
+R11-9a	Every repeating item can be skipped for a date range picked on a calendar
+R11-9b	A goal's set-aside can be skipped for a date range
+R11-9c	Skipped instalments post nothing and start again after the end date
+R11-9d	The skip shows on the item and can be removed
+R11-10	Holdings entered today do not make the net worth chart jump, also after restoring a 0.1.94 backup
+R11-11a	Put in counts only money actually paid in during the period (instalments from a bank or from salary)
+R11-11b	Market counts only value updates; a starting value entered counts as neither Put in nor growth
+R11-11c	Grew is the change in net worth over the period and equals the ledger total
+R11-12a	Unpaid credit card spends count as owed in net worth
+R11-12b	Paying the card bill from a bank does not change net worth
+R11-13	Liquid and ultra short funds are taken out the next working day
+R11-14	Bank accounts have a bank icon in the wealth detail
+R11-15	First day, last day, first working day and last working day are at the top of the day picker everywhere
+R11-16	A 0.1.94 backup restores into this build with everything kept

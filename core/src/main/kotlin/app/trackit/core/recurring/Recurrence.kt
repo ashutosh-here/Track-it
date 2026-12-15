@@ -52,8 +52,14 @@ object DayRule {
 
     fun isSpecial(d: Int) = d == LAST_DAY || d == FIRST_WORKING || d == LAST_WORKING
 
-    /** Every choice the day picker offers, in order. */
-    val choices: List<Int> = (1..31).toList() + listOf(LAST_DAY, FIRST_WORKING, LAST_WORKING)
+    /**
+     * Every choice the day picker offers, in order. R11-15: first day, last day, first working day and last working
+     * day come first, then the 2nd to the 31st.
+     */
+    val choices: List<Int> = listOf(1, LAST_DAY, FIRST_WORKING, LAST_WORKING) + (2..31).toList()
+
+    /** The four choices shown at the top of every day picker (R11-15). */
+    val top: List<Int> = choices.take(4)
 
     private fun working(d: LocalDate) = d.dayOfWeek != java.time.DayOfWeek.SATURDAY && d.dayOfWeek != java.time.DayOfWeek.SUNDAY
 
@@ -72,7 +78,7 @@ object DayRule {
         LAST_DAY -> "last day"
         FIRST_WORKING -> "first working day"
         LAST_WORKING -> "last working day"
-        1 -> "1st (first day)"
+        1 -> "first day (1st)"
         in 29..31 -> ordinal(day) + " (or the last day of shorter months)"
         else -> ordinal(day)
     }
