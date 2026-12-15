@@ -359,3 +359,17 @@ Results (run 49581789462, 0.1.94): round 10 gate 37 of 37 ids with 48 phone chec
 (34 ids, 60 checks), round 8 (5 ids, 12 checks) and round 9 (6 ids, 17 checks) gates still pass; every earlier
 round's tests, the fresh-install restore, the layout check at 411/360 dp × font 1.0/1.3 (now with the Emergency
 purpose dialog, Goals, one goal and the goal form) and installs on Android 16 (4 KB and 16 KB pages) pass; core tests 218 pass.
+
+## 16. Round 11: ledger maths first (R11-*)
+
+`docs/round11-ids.txt` lists 37 ids (R11-1 … R11-16). The device job fails when any has no PASS line in
+`r11-report.txt` or any line says FAIL.
+
+| Test | What it covers |
+| --- | --- |
+| `Round11CoreTest` (core) | Anchors and entries, double counting when the other side of a move arrives later, a salary posted after its message, typed balances, re-sent and older-day alerts (R11-3); salary account and overspend to the paisa (R11-7); ledger lines summing to the change in net worth and a randomised reconciliation over salary, bank and card spends, bill payments, own moves, instalments from bank and from salary, goal set-asides, skips, value updates and hand edits (R11-8); Put in, Market, Grew (R11-11); chart with holdings entered today (R11-10); card dues (R11-12); colours, liquidity, bank icon colour, day picker order, skips (R11-5, 9, 13, 14, 15). |
+| `Round11Test.round11Items` (phone, tag `TrackitR11`, `r11-report.txt`) | Sample data only. Wealth detail rows open the right sheet; the sheet equals the list; a typed balance then a later spend; HDFC to SBI sample move with the SBI message first; re-sent and older-day alerts; the goal form's reminder and reached-alert boxes and the notifier; salary switch, a last-working-day salary and its message linking; no-account spends and an overspend; card dues and a bill payment; skips made on the calendar, posting nothing inside and resuming after; Put in, Market, Grew equal to the ledger on screen; every day picker starting with the four specials; the ledger section, its sums and tapping a line; 40 seeded random operations reconciled per book and in total. |
+| `Round11Test`, last step | A backup with the round 11 settings round-trips; a 0.1.94-shaped backup restores with matching counts, and a holding entered today after it doesn't jump the chart (R11-16, R11-10). |
+
+Every earlier round's gate (7 to 10), the fresh-install restore, install over 0.1.94 on Android 16 (4 KB and 16 KB
+pages) and the layout check at 411/360 dp × font 1.0/1.3 run again.

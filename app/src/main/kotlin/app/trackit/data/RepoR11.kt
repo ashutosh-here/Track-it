@@ -100,7 +100,10 @@ fun Repo.ledgerNow(): Ledger {
                 }
             }
         // A message about an older day (a re-sent alert) is not a current balance (R11-3c).
-        val stale = t != null && clock.dateTime(t.atMillis).toLocalDate().isBefore(clock.dateTime(r.receivedAt).toLocalDate())
+        // R11-3e: also when the message itself names an older day, even if it made no transaction here.
+        val arrived = clock.dateTime(r.receivedAt).toLocalDate()
+        val stated = if (r.balancePaise != null && r.body.isNotBlank()) app.trackit.core.sms.SmsReader.date(r.body, arrived) else null
+        val stale = (t != null && clock.dateTime(t.atMillis).toLocalDate().isBefore(arrived)) || (stated != null && stated.isBefore(arrived))
         msgs += LedgerBuild.Msg(r.txnId, r.receivedAt, r.type == TxnType.EXPENSE, id, if (card) null else r.balancePaise, stale)
     }
     val values = db.wealth().values().groupBy { it.holdingId }
@@ -113,6 +116,8 @@ fun Repo.ledgerNow(): Ledger {
             h.id, h.name,
             pts.map { LedgerBuild.Point(clock.millis(LocalDate.parse(it.date).atStartOfDay()), it.valuePaise, it.addedPaise) },
             closedAt = if (closed) clock.millis(LocalDate.parse(pts.last().date).atStartOfDay()) else null,
+            // The point written the day it was entered: the value the owner gave then (R11-11b).
+            createdAt = h.createdAt.takeIf { it > 0 }?.let { clock.millis(clock.dateTime(it).toLocalDate().atStartOfDay()) },
         )
     }
     val lt = txns.map { LedgerBuild.Txn(it.id, it.type, it.amountPaise, it.atMillis, it.accountId, it.toAccountId, it.payee, salary = salaryItem != null && it.recurringId == salaryItem) }

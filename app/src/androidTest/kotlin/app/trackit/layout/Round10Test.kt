@@ -1,5 +1,7 @@
 package app.trackit.layout
 
+import app.trackit.data.ledger
+import app.trackit.data.ledgerNowMs
 import android.app.NotificationManager
 import android.content.Context
 import android.os.ParcelFileDescriptor
@@ -512,9 +514,15 @@ class Round10Test {
             grew0 != null && grew1 != null && put0 != null && put1 != null && abs(grew1 - grew0) < 100_00 && abs(put1 - put0) < 100_00,
             "grew $grew0→$grew1 put $put0→$put1")
         val firstSnap = io { c.db.snapshots().all() }.firstOrNull()?.date
+        // Round 11: the last step is whatever really changed since the last point (the ledger's lines), never the new holding.
+        val todayMoved = io {
+            val l = c.repo.ledger()
+            val lastDay = c.db.snapshots().all().lastOrNull { LocalDate.parse(it.date).isBefore(today) }?.let { LocalDate.parse(it.date) } ?: today.minusDays(1)
+            app.trackit.core.ledger.LedgerSums.of(l, c.clock.millis(lastDay.plusDays(1).atStartOfDay()) - 1, c.repo.ledgerNowMs()).lines
+        }
         item("R10-15b", "History starts by Aug 2025 and the chart's last step does not jump by the new holding",
-            firstSnap != null && !LocalDate.parse(firstSnap).isAfter(LocalDate.of(2025, 8, 31)) && abs(jump1 - jump0) < 100_00 && abs(jump1) < big / 10,
-            "first=$firstSnap jump $jump0→$jump1")
+            firstSnap != null && !LocalDate.parse(firstSnap).isAfter(LocalDate.of(2025, 8, 31)) && abs(jump1 - jump0) < 100_00 && abs(jump1 - todayMoved) < 100,
+            "first=$firstSnap jump $jump0→$jump1 today's lines $todayMoved")
 
         // ===================== Day picker (R10-16) =====================
         show(Routes.goalEdit(g3)); waitTag("goal_repeat", 8_000)

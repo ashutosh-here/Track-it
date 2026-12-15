@@ -45,8 +45,13 @@ object LedgerBuild {
     /** A holding's value at [atMillis]; [added] is money put in at that moment. */
     data class Point(val atMillis: Long, val value: Long, val added: Long = 0)
 
-    /** A holding. [closedAt] is when it matured and was paid out into a bank. */
-    data class Holding(val id: Long, val name: String, val points: List<Point>, val closedAt: Long? = null)
+    /**
+     * A holding. [closedAt] is when it matured and was paid out into a bank. [createdAt] is the moment of the point
+     * written when the holding was entered: its value is what the owner said it was worth then, so it is where the
+     * holding's book is anchored, and points dated before it (values recorded for older days, or instalments that
+     * fell due before it was entered) explain the history behind that value.
+     */
+    data class Holding(val id: Long, val name: String, val points: List<Point>, val closedAt: Long? = null, val createdAt: Long? = null)
 
     private fun bankLike(k: AccountKind) = k == AccountKind.BANK || k == AccountKind.DEBIT_CARD || k == AccountKind.WALLET || k == AccountKind.UPI
 
@@ -126,20 +131,31 @@ object LedgerBuild {
         for (h in holdings) {
             val pts = h.points.sortedBy { it.atMillis }
             if (pts.isEmpty()) continue
-            // R11-11b: the first value is what the holding was worth when it was entered: money already owned, so it
-            // counts from the start and is neither put in nor growth.
+            // R11-11b: the value given when the holding was entered is money already owned, so it is neither put in
+            // nor growth. It anchors the book; everything else is an entry before or after it.
+            val c = h.createdAt?.let { at -> pts.indexOfFirst { it.atMillis == at } }?.takeIf { it >= 0 } ?: 0
             val list = ArrayList<Entry>()
-            for (i in 1 until pts.size) {
+            // Instalments that fell due before the holding was entered are inside the value given then.
+            val builtBefore = (0 until c).any { pts[it].added != 0L }
+            for (i in pts.indices) {
                 val p = pts[i]
-                val change = p.value - pts[i - 1].value
-                if (h.closedAt != null && p.atMillis == h.closedAt && p.value == 0L) {
+                val change = if (i == 0) 0L else p.value - pts[i - 1].value
+                if (i == c) {
+                    // The point the holding was entered with: older recorded values lead up to it as market moves;
+                    // a value built from instalments alone is taken as already counted in it.
+                    if (i > 0 && !builtBefore && change != 0L) list += Entry(p.atMillis, change, Why.MARKET, h.name)
+                    continue
+                }
+                if (h.closedAt != null && p.atMillis == h.closedAt && p.value == 0L && i > 0) {
                     list += Entry(p.atMillis, change, Why.MOVE_OUT, "${h.name} matured")
                     continue
                 }
                 if (p.added != 0L) list += Entry(p.atMillis, p.added, Why.PUT_IN, h.name)
-                if (change - p.added != 0L) list += Entry(p.atMillis, change - p.added, Why.MARKET, h.name)
+                if (i > 0 && change - p.added != 0L) list += Entry(p.atMillis, change - p.added, Why.MARKET, h.name)
             }
-            books += Book(holdingKey(h.id), h.name, listOf(Anchor(Long.MIN_VALUE / 4, pts[0].value, AnchorKind.HAND)), list, holdingId = h.id)
+            val a = pts[c]
+            val anchorAt = if (c == 0) Long.MIN_VALUE / 4 else a.atMillis
+            books += Book(holdingKey(h.id), h.name, listOf(Anchor(anchorAt, a.value, AnchorKind.HAND)), list, holdingId = h.id)
         }
         return books.sortedBy { it.key }
     }

@@ -460,3 +460,28 @@ before the code. `docs/round10-ids.txt` has the 37 ids.
 | R10-16a/b/c/d | The day picker offers the 29th to 31st (31st is the last day of shorter months), the first and last day, and the first and last working day (Monday to Friday). A salary message on the 30th links to a salary set to the last working day. |
 | R10-17a/b/c | A transfer between own accounts read from both banks' messages counts once, moves both balances and is not a spend or income, also when the second message is late or missing (sample messages). |
 | R10-18a/b | "From a bank SMS" opens the full original message with sender and time, for spends, income and transfers. An entry an older version made without the text says "Message text not saved (added by an older version)." |
+
+## 23. Round 11: wealth ledger, bank balances, salary account, skips (owner's 15 Dec asks)
+
+The owner approved 15 items on 15 Dec (9 of his asks, 5 problems found in his screenshots, and the day picker order) and
+asked for proper testing of the money maths. `docs/round11-ids.txt` has the 37 ids; the device gate fails on any id
+without a PASS line.
+
+| Id | Requirement |
+|---|---|
+| R11-1 | The wealth detail drops the "Where your net worth comes from" block. |
+| R11-2a/b | In the wealth detail, a bank row opens that account's edit sheet, Cash opens the cash sheet, a holding opens the holding. |
+| R11-3a/b/c/d/e | The edit sheet and the list show the same balance. A typed balance is what shows from then on, with later money on top. Money already inside a bank message's balance is never added again; a re-sent alert or a message about an older day never replaces a newer balance. |
+| R11-4a/b/c/d | A goal has a Remind me checkbox with its day and a separate "Alert me when I reach this goal" checkbox; both can be changed later. |
+| R11-5a/b | Every wealth type, including ones the owner adds, has its own colour in the pie, legend and bars. |
+| R11-6a/b/c | One bank is the salary account. Salary is amount, day (any day rule) and bank; it posts there, and its bank message links to it instead of adding a second income. |
+| R11-7a/b | A spend with no account comes out of the salary account, so an overspend lowers that account and net worth by exactly what was spent. |
+| R11-8a/b/c/d | The Wealth tab ends with a ledger: every plus and minus with its reason and account, adding up exactly to the change in net worth; each account's balance equals its opening balance plus its lines, to the paisa; tapping a line opens what is behind it. |
+| R11-9a/b/c/d | Every repeating item and goal can be skipped for a date range picked on a calendar; skipped instalments post nothing and start again after; the skip shows and can be removed. |
+| R11-10 | Holdings entered today don't make the net worth chart jump, also after restoring a 0.1.94 backup. |
+| R11-11a/b/c | Put in is money actually paid in during the period; Market is value updates only; a starting value is neither; Grew is the change in net worth and equals the ledger total. |
+| R11-12a/b | Unpaid credit card spends count as owed; paying the bill from a bank doesn't change net worth. |
+| R11-13 | Liquid and ultra short funds are taken out the next working day. |
+| R11-14 | Bank accounts use a bank icon in the wealth detail. |
+| R11-15 | First day, last day, first working day and last working day are at the top of every day picker. |
+| R11-16 | A 0.1.94 backup restores into this build with everything kept. |

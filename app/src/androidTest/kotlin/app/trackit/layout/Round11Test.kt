@@ -217,6 +217,13 @@ class Round11Test {
         return if (m.groupValues[1] == "−" || m.groupValues[1] == "-") -v else v
     }
     /** A plain number typed in a field, in paise: "48250" or "1,50,000.5". */
+    /** Opens an account's edit sheet from the wealth detail, or from its row on the Wealth tab. */
+    private fun openBank(id: Long, name: String?): Boolean {
+        show(Routes.WEALTH_DETAIL); waitTag("wd_share", 8_000)
+        if (name != null && tap(tag = "wd_item_$name") && waitTag("bank_sheet", 4_000)) return true
+        show(Routes.WEALTH); waitTag("bank_rows", 8_000)
+        return tap(tag = "bank_amount_$id") && waitTag("bank_sheet", 4_000)
+    }
     private fun plainPaise(s: String?): Long? {
         val m = Regex("[0-9][0-9,]*(?:\\.[0-9]+)?").find(s ?: return null) ?: return null
         return BigDecimal(m.value.replace(",", "")).movePointRight(2).toLong()
@@ -337,11 +344,13 @@ class Round11Test {
         show(Routes.WEALTH); waitTag("bank_rows", 8_000)
         val listAxis = amountIn(textOf("bank_amount_${ids.axis}"))
         show(Routes.WEALTH_DETAIL); waitTag("wd_share", 8_000)
-        tap(tag = "wd_item_${axisItem?.name}"); waitTag("bank_sheet", 6_000); settle(1_000)
-        val sheetAxis = plainPaise(editText("bank_balance"))
+        val sheetOpen = openBank(ids.axis, axisItem?.name)
+        var sheetAxis: Long? = null
+        val until = System.currentTimeMillis() + 8_000
+        while (sheetAxis == null && System.currentTimeMillis() < until) { sheetAxis = plainPaise(editText("bank_balance")); if (sheetAxis == null) settle(300) }
         val axisNow = bal(ids.axis)
         item("R11-3a", "The Axis sheet shows ${rs(axisNow ?: 0)}, the same as the Wealth list", listAxis != null && listAxis == sheetAxis && listAxis == axisNow,
-            "list=$listAxis sheet=$sheetAxis now=$axisNow")
+            "open=$sheetOpen list=$listAxis sheet=$sheetAxis now=$axisNow")
         replace("bank_balance", "150000")
         tap(text = "Save"); settle(1_500)
         val typed = io { c.db.accounts().get(ids.axis) }!!
@@ -422,23 +431,21 @@ class Round11Test {
             cam2 != null && !cam2.remind && io { c.repo.goalAlertOn(cam2.id) }, "goal=$cam2")
 
         // ===================== Salary account (R11-6) =====================
-        show(Routes.WEALTH_DETAIL); waitTag("wd_share", 8_000)
         val salaryItemName = io { c.repo.wealthItems() }.firstOrNull { !it.holding && it.id == ids.salary }?.name
-        tap(tag = "wd_item_$salaryItemName"); waitTag("salary_switch", 6_000)
+        val openA = openBank(ids.salary, salaryItemName) && waitTag("salary_switch", 6_000)
         tap(tag = "salary_switch")
         val amountShown = waitTag("salary_amount", 3_000)
         replace("salary_amount", "55000")
         tap(text = "Save"); settle(1_800)
         val markA = io { c.repo.salaryAccount() }
-        show(Routes.WEALTH_DETAIL); waitTag("wd_share", 8_000)
-        tap(tag = "wd_item_${axisItem?.name}"); waitTag("salary_switch", 6_000)
+        val openB = openBank(ids.axis, axisItem?.name) && waitTag("salary_switch", 6_000)
         tap(tag = "salary_switch"); settle(600)
         tap(text = "Save"); settle(1_800)
         val markB = io { c.repo.salaryAccount() }
         val salaryRows = io { c.db.recurring().all() }.map { it.rule }.filter { it.kind == RecurringKind.INCOME && it.name == "Salary" }
         item("R11-6a", "The salary account mark goes on the HDFC salary account, then moves to Axis, with one salary item",
             amountShown && markA == ids.salary && markB == ids.axis && salaryRows.size == 1 && salaryRows[0].accountId == ids.axis,
-            "a=$markA b=$markB items=${salaryRows.map { "${it.accountId}/${it.amountPaise}" }}")
+            "openA=$openA openB=$openB shown=$amountShown a=$markA b=$markB items=${salaryRows.map { "${it.accountId}/${it.amountPaise}" }}")
 
         // R11-6b and R11-6c: back on the salary account, paid on the last working day, from a month whose last working day is the 30th.
         var ym30 = YearMonth.from(today).minusMonths(1)
@@ -465,9 +472,9 @@ class Round11Test {
         // ===================== Overspend (R11-7) =====================
         val sal0 = bal(ids.salary)!!
         val nw0 = netWorth()
-        spend(1_234_00, null, LocalDateTime.now().minusMinutes(2), "Sample no account")
+        spend(1_234_00, null, LocalDateTime.now(), "Sample no account")
         item("R11-7a", "A spend with no account comes out of the salary account", bal(ids.salary) == sal0 - 1_234_00 && netWorth() == nw0 - 1_234_00,
-            "salary $sal0→${bal(ids.salary)}", picture = false)
+            "salary $sal0→${bal(ids.salary)} nw $nw0→${netWorth()} mark=${io { c.repo.salaryAccount() }} saved=${io { c.db.txns().all() }.filter { it.payee == "Sample no account" }.map { "${it.accountId}/${it.atMillis}" }} anchors=${io { c.repo.ledger() }.book("a:${ids.salary}")?.anchors?.takeLast(3)}", picture = false)
         val sal1 = bal(ids.salary)!!; val nw1 = netWorth()
         val over = listOf(18_000_00L, 15_500_00L, 11_500_00L)
         over.forEachIndexed { i, a -> spend(a, null, LocalDateTime.now().minusMinutes(1).minusSeconds(i.toLong()), "Sample overspend $i", ids.shop) }
@@ -499,24 +506,27 @@ class Round11Test {
         val epfRule = io { c.db.recurring().all() }.map { it.rule }.first { it.holdingId == epf }
         val goal = io { c.repo.addGoal(GoalEntity(name = "Sample trip pot", targetPaise = 60_000_00, repeatPaise = 1_000_00, unit = "MONTH", dayOfMonth = 1,
             startDate = m6.atDay(1).toString()), Money(0)) }
-        // R11-9a: on screen, on the gym's edit page: two dates picked on the calendar.
-        show(Routes.recurringEdit(bill)); waitTag("skip_card", 8_000)
-        val card9 = count("skip_card") == 1
-        tap(tag = "skip_add"); val pick1 = waitTag("date_pick", 4_000)
-        tapLast("OK"); val pick2 = waitTag("date_pick", 4_000) && waitHas("Skip until")
-        tapLast("OK"); settle(1_200)
-        val uiSkips = io { c.repo.skips(SkipWindows.keyFor(bill)) }
-        item("R11-9a", "The gym's page picks a skip start and end on the calendar and saves it",
-            card9 && pick1 && pick2 && uiSkips.size == 1 && !uiSkips[0].end.isBefore(uiSkips[0].start) && waitTag("skip_row", 3_000), "skips=$uiSkips · ${seen()}")
-        tap(tag = "skip_remove"); settle(1_200)
-        val removed = io { c.repo.skips(SkipWindows.keyFor(bill)) }.isEmpty() && count("skip_row") == 0
-        // Skips for months 4 and 3 back, on the gym, the SIP, the EPF and the goal, set before anything posts.
+        // Skips for months 4 and 3 back, on the gym, the SIP, the EPF and the goal, set before any screen opens (opening
+        // the app posts what is due).
         io {
             c.repo.addSkip(SkipWindows.keyFor(bill), skipFrom, skipTo)
             c.repo.addSkip(SkipWindows.keyFor(sipRule.id), skipFrom, skipTo)
             c.repo.addSkip(SkipWindows.keyFor(epfRule.id), skipFrom, skipTo)
             c.repo.addSkip(SkipWindows.keyForGoal(goal), skipFrom, skipTo)
         }
+        // R11-9a: on screen, on a club fee's edit page: two dates picked on the calendar.
+        val club = io { c.repo.saveRecurring(RecurringEntity(name = "Sample club fee", kind = RecurringKind.BILL, amountPaise = 300_00, accountId = sbi, dayOfMonth = 5,
+            startDate = YearMonth.from(today).plusMonths(1).atDay(1).toString(), autoPost = false), emptyList()) }
+        show(Routes.recurringEdit(club)); waitTag("skip_card", 8_000)
+        val card9 = count("skip_card") == 1
+        tap(tag = "skip_add"); val pick1 = waitTag("date_pick", 4_000)
+        tapLast("OK"); val pick2 = waitTag("date_pick", 4_000) && waitHas("Skip until")
+        tapLast("OK"); settle(1_200)
+        val uiSkips = io { c.repo.skips(SkipWindows.keyFor(club)) }
+        item("R11-9a", "The club fee's page picks a skip start and end on the calendar and saves it",
+            card9 && pick1 && pick2 && uiSkips.size == 1 && !uiSkips[0].end.isBefore(uiSkips[0].start) && waitTag("skip_row", 3_000), "skips=$uiSkips · ${seen()}")
+        tap(tag = "skip_remove"); settle(1_200)
+        val removed = io { c.repo.skips(SkipWindows.keyFor(club)) }.isEmpty() && count("skip_row") == 0
         io { c.repo.postDueRecurring(); c.repo.postDueGoals() }
         val gSteps = io { c.repo.goals() }.first { it.goal.id == goal }.steps.filter { it.kind == "REPEAT" && it.amountPaise > 0 }.map { LocalDate.parse(it.date) }
         show(Routes.goalEdit(goal)); waitTag("goal_name", 8_000)
@@ -544,7 +554,9 @@ class Round11Test {
         val wantPut = io { c.db.wealth().postings() }.filter { !LocalDate.parse(it.due).isBefore(today.minusMonths(7).withDayOfMonth(1)) }.sumOf { it.amountPaise }
         item("R11-11a", "Put in is exactly the ${rs(wantPut)} paid in by instalments, from a bank and from salary",
             wantPut > 0 && v0.sums.putIn == wantPut, "putIn=${v0.sums.putIn} want=$wantPut", picture = false)
+        // Entered today at 1,00,000, with the same value typed for ten days ago; then today's value goes up to 1,10,000.
         val started = io { c.repo.saveHolding(HoldingEntity(assetTypeId = mf.id, name = "Sample started fund", investedPaise = 1_00_000_00), Money(1_00_000_00)) }
+        io { c.repo.updateWorth(started, Money(1_00_000_00), today.minusDays(10)) }
         val v1 = io { c.repo.ledgerView(from7) }
         io { c.repo.updateWorth(started, Money(1_10_000_00)) }
         val v2 = io { c.repo.ledgerView(from7) }

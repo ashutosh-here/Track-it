@@ -703,3 +703,30 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
 - **History (R10-15):** `backfillHistory` rebuilds every point up to yesterday with holdings at their opening value, so a holding entered today is a starting value, not growth, and the last step has no jump. `bankBalanceNow` rolls a bank balance forward by movements after its last reading, so a one-sided own transfer still moves both balances (R10-17).
 - **Bank messages (R10-18):** the edit screen's "From a bank SMS" row opens every message tied to the entry (`sms_record.txnId`), with sender and time; an SMS entry with none, or with an empty text from an older version, shows the older-version note.
 - **Screens:** `design/v10/png` holds the emulator screens as built (sample data).
+
+## 21. Round 11 build notes (R11-*)
+
+- **One ledger for every figure (core `Ledger`, `LedgerBuild`):** each account, card and holding is a book with anchors
+  (a balance typed by hand, a bank message's balance, or an assumed opening) and entries (spends, income, moves,
+  instalments, value updates). A book's value at a time is its last anchor plus entries after it; entries at or before
+  an anchor are already inside it. The Wealth list, the bank edit sheet, net worth, the chart, Grew/Put in/Market and
+  the ledger list all read this one model (`RepoR11.ledger`, `ledgerBalance`, `ledgerView`), read at the end of today.
+- **The HDFC gap (R11-3):** the list used to take the last bank-message balance and add every transaction dated after
+  it, while the edit sheet showed only the stored balance. A move whose second message came later, a salary posted after
+  its own message, or an older or re-sent alert replacing the balance made the list count the same money twice. Now each
+  message's balance is an anchor at its own time, re-sent copies (same text 6 h or more later) and messages about an
+  older day (by the date the message states) never set a balance, and the sheet and list read the same ledger figure.
+- **Card dues (R11-12):** card spends are entries on the card's book (owed, negative); a bill payment from a bank is a
+  move between two own books, so net worth doesn't change. With no due typed by hand, card spends before the start of
+  last month are taken as paid (`settledBefore`) so years of imported history don't show as owed.
+- **Salary account (R11-6, R11-7):** settings `salary_account` and `salary_item` (no database change). Spends with no
+  account land in the salary account's book.
+- **Skips (R11-9):** settings `skip.r.<id>` and `skip.g.<id>` hold date windows (`SkipWindows`); posting checks them.
+- **Goal alert (R11-4):** setting `goal.alert.<id>`, on by default; the notifier only tells a reached goal when it is on.
+- **Holdings in the ledger (R11-11):** a holding's book is anchored at the value it was entered with. Values typed
+  for older days are market moves leading up to it; instalments that fell due before it was entered are put in, and
+  the value entered already holds them, so entering a holding is never growth or put in.
+- **Colours (R11-5):** `TypeColourMap` gives built-in types fixed distinct colours from a palette of 24 and any further
+  type the next unused colour (`TypeColours.colour`, spread around the colour wheel past the palette), so no two match.
+- **Day picker (R11-15):** `DayRule.choices` lists first day, last day, first working day, last working day, then 2nd to 31st.
+- **Database:** still version 6; round 11 settings travel in backups as settings rows.

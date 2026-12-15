@@ -209,9 +209,8 @@ object TypeColourMap {
 }
 
 fun holdingColor(type: String): androidx.compose.ui.graphics.Color {
-    val pal = app.trackit.core.wealth.TypeColours.palette
     val i = TypeColourMap.map[type] ?: app.trackit.core.wealth.TypeColours.assign(TypeColourMap.map.keys + type)[type] ?: 0
-    return androidx.compose.ui.graphics.Color(pal[i % pal.size])
+    return androidx.compose.ui.graphics.Color(app.trackit.core.wealth.TypeColours.colour(i))
 }
 
 @Composable

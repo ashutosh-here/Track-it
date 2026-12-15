@@ -402,6 +402,36 @@ class Round11CoreTest {
         assertEquals(0L, LedgerSums.of(upd, t0, t0 + 2 * day).putIn)
     }
 
+    @Test fun `R11-11b values recorded for older days before the holding was entered are market moves, its own value is not put in`() {
+        // Entered today at 1,40,000 with 1,00,000 invested; values typed for older days afterwards (sample figures).
+        val today = t0 + 400 * day
+        val pts = listOf(
+            Point(t0, r(1_00_000)), Point(t0 + 180 * day, r(1_10_000)), Point(t0 + 300 * day, r(1_20_000)),
+            Point(t0 + 370 * day, r(1_30_000)), Point(today, r(1_40_000), r(1_00_000)),
+        )
+        val l = Ledger(LedgerBuild.books(emptyList(), emptyList(), emptyList(), listOf(Holding(1, "Sample index fund", pts, createdAt = today)), null))
+        val three = LedgerSums.of(l, today - 90 * day, today + hour)
+        assertEquals(r(20_000), three.market)
+        assertEquals(0L, three.putIn)
+        assertEquals(r(20_000), three.grew)
+        assertEquals(r(40_000), LedgerSums.of(l, t0 - day, today + hour).market)
+        assertEquals(r(1_40_000), l.value(LedgerBuild.holdingKey(1), today + hour))
+    }
+
+    @Test fun `R11-11a instalments due before the holding was entered are put in, and the value entered is not growth`() {
+        // Entered today at 50,000; six monthly 1,800 instalments from months back were posted afterwards and carried
+        // forward into today's value (sample figures).
+        val today = t0 + 200 * day
+        val pts = (0 until 6).map { Point(t0 + it * 30 * day, r(1_800) * (it + 1), r(1_800)) } + Point(today, r(50_000) + r(10_800), r(50_000))
+        val l = Ledger(LedgerBuild.books(emptyList(), emptyList(), emptyList(), listOf(Holding(1, "Sample EPF", pts, createdAt = today)), null))
+        val s = LedgerSums.of(l, t0 - day, today + hour)
+        assertEquals(r(10_800), s.putIn)
+        assertEquals(0L, s.market)
+        assertEquals(s.putIn, s.grew)
+        assertEquals(r(60_800), l.value(LedgerBuild.holdingKey(1), today + hour))
+        assertEquals(r(50_000), l.value(LedgerBuild.holdingKey(1), t0 - day))
+    }
+
     @Test fun `R11-11c grew is the change in net worth and equals the ledger total, and differs from put in when money only moved`() {
         val a = bank.copy(balancePaise = r(50_000), balanceAt = t0, hand = true)
         val sip = Txn(1, TxnType.TRANSFER, r(5_000), t0 + day, 1, null, "SIP")
@@ -494,6 +524,16 @@ class Round11CoreTest {
         assertTrue(m["Fixed deposit"] != m["Cash"])
         // The same set in another order gives the same colours.
         assertEquals(m.toSortedMap(), TypeColours.assign(types.reversed()).toSortedMap())
+    }
+
+    @Test fun `R11-5a twenty-two built-in types and more each get their own colour`() {
+        val names = listOf("Bank account", "Cash", "Savings account", "Mutual fund or SIP", "Fixed deposit", "Recurring deposit",
+            "Stocks", "Gold or silver", "Sovereign gold bonds", "PPF", "EPF and VPF", "NPS", "Property", "Cash at home",
+            "Insurance with returns", "Money lent", "Post office schemes", "Corporate bonds", "Government bonds", "P2P lending",
+            "Crypto", "Sample art", "Sample watches", "Sample stamps", "Sample wine", "Sample cars", "Sample coins")
+        val m = app.trackit.core.wealth.TypeColours.assign(names)
+        val colours = names.map { app.trackit.core.wealth.TypeColours.colour(m.getValue(it)) }
+        assertEquals(names.size, colours.distinct().size)
     }
 
     @Test fun `R11-5b a type the owner adds gets a colour no other type has`() {
