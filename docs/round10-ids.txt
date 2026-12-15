@@ -1,0 +1,37 @@
+R10-1a	Emergency shows what is needed and what is counted, with the surplus or shortfall in rupees
+R10-1b	Emergency bar has a marker at the target; a shortfall and a surplus each read correctly
+R10-2a	Emergency money is split into Ready now (bank, cash), In 1 to 3 days (liquid funds, FDs) and Locked (EPF, PPF, NPS)
+R10-2b	The three groups add up to the counted total
+R10-3a	The target is split by purpose (job loss, medical) with its own amount each, and the target is their sum
+R10-3b	A target set in months or rupees before round 10 becomes one purpose with the same amount
+R10-4a	A purpose can be added and renamed
+R10-4b	A purpose's amount can be changed and the total target follows
+R10-4c	A purpose can be deleted and the total target follows
+R10-5	Emergency month bars count a holding only from the month it existed, never today's value copied back
+R10-6a	A goal sets aside part of money already held in an account or holding; net worth does not change
+R10-6b	Set-aside money is not counted twice: goals in one holding can't exceed what it holds
+R10-7a	A goal keeps name, target, optional date and where it sits
+R10-7b	A goal can have a repeating amount on the same schedule options as other repeating items
+R10-8a	A goal shows saved vs target, what is left and its progress
+R10-8b	A goal shows an expected finish date from its repeating amount, and a progress chart
+R10-9a	A notification fires once when a goal is reached
+R10-9b	Goal reminders can be changed or turned off per goal
+R10-10	Wealth has a Goals section with every goal, its share and its gap or surplus
+R10-11a	Everything in a goal can be edited
+R10-11b	Deleting a goal leaves the money where it is
+R10-11c	Goals and emergency purposes survive backup and restore, and an older backup without them restores
+R10-12	The arrow above the net worth chart opens the Wealth detail screen
+R10-13a	Tapping a selected pie slice again clears the selection
+R10-13b	Tapping outside the pie clears the selection
+R10-14	The Wealth list and the detail screen use the same percentage base and say which
+R10-15a	Holdings entered by hand count as their starting value: Grew is 0 and Put in is their value on the day they were added
+R10-15b	The net worth chart has no jump at its end from holdings entered today, with an Aug 2025 to Dec 2026 history
+R10-16a	The day picker offers the 29th, 30th and 31st, and the 31st falls on the last day of shorter months (Feb, Apr)
+R10-16b	First day and last day of the month
+R10-16c	First and last working day of the month (Monday to Friday), including months whose last day is a weekend
+R10-16d	A salary message on the 30th links to a repeating salary set to the last working day
+R10-17a	A transfer between his own accounts read from both banks' messages (samples) counts once, moves both balances, and is not a spend or income
+R10-17b	The second bank's message arriving late still joins the same transfer
+R10-17c	With the second message missing, the transfer still moves the first account and waits for the other side
+R10-18a	"From a bank SMS" opens the full original message with sender and time for SMS-made spends, income and transfers
+R10-18b	An entry an older version made without saving the text says "Message text not saved (added by an older version)"

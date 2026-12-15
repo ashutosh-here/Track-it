@@ -338,3 +338,19 @@ installs run again.
 - Core: `core/src/test/kotlin/app/trackit/core/sms/Round9SmsTest.kt`. The owner's HDFC alert word for word with sample card digits 4417, five sibling formats (samples), the fallback, ten messages that must stay out, and earlier rounds' messages.
 - Phone: `app/src/androidTest/kotlin/app/trackit/layout/Round9Test.kt`, log tag `TrackitR9`, report `r9-report.txt`. His alert arrives through `SmsReceiver` as a real PDU and is checked for the spend, the card account, the payee and the notification; siblings; a new wording landing in Review with auto-confirm on and still not posted; eight messages that add nothing; a re-sent copy; the round 8 AutoPay alert; and the one-time re-read (skipped message read again into Review, a second read adds nothing, a dismissed message stays dismissed, a re-sent copy stays a copy, it runs only once).
 - Gate: `tools/r7_gate.py --round 9` fails the build if any R9 id has no passing phone check. Every earlier round's gate, the fresh-install restore, the layout check and the Android 16 installs still run.
+
+## 15. Round 10: every id written into the gate before the code (R10-*)
+
+The owner asked for this order: every item and nested part first goes into the test plan and the CI
+gate, then the code. `docs/round10-ids.txt` lists 37 ids (R10-1a … R10-18b). The device job fails
+when any of them has no PASS line in `r10-report.txt` or any line says FAIL.
+
+| Test | What it covers |
+| --- | --- |
+| `Round10CoreTest` (core, names start with their id) | Emergency maths: need vs have, surplus and shortfall, the marker position, the three reach groups adding up, purposes summing to the target, a pre-round-10 target becoming one purpose, history counting a holding only from its first month (R10-1 … R10-5). Goals: set-aside never above what the holding has, net worth unchanged, progress, what's left, expected finish from a repeating amount, reached once (R10-6 … R10-9). The day rules: 29th to 31st with clamping in Feb (leap and not) and Apr, first/last day, first/last working day when the month starts or ends on a weekend, a salary on the 30th matching the last working day (R10-16). Starting value vs growth for holdings entered on 14 and 15 Dec in an Aug 2025 to Dec 2026 history (R10-15). |
+| `Round10Test.round10Items` (phone, tag `TrackitR10`, `r10-report.txt`) | Sample data over many months, then: Emergency screen numbers, marker, groups and purposes (add, rename, re-amount, delete) on screen; month bars with a holding added mid-history; goals made, edited, reminders off, reached notification once, deleted with the money still in place, Goals section shares and gaps; arrow opens the detail; pie re-tap and tap-outside clear; one percentage base on both screens with its label; Grew and the chart's last step; the day picker's new choices and their posted dates; HDFC to SBI transfer samples in order, late and missing; the full SMS view and the older-version note. |
+| `Round10Test.restoreRound9Backup` | A backup made as 0.1.93 would (schema 5, no goals or purposes) restores with one purpose from the old target, and a backup with goals and purposes round-trips (R10-11c). |
+| `MigrationTest.fiveToSix` | A v5 database migrated to v6 keeps its rows and turns the old target into one purpose. |
+
+Every earlier round's gate, the fresh-install restore, install over 0.1.93 on Android 16, and the
+layout check at 411/360 dp × font 1.0/1.3 (with the new Goals and Emergency screens added) run again.
