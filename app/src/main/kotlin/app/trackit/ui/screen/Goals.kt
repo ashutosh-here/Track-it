@@ -57,6 +57,8 @@ import app.trackit.data.observeGoals
 import app.trackit.data.observeHide
 import app.trackit.data.remindDayOf
 import app.trackit.data.updateGoal
+import app.trackit.data.goalAlertOn
+import app.trackit.data.setGoalAlert
 import app.trackit.ui.component.Bar
 import app.trackit.ui.component.Bar3
 import app.trackit.ui.component.Caption
@@ -376,18 +378,19 @@ private fun AddMoneyDialog(v: GoalView, onSave: (Money) -> Unit, onDismiss: () -
 
 // ---------------- New or edit (R10-7a, R10-11a) ----------------
 
-data class GoalEditState(val goal: GoalEntity?, val saved: Money, val places: List<GoalPlace>, val today: LocalDate)
+data class GoalEditState(val goal: GoalEntity?, val saved: Money, val places: List<GoalPlace>, val today: LocalDate, val alert: Boolean = true)
 
 class GoalEditVm(val repo: Repo, val id: Long, val ctx: Context) : ViewModel() {
     val state = kotlinx.coroutines.flow.MutableStateFlow<GoalEditState?>(null)
     init {
         viewModelScope.launch {
             val v = if (id > 0) repo.goals().firstOrNull { it.id == id } else null
-            state.value = GoalEditState(v?.goal, v?.saved ?: Money.ZERO, repo.goalPlaces(), repo.clock.today())
+            state.value = GoalEditState(v?.goal, v?.saved ?: Money.ZERO, repo.goalPlaces(), repo.clock.today(), if (id > 0) repo.goalAlertOn(id) else true)
         }
     }
-    fun save(g: GoalEntity, saved: Money, done: () -> Unit) = viewModelScope.launch {
-        if (g.id > 0) repo.updateGoal(g, saved) else repo.addGoal(g, saved)
+    fun save(g: GoalEntity, saved: Money, alert: Boolean, done: () -> Unit) = viewModelScope.launch {
+        val gid = if (g.id > 0) { repo.updateGoal(g, saved); g.id } else repo.addGoal(g, saved)
+        repo.setGoalAlert(gid, alert)
         app.trackit.sms.Notifier.goals(ctx, repo)
         done()
     }
@@ -398,13 +401,13 @@ class GoalEditVm(val repo: Repo, val id: Long, val ctx: Context) : ViewModel() {
 fun GoalEditRoute(vm: GoalEditVm, back: () -> Unit, deleted: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val st = s ?: return
-    GoalEditScreen(st, back, { g, saved -> vm.save(g, saved, back) }, { vm.delete(deleted) })
+    GoalEditScreen(st, back, { g, saved, alert -> vm.save(g, saved, alert, back) }, { vm.delete(deleted) }, vm.repo)
 }
 
 private fun amountText(m: Money?): String = m?.takeIf { it.paise > 0 }?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: ""
 
 @Composable
-fun GoalEditScreen(s: GoalEditState, back: () -> Unit, save: (GoalEntity, Money) -> Unit, delete: () -> Unit) {
+fun GoalEditScreen(s: GoalEditState, back: () -> Unit, save: (GoalEntity, Money, Boolean) -> Unit, delete: () -> Unit, repo: Repo? = null) {
     val g0 = s.goal
     var name by remember { mutableStateOf(g0?.name ?: "") }
     var target by remember { mutableStateOf(amountText(g0?.targetPaise?.let(::Money))) }
@@ -415,6 +418,9 @@ fun GoalEditScreen(s: GoalEditState, back: () -> Unit, save: (GoalEntity, Money)
     var unit by remember { mutableStateOf(runCatching { Every.valueOf(g0?.unit ?: "MONTH") }.getOrDefault(Every.MONTH)) }
     var day by remember { mutableStateOf(g0?.dayOfMonth ?: s.today.dayOfMonth) }
     var remind by remember { mutableStateOf(g0?.remind ?: true) }
+    var remindDay by remember { mutableStateOf(g0?.let { remindDayOf(it) } ?: 1) }
+    var alert by remember { mutableStateOf(s.alert) }
+    var pickRemind by remember { mutableStateOf(false) }
     var pickPlace by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
     var pickDay by remember { mutableStateOf(false) }
@@ -453,15 +459,25 @@ fun GoalEditScreen(s: GoalEditState, back: () -> Unit, save: (GoalEntity, Money)
                 Row3("On", DayRule.label(day), onClick = { pickDay = true }) { Chev() }
             }
         }
-        RowsCard {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Remind me each month", style = T.body, color = Ink.text)
-                    Text("You can change the day or turn this off on the goal.", style = T.small, color = Ink.textMuted)
+        // R11-4a, R11-4b: a reminder you tick, with the day you choose, and a separate alert for reaching the goal.
+        Caption("Reminders")
+        RowsCard(Modifier.testTag("goal_form_reminders")) {
+            Box(Modifier.testTag("goal_form_remind")) {
+                app.trackit.ui.component.CheckRow("Remind me", "A note each month to set money aside", remind) { remind = it }
+            }
+            if (remind) {
+                Hairline()
+                Box(Modifier.testTag("goal_form_remind_day")) {
+                    Row3("On", DayRule.label(remindDay).substringBefore(" ("), onClick = { pickRemind = true }) { Chev() }
                 }
-                Switch(remind, { remind = it }, Modifier.testTag("goal_form_remind"), colors = SwitchDefaults.colors(checkedTrackColor = Ink.wealth, checkedThumbColor = Ink.onWealth))
+            }
+            Hairline()
+            Box(Modifier.testTag("goal_form_alert")) {
+                app.trackit.ui.component.CheckRow("Alert me when I reach this goal", "One notification when the target is met", alert) { alert = it }
             }
         }
+        // R11-9a: pause the set-aside for a while (shown once the goal exists, so the dates belong to it).
+        if (g0 != null && repo != null) SkipEditor(repo, app.trackit.core.recurring.SkipWindows.keyForGoal(g0.id), s.today, "set-asides")
         val t = Money.parsePositive(target)
         val ok = name.isNotBlank() && t != null
         PrimaryButton("Save", {
@@ -470,9 +486,9 @@ fun GoalEditScreen(s: GoalEditState, back: () -> Unit, save: (GoalEntity, Money)
                 holding = place?.holding ?: false, sourceId = place?.id,
                 repeatPaise = Money.parsePositive(repeat)?.paise, unit = unit.name, step = 1, dayOfMonth = day,
                 startDate = g0?.startDate ?: if (Money.parsePositive(repeat) != null) s.today.toString() else null,
-                remind = remind,
+                remind = remind, remindDay = remindDay,
             )
-            save(g, Money.parse(saved) ?: Money.ZERO)
+            save(g, Money.parse(saved) ?: Money.ZERO, alert)
         }, Modifier.fillMaxWidth().testTag("goal_save"), enabled = ok)
         if (g0 != null) SecondaryButton("Delete goal", { deleting = true }, Modifier.fillMaxWidth().testTag("goal_form_delete"), color = Ink.warning)
         Spacer(Modifier.padding(bottom = 24.dp))
@@ -483,6 +499,7 @@ fun GoalEditScreen(s: GoalEditState, back: () -> Unit, save: (GoalEntity, Money)
     )
     if (pickDate) DatePick(date ?: s.today.plusMonths(6), { date = it; pickDate = false }, { pickDate = false }, "Wanted by")
     if (pickDay) PickerDialog("On which day", DayRule.choices, { DayRule.label(it) }, { day = it; pickDay = false }, { pickDay = false })
+    if (pickRemind) PickerDialog("Remind me on", DayRule.choices, { DayRule.label(it).substringBefore(" (") }, { remindDay = it; pickRemind = false }, { pickRemind = false })
     if (deleting) ConfirmDialog(
         "Delete ${g0?.name ?: "goal"}?", "The money stays where it is. Only the goal and its progress go.", "Delete",
         { deleting = false; delete() }, { deleting = false }, danger = true,

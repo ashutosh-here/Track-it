@@ -18,6 +18,11 @@ object LedgerBuild {
         val hand: Boolean,
         val counts: Boolean = true,
         val cash: Boolean = false,
+        /**
+         * For a credit card with no due typed by hand: card spends and bill payments before this moment are taken
+         * as settled, so dues are counted from here (R11-12a). Null counts the card from its first spend.
+         */
+        val settledBefore: Long? = null,
     )
 
     data class Txn(
@@ -113,7 +118,10 @@ object LedgerBuild {
 
         val books = ArrayList<Book>()
         for ((id, a) in kinds) {
-            books += Book(accountKey(id), a.name, anchors[id].orEmpty(), entries[id].orEmpty(), accountId = id, owed = a.kind == AccountKind.CREDIT_CARD)
+            var own = entries[id].orEmpty()
+            // R11-12a: a card with no due typed by hand counts only what happened on it from [settledBefore].
+            if (a.kind == AccountKind.CREDIT_CARD && anchors[id].isNullOrEmpty() && a.settledBefore != null) own = own.filter { it.atMillis >= a.settledBefore }
+            books += Book(accountKey(id), a.name, anchors[id].orEmpty(), own, accountId = id, owed = a.kind == AccountKind.CREDIT_CARD)
         }
         for (h in holdings) {
             val pts = h.points.sortedBy { it.atMillis }

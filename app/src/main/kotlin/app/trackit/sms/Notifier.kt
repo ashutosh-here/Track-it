@@ -1,5 +1,6 @@
 package app.trackit.sms
 
+import app.trackit.data.goalAlertOn
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -100,7 +101,8 @@ object Notifier {
     suspend fun goals(ctx: Context, repo: app.trackit.data.Repo) {
         runCatching {
             repo.postDueGoals()
-            for (v in repo.takeReachedGoals()) goalReached(ctx, v.id, v.goal.name, Money(v.goal.targetPaise))
+            // R11-4c: the reached alert comes only for goals that have it switched on.
+            for (v in repo.takeReachedGoals()) if (repo.goalAlertOn(v.id)) goalReached(ctx, v.id, v.goal.name, Money(v.goal.targetPaise))
             for (v in repo.takeGoalReminders()) goalReminder(ctx, v.id, v.goal.name, v.saved, Money(v.goal.targetPaise))
         }
     }

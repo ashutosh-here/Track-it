@@ -3,8 +3,6 @@ package app.trackit.data
 import androidx.room.withTransaction
 import app.trackit.core.categorise.CategoryLooks
 import app.trackit.core.categorise.PayeeKeys
-import app.trackit.core.insights.CashMove
-import app.trackit.core.insights.CashWallet
 import app.trackit.core.insights.Fixed
 import app.trackit.core.insights.FixedCosts
 import app.trackit.core.insights.InsightView
@@ -145,33 +143,32 @@ fun cashDelta(t: TxnEntity, cash: Long): Money {
     }
 }
 
-fun Repo.cashBalanceNow(): Money {
+/** R11-3: Cash from the one ledger, so every screen shows the same figure. */
+fun Repo.cashBalanceNow(ledger: app.trackit.core.ledger.Ledger? = null): Money {
     val id = cashId()
     val a = db.accounts().get(id) ?: return Money.ZERO
-    val after = a.balanceAt ?: 0L
-    val moves = (db.txns().forAccountAfter(id, after) + db.txns().toAccountAfter(id, after)).distinctBy { it.id }.map { CashMove(cashDelta(it, id)) }
-    return CashWallet.balance(Money(a.balancePaise ?: 0), moves)
+    if (a.balanceAt == null) return Money(a.balancePaise ?: 0)
+    return ledgerBalance(ledger ?: ledgerNow(), id) ?: Money(a.balancePaise ?: 0)
 }
 
 suspend fun Repo.cashBalance(): Money = rio { cashBalanceNow() }
 
 /**
- * R10-17: a bank account's balance now: its last known balance (from a bank SMS or set by hand) plus what moved in or
- * out of it after that. A transfer from one of the owner's banks to another lowers one and raises the other even
- * when only one of the two messages carries a balance.
+ * R11-3: a bank account's balance now, from the one ledger: its newest balance (from a bank message or set by hand)
+ * plus what moved in or out after it. Money a bank message's balance already holds is never added again, because
+ * each side of a transaction counts from its own message's time. Null when no balance is known.
  */
-fun Repo.bankBalanceNow(a: AccountEntity): Money? {
-    val b = a.balancePaise ?: return null
-    val after = a.balanceAt ?: return Money(b)
-    val moves = (db.txns().forAccountAfter(a.id, after) + db.txns().toAccountAfter(a.id, after)).distinctBy { it.id }
-    return Money(b + moves.sumOf { cashDelta(it, a.id).paise })
+fun Repo.bankBalanceNow(a: AccountEntity, ledger: app.trackit.core.ledger.Ledger? = null): Money? {
+    if (a.balancePaise == null) return null
+    return ledgerBalance(ledger ?: ledgerNow(), a.id) ?: Money(a.balancePaise)
 }
 
 // ---------- net worth (R2-6, R2-7, R2-8) ----------
 
 private val groupOfAsset = mapOf(AssetGroup.MARKET to "Market", AssetGroup.DEPOSITS to "Deposits", AssetGroup.RETIREMENT to "Retirement", AssetGroup.OTHER to "Other")
 
-fun Repo.netWorthPartsNow(): List<NetWorthPart> {
+fun Repo.netWorthPartsNow(ledger: app.trackit.core.ledger.Ledger? = null): List<NetWorthPart> {
+    val l = ledger ?: ledgerNow()
     val parts = ArrayList<NetWorthPart>()
     val cash = cashId()
     fun date(ms: Long?) = ms?.let { clock.dateTime(it).toLocalDate() }
@@ -180,14 +177,20 @@ fun Repo.netWorthPartsNow(): List<NetWorthPart> {
         val group = if (a.kind == AccountKind.WALLET) "Wallets" else "Savings"
         when {
             // Cash counts once the user has set what is in the wallet; until then it is "not counted yet", never ₹0.
-            a.id == cash -> parts += if (a.balanceAt != null) NetWorthPart(a.name, PartKind.CASH, cashBalanceNow(), PartSource.COMPUTED, clock.today(), "Cash", a.id, "Cash")
+            a.id == cash -> parts += if (a.balanceAt != null) NetWorthPart(a.name, PartKind.CASH, cashBalanceNow(l), PartSource.COMPUTED, clock.today(), "Cash", a.id, "Cash")
             else NetWorthPart(a.name, PartKind.CASH, null, PartSource.NONE, null, "Cash", a.id, "Cash")
-            a.kind == AccountKind.CREDIT_CARD -> parts += if (a.balancePaise != null && a.balanceSource == "HAND") {
-                NetWorthPart(a.name, PartKind.CARD_DUE, Money(a.balancePaise), PartSource.HAND, date(a.balanceAt), "Card dues", a.id, a.bank)
-            } else NetWorthPart(a.name, PartKind.CARD_DUE, null, PartSource.NONE, null, "Card dues", a.id, a.bank)
+            // R11-12: unpaid card spends are owed: a due typed by hand, then the card's spends and bill payments since.
+            a.kind == AccountKind.CREDIT_CARD -> {
+                val owed = ledgerBalance(l, a.id)?.let { -it }
+                parts += when {
+                    owed == null -> NetWorthPart(a.name, PartKind.CARD_DUE, null, PartSource.NONE, null, "Card dues", a.id, a.bank)
+                    a.balanceSource == "HAND" && a.balanceAt != null -> NetWorthPart(a.name, PartKind.CARD_DUE, owed, PartSource.HAND, date(a.balanceAt), "Card dues", a.id, a.bank)
+                    else -> NetWorthPart(a.name, PartKind.CARD_DUE, owed, PartSource.COMPUTED, clock.today(), "Card dues", a.id, a.bank)
+                }
+            }
             a.balancePaise == null -> parts += NetWorthPart(a.name, PartKind.ACCOUNT, null, PartSource.NONE, null, group, a.id, a.bank)
             else -> parts += NetWorthPart(
-                a.name, PartKind.ACCOUNT, bankBalanceNow(a)!!, if (a.balanceSource == "HAND") PartSource.HAND else PartSource.SMS,
+                a.name, PartKind.ACCOUNT, bankBalanceNow(a, l)!!, if (a.balanceSource == "HAND") PartSource.HAND else PartSource.SMS,
                 date(a.balanceAt), group, a.id, a.bank,
             )
         }
@@ -285,7 +288,9 @@ suspend fun Repo.upcomingRepeats(): List<UpcomingRepeat> = rio {
     val today = clock.today()
     db.recurring().all().map { it.rule }.filter { !it.paused }.map { r ->
         val s = Repo.scheduleOf(r)
-        val next = Recurrence.nextDue(s, today.minusDays(1))
+        val skips = skipsNow(app.trackit.core.recurring.SkipWindows.keyFor(r.id))
+        val next = if (skips.isEmpty()) Recurrence.nextDue(s, today.minusDays(1))
+            else app.trackit.core.recurring.SkipWindows.without(skips, Recurrence.dueDates(s, today, today.plusYears(5))).firstOrNull()
         val amount = next?.let { Recurrence.amountOn(Money(r.amountPaise), s.start, Repo.riseOf(r), it) } ?: Money(r.amountPaise)
         UpcomingRepeat(r.id, r.name, r.kind, next, amount, r.categoryId, r.accountId, maxOf(1, r.everyMonths), Repo.scheduleOf(r).perMonth())
     }.sortedBy { it.next ?: LocalDate.MAX }

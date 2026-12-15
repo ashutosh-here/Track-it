@@ -161,12 +161,13 @@ data class EmergencySource(
     val counted: Money get() = if (!on || value == null) Money.ZERO else cap?.let { if (it < value) it else value } ?: value
 }
 
-fun Repo.emergencySourcesNow(): List<EmergencySource> {
+fun Repo.emergencySourcesNow(ledger: app.trackit.core.ledger.Ledger? = null): List<EmergencySource> {
     val cash = cashId()
+    val l = ledger ?: ledgerNow()
     val out = ArrayList<EmergencySource>()
     for (a in db.accounts().all()) {
         if (a.archived || a.kind == AccountKind.CREDIT_CARD || a.kind == AccountKind.DEBIT_CARD) continue
-        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else bankBalanceNow(a)
+        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow(l) else null) else bankBalanceNow(a, l)
         out += EmergencySource(false, a.id, app.trackit.ui.screen.Lookups.accountName(a), if (a.id == cash) "Cash" else if (a.kind == AccountKind.WALLET) "Wallet" else "Bank account", v, a.emergency, a.emergencyPaise?.let(::Money))
     }
     val types = db.wealth().types().associateBy { it.id }
@@ -205,18 +206,8 @@ suspend fun Repo.emergencyHistory(months: Int = 12): List<Pair<LocalDate, Money>
     val pts = db.wealth().values().filter { it.holdingId in holdIds }.map { ValuePoint(it.holdingId, LocalDate.parse(it.date), Money(it.valuePaise), Money(it.addedPaise)) }
     val started = db.wealth().holdings().filter { it.id in holdIds }
         .mapNotNull { h -> h.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { h.id to it } }.toMap()
-    val txnAcc = db.txns().all().associate { it.id to (it.accountId ?: it.toAccountId) }
-    val readings = HashMap<Long, MutableList<Pair<Long, Long>>>()
-    for (r in db.sms().all()) {
-        val bal = r.balancePaise ?: continue
-        val acc = r.txnId?.let(txnAcc::get) ?: continue
-        if (acc in accIds) readings.getOrPut(acc) { ArrayList() } += r.receivedAt to bal
-    }
-    val cash = cashId()
-    for (a in db.accounts().all()) if (a.id in accIds && a.balanceAt != null) {
-        val bal = if (a.id == cash) cashBalanceNow().paise else a.balancePaise ?: continue
-        readings.getOrPut(a.id) { ArrayList() } += a.balanceAt to bal
-    }
+    // R11-3: accounts at each date from the one ledger, the same figure the account list shows.
+    val l = ledgerNow()
     val dates = (months downTo 1).map { YearMonth.from(today).minusMonths(it.toLong()).atEndOfMonth() } + today
     dates.map { d ->
         val end = clock.millis(d.plusDays(1).atStartOfDay())
@@ -225,9 +216,14 @@ suspend fun Repo.emergencyHistory(months: Int = 12): List<Pair<LocalDate, Money>
             val cap = holdIds[id]?.cap?.paise
             total += if (cap != null) minOf(cap, v.paise) else v.paise
         }
-        for ((id, l) in readings) {
-            val v = l.filter { it.first < end }.maxByOrNull { it.first }?.second ?: continue
-            val cap = accIds[id]?.cap?.paise
+        for ((id, src) in accIds) {
+            val key = app.trackit.core.ledger.LedgerBuild.accountKey(id)
+            val book = l.book(key) ?: continue
+            // Before the account's first balance it is not counted, rather than worked back from today.
+            val firstKnown = book.anchors.minOfOrNull { it.atMillis } ?: continue
+            if (firstKnown >= end) continue
+            val v = l.value(key, end - 1)
+            val cap = src.cap?.paise
             total += if (cap != null) minOf(cap, v) else v
         }
         d to Money(total)
@@ -236,7 +232,7 @@ suspend fun Repo.emergencyHistory(months: Int = 12): List<Pair<LocalDate, Money>
 
 // ---------- how quickly money can be reached (R7-17) ----------
 
-fun HoldingEntity.reachDays(typeName: String): Int = liquidityDays ?: Liquidity.defaultDays(typeName)
+fun HoldingEntity.reachDays(typeName: String): Int = liquidityDays ?: Liquidity.defaultDays(typeName, name)
 
 suspend fun Repo.setReachDays(holdingId: Long, days: Int?) = r7io {
     db.wealth().holding(holdingId)?.let { db.wealth().updateHolding(it.copy(liquidityDays = days)) }
@@ -293,12 +289,13 @@ data class WealthItem(
 )
 
 /** Everything counted in net worth that has a value, with how quickly it can be taken out. */
-fun Repo.wealthItemsNow(): List<WealthItem> {
+fun Repo.wealthItemsNow(ledger: app.trackit.core.ledger.Ledger? = null): List<WealthItem> {
     val out = ArrayList<WealthItem>()
     val cash = cashId()
+    val l = ledger ?: ledgerNow()
     for (a in db.accounts().all()) {
         if (a.archived || !a.includeInNetWorth || a.kind == AccountKind.CREDIT_CARD || a.kind == AccountKind.DEBIT_CARD) continue
-        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else bankBalanceNow(a)
+        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow(l) else null) else bankBalanceNow(a, l)
         if (v == null || v.paise <= 0) continue
         val type = if (a.id == cash) "Cash" else "Bank account"
         out += WealthItem(false, a.id, app.trackit.ui.screen.Lookups.accountName(a), type, v, 0, 0, false)
@@ -310,7 +307,7 @@ fun Repo.wealthItemsNow(): List<WealthItem> {
         val v = values[h.id]?.maxByOrNull { it.date }?.let { Money(it.valuePaise) } ?: continue
         if (v.paise <= 0) continue
         val type = types[h.assetTypeId]?.name ?: "Other"
-        out += WealthItem(true, h.id, h.name, type, v, h.reachDays(type), Liquidity.defaultDays(type), Liquidity.penalty(type))
+        out += WealthItem(true, h.id, h.name, type, v, h.reachDays(type), Liquidity.defaultDays(type, h.name), Liquidity.penalty(type))
     }
     return out.sortedByDescending { it.value.paise }
 }

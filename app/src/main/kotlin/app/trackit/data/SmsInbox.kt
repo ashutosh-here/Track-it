@@ -176,10 +176,6 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         val bank = knownBank?.short ?: BankDirectory.header(sender)
         val kind = kindOf(p)
         val accountId: Long? = if (knownBank == null) null else accountFor(bank, kind, p.last4, debitCard = p.instrument == Instrument.DEBIT_CARD)
-        // Keep the last balance seen (SM-9). Card messages give a limit, not a balance.
-        if (accountId != null && p.balance != null && kind != AccountKind.CREDIT_CARD) {
-            db.accounts().get(accountId)?.let { if ((it.balanceAt ?: 0) <= receivedMillis) db.accounts().update(it.copy(balancePaise = p.balance!!.paise, balanceAt = receivedMillis, balanceSource = "SMS")) }
-        }
         val receivedAt = clock.dateTime(receivedMillis)
         val at = if (p.date != null && p.date != receivedAt.toLocalDate()) p.date!!.atTime(receivedAt.toLocalTime()) else receivedAt
         val atMillis = clock.millis(at)
@@ -187,6 +183,12 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
         if (resentCopy(sender, body, receivedMillis, bank, p)) {
             db.sms().insert(SmsRecordEntity(sender = BankDirectory.header(sender), body = "", bodyHash = hash, receivedAt = receivedMillis, status = SmsStatus.IGNORED, bank = null, type = null, amountPaise = null, last4 = null, instrument = null, payee = null, ref = null, balancePaise = null))
             return null
+        }
+        // Keep the last balance seen (SM-9). Card messages give a limit, not a balance. R11-3c: a re-sent copy (above)
+        // or a message about an older day carries an old balance, so it never replaces the one the account has.
+        val olderDay = p.date != null && p.date!!.isBefore(receivedAt.toLocalDate())
+        if (accountId != null && p.balance != null && kind != AccountKind.CREDIT_CARD && !olderDay) {
+            db.accounts().get(accountId)?.let { if ((it.balanceAt ?: 0) <= receivedMillis) db.accounts().update(it.copy(balancePaise = p.balance!!.paise, balanceAt = receivedMillis, balanceSource = "SMS")) }
         }
         val type = when {
             p.direction == Direction.DEBIT -> TxnType.EXPENSE

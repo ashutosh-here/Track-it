@@ -5,7 +5,6 @@ import app.trackit.core.accounts.AccountKey
 import app.trackit.core.accounts.KnownAccount
 import app.trackit.core.categorise.CategoryLooks
 import app.trackit.core.insights.NetWorth
-import app.trackit.core.wealth.WorthHistory
 import app.trackit.core.model.AccountKind
 import app.trackit.core.model.CategoryKind
 import app.trackit.core.model.Money
@@ -273,53 +272,9 @@ suspend fun Repo.backfillHistory(): Int = r3io {
         ?: today
     db.settings().put(SettingEntity(Settings.FIRST_DAY, firstDay.toString()))
 
-    val cash = cashId()
-    val accounts = db.accounts().all().filter { !it.archived && it.includeInNetWorth }
-    val known = knownAccounts()
-    val txnById = txns.associateBy { it.id }
-    val readings = HashMap<Long, MutableList<WorthHistory.Reading>>()
-    for (r in db.sms().all()) {
-        val bal = r.balancePaise ?: continue
-        if (r.instrument == "CREDIT_CARD") continue
-        val t = r.txnId?.let { txnById[it] }
-        val id = t?.let { if (it.type.isMove && r.type != TxnType.EXPENSE) it.toAccountId else it.accountId }
-            ?: r.bank?.let { b ->
-                when (val m = app.trackit.core.accounts.AccountMatcher.match(app.trackit.core.accounts.AccountKey(b, AccountKind.BANK, r.last4), known)) {
-                    is app.trackit.core.accounts.AccountMatch.Exact -> m.id
-                    is app.trackit.core.accounts.AccountMatch.Fits -> m.id
-                    else -> null
-                }
-            } ?: continue
-        readings.getOrPut(id) { ArrayList() } += WorthHistory.Reading(r.receivedAt, bal)
-    }
-
-    val banks = ArrayList<WorthHistory.Bank>()
-    val worked = ArrayList<WorthHistory.Worked>()
-    for (a in accounts) {
-        when {
-            a.id == cash -> if (a.balanceAt != null) worked += WorthHistory.Worked(
-                cashBalanceNow().paise, clock.nowMillis(),
-                txns.map { it.atMillis to cashDelta(it, cash).paise }.filter { it.second != 0L },
-            )
-            a.kind == AccountKind.CREDIT_CARD -> if (a.balancePaise != null && a.balanceSource == "HAND") worked += WorthHistory.Worked(
-                a.balancePaise, a.balanceAt ?: clock.nowMillis(),
-                txns.map { it.atMillis to -cashDelta(it, a.id).paise }.filter { it.second != 0L }, owed = true,
-            )
-            a.balancePaise == null -> Unit
-            else -> banks += WorthHistory.Bank(
-                (readings[a.id].orEmpty() + listOfNotNull(a.balanceAt?.let { WorthHistory.Reading(it, a.balancePaise) })).distinct(),
-                txns.filter { it.accountId == a.id || it.toAccountId == a.id }.map { it.atMillis to cashDelta(it, a.id).paise }.filter { it.second != 0L },
-            )
-        }
-    }
-    val values = db.wealth().values().groupBy { it.holdingId }
-    val holdings = db.wealth().holdings().filter { !it.archived }.mapNotNull { h ->
-        // R7-21: a holding counts at its first known value from the start, not from the day it was entered, so the
-        // older points include it and entering it today is not shown as growth.
-        values[h.id]?.map { LocalDate.parse(it.date) to it.valuePaise }?.sortedBy { it.first }?.takeIf { it.isNotEmpty() }
-            ?.mapIndexed { i, x -> if (i == 0) app.trackit.core.wealth.WealthMath.OPENING to x.second else x }?.let(WorthHistory::Holding)
-    }
-
+    // R11-10: every point is read from the same ledger as today's figure, so the line ends where the total is and
+    // entering a balance or a holding today is never a jump.
+    val ledger = ledgerNow()
     val first = clock.dateTime(txns.minOf { it.atMillis }).toLocalDate()
     // R10-15: every point before today is rebuilt the same way: each month end, and each day the app saved a point
     // since it was first opened. A bank balance or a holding entered later then counts from the start in all of
@@ -334,7 +289,7 @@ suspend fun Repo.backfillHistory(): Int = r3io {
     }
     for (s in snaps) LocalDate.parse(s.date).takeIf { it.isBefore(today) && !it.isBefore(first) }?.let { dates += it }
     val cuts = dates.map { it to clock.millis(it.plusDays(1).atStartOfDay()) }
-    val points = WorthHistory.points(cuts, banks, worked, holdings)
+    val points = cuts.map { (d, ms) -> d to ledger.netWorth(ms - 1) }
     db.withTransaction {
         db.snapshots().deleteBefore(today.toString())
         for ((d, v) in points) db.snapshots().put(NetWorthSnapshotEntity(d.toString(), v))

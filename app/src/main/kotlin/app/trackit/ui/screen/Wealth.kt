@@ -92,6 +92,15 @@ import app.trackit.data.AssetTypeEntity
 import app.trackit.data.HoldingEntity
 import app.trackit.data.RecurringKind
 import app.trackit.data.Repo
+import app.trackit.data.setSalary
+import app.trackit.data.salaryAccount
+import app.trackit.data.salaryItem
+import app.trackit.data.bankBalanceNow
+import app.trackit.data.cashBalanceNow
+import app.trackit.data.ledger
+import app.trackit.data.ledgerView
+import app.trackit.data.firstDayMillis
+import app.trackit.data.holdingTypeNames
 import app.trackit.data.backfillHistory
 import app.trackit.data.recordSnapshot
 import app.trackit.data.goals
@@ -186,6 +195,8 @@ data class WealthState(
     val restoreNeeds: Int = 0,
     /** R10-10: every goal, for the Goals section. */
     val goals: List<app.trackit.data.GoalView> = emptyList(),
+    /** R11-8: every change in the period, newest first, adding up to Grew. */
+    val ledger: app.trackit.data.LedgerView? = null,
 )
 
 /** Wealth (R3-24, R3-25, R3-31): net worth with its history, bank accounts and cash, investments by type, emergency money. */
@@ -256,7 +267,9 @@ class WealthVm(val repo: Repo) : ViewModel() {
             BankRow(a.id, Lookups.accountName(a), if (a.id == cashId) "Cash" else a.bank, amount, src + if (!a.includeInNetWorth) " · not counted" else "", a.emergency, a.id == cashId, a.includeInNetWorth)
         }.sortedWith(compareBy<BankRow> { it.cash }.thenByDescending { it.amount?.paise ?: -1L })
         // R10-14: one base for every share, here and on the detail screen: all wealth (bank, cash and investments).
-        val totalHold = Money(repo.wealthItems().sumOf { it.value.paise })
+        val wItems = repo.wealthItems()
+        TypeColourMap.set(wItems.map { it.type } + repo.holdingTypeNames())
+        val totalHold = Money(wItems.sumOf { it.value.paise })
         val typeRows = view.lines.groupBy { it.info.type }.map { (t, l) ->
             val amt = l.fold(Money.ZERO) { a, x -> a + x.end }
             TypeRow(
@@ -264,20 +277,23 @@ class WealthVm(val repo: Repo) : ViewModel() {
                 l.sortedByDescending { it.end.paise }.map { HoldingRow(it.info.id, it.info.name, notes[it.info.id] ?: t, it.end, it.info.reachable) },
             )
         }.sortedByDescending { it.amount.paise }
-        val growth = GrowthView.of(infos, WealthScreenMath.points(values), range.from, range.to)
-        val netWorth = Money(parts.sumOf { it.signed.paise })
-        // R7-21: saved points count a holding entered later at its opening value, so entering it is not growth.
-        val firstDay = settings[Settings.FIRST_DAY]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        // R10-15: points before today are rebuilt with every holding at its opening value; only today is live.
-        val opened = app.trackit.core.wealth.WealthMath.withOpenings(snaps, maxOf(firstDay ?: today, today), WealthScreenMath.points(values))
-        val line = WorthLine.of(opened, netWorth, today, p?.range(today)?.from, growth.worth, growth.putInLine)
+        // R11-3, R11-10, R11-11: the total, the chart and Grew, Put in and Market all come from the one ledger.
+        val ledger = repo.ledger()
+        val nowMs = clock.nowMillis()
+        val netWorth = Money(ledger.netWorth(nowMs))
+        val startDay = (p?.range(today)?.from ?: withContext(Dispatchers.IO) { clock.dateTime(repo.firstDayMillis()).toLocalDate() }).minusDays(1)
+        val dayEnd = { d: LocalDate -> clock.millis(d.plusDays(1).atStartOfDay()) - 1 }
+        val line = app.trackit.core.ledger.LedgerChart.line(
+            ledger, startDay, dayEnd(startDay), app.trackit.core.ledger.LedgerChart.days(startDay, today).map { it to dayEnd(it) }, today, nowMs,
+        )
+        val ledgerView = repo.ledgerView(dayEnd(startDay), ledger)
         val pct = line.worth.firstOrNull()?.second?.takeIf { it.paise > 0 }?.let { s0 ->
             val x = (netWorth.paise - s0.paise) * 100.0 / s0.paise
             (if (x < 0) "−" else "+") + String.format(Locale.ENGLISH, "%.1f%%", kotlin.math.abs(x))
         }
         val budgetBase = settings[Settings.ESSENTIAL_MONTHLY] != null || essential != average
         WealthState(p, today, line.from ?: range.from, view, infos.isNotEmpty(), netWorth, line, banks, typeRows, pct, budgetBase,
-            app.trackit.data.parseRestoreNeeds(settings[Settings.RESTORE_NEEDS]).count { it.kind != "info" }, repo.goals())
+            app.trackit.data.parseRestoreNeeds(settings[Settings.RESTORE_NEEDS]).count { it.kind != "info" }, repo.goals(), ledgerView)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun period(p: Period?) { period.value = p }
@@ -428,6 +444,15 @@ fun WealthScreen(
         if (s.restoreNeeds > 0) RowsCard(Modifier.testTag("wealth_restore_needs")) {
             Row3("${s.restoreNeeds} ${if (s.restoreNeeds == 1) "item needs" else "items need"} details", "From your restored backup", onClick = { go(Routes.RESTORE_NEEDS) }) { Chev() }
         }
+        s.ledger?.let { lv ->
+            LedgerSection(lv, hidden, periodText) { l ->
+                when {
+                    l.txnId != null -> go(Routes.edit(l.txnId!!))
+                    l.holdingId != null -> go(Routes.assetEdit(l.holdingId!!))
+                    l.accountId != null -> onBank(l.accountId!!)
+                }
+            }
+        }
     }
 }
 
@@ -558,10 +583,24 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
     var sms by remember(id) { mutableStateOf<Pair<Money, LocalDate>?>(null) }
     var now by remember(id) { mutableStateOf<Money?>(null) }
     var removing by remember(id) { mutableStateOf(false) }
+    // R11-6: the salary account, its salary and the day it comes.
+    val isCard = a.kind == AccountKind.CREDIT_CARD
+    var salaryOn by remember(id) { mutableStateOf(false) }
+    var salaryWas by remember(id) { mutableStateOf(false) }
+    var salaryAmt by remember(id) { mutableStateOf("") }
+    var salaryDay by remember(id) { mutableStateOf(app.trackit.core.recurring.DayRule.LAST_WORKING) }
+    var dayPicker by remember(id) { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(id) {
         sms = repo.lastSmsBalance(id)
-        now = if (isCash) (if (a.balanceAt != null) repo.cashBalance() else null) else a.balancePaise?.let(::Money)
+        // R11-3a: the balance shown here is the one the list shows: the ledger's figure now.
+        now = withContext(Dispatchers.IO) { if (isCash) (if (a.balanceAt != null) repo.cashBalanceNow() else null) else repo.bankBalanceNow(a) }
         bal = now?.let { it.toBigDecimal().stripTrailingZeros().toPlainString() } ?: ""
+        salaryWas = repo.salaryAccount() == id
+        salaryOn = salaryWas
+        repo.salaryItem()?.let { r ->
+            salaryAmt = Money(r.amountPaise).toBigDecimal().stripTrailingZeros().toPlainString()
+            salaryDay = r.dayOfMonth
+        }
     }
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDone, containerColor = Ink.surface) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp).testTag("bank_sheet"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -596,16 +635,40 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
                 ToggleRow3("Emergency money", "Counts toward your emergency fund", emergency, { emergency = it }, icon = "shield", tint = Ink.warning)
                 Hairline()
                 ToggleRow3("Count in net worth", null, counted, { counted = it }, icon = "trend", tint = Ink.wealth)
+                if (!isCash && !isCard) {
+                    Hairline()
+                    Box(Modifier.testTag("salary_switch")) {
+                        ToggleRow3("Salary account", "Salary comes in here. Spends saved with no account come out of it.", salaryOn, { salaryOn = it }, icon = "brief", tint = Ink.wealth)
+                    }
+                }
+            }
+            if (salaryOn && !isCash && !isCard) {
+                Text("Salary each month", style = T.label, color = Ink.textSecondary)
+                InkField(
+                    salaryAmt, { salaryAmt = app.trackit.ui.component.IndianGrouping.clean(it) }, "₹ take-home salary", Modifier.testTag("salary_amount"),
+                    keyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                )
+                RowsCard {
+                    Row3("Comes on", app.trackit.core.recurring.DayRule.label(salaryDay), lead = { Tile("cal", Ink.textSecondary) }, onClick = { dayPicker = true }) { Chev() }
+                }
+                if (bal.isNullOrBlank()) Text("Set the balance above so spends can come out of this account.", style = T.label, color = Ink.warning)
             }
             val save = {
                 scope.launch {
                     repo.saveAccount(a.id, if (isCash) a.name else name, a.kind, a.last4, counted, emergency)
                     val typed = app.trackit.core.model.Money.parse(bal ?: "")
+                    var changed = false
                     if ((bal ?: "") != (now?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "")) {
                         repo.setBalance(a.id, typed)
-                        // R10-15: older points take this balance in too, so setting it is not growth.
-                        runCatching { repo.recordSnapshot(); repo.backfillHistory() }
+                        changed = true
                     }
+                    if (!isCash && !isCard && (salaryOn || salaryWas)) {
+                        if (salaryOn) repo.setSalary(a.id, Money.parse(salaryAmt), salaryDay)
+                        else if (salaryWas) repo.setSalary(null, null, null)
+                        changed = true
+                    }
+                    // R10-15: older points take this balance in too, so setting it is not growth.
+                    if (changed) runCatching { repo.recordSnapshot(); repo.backfillHistory() }
                     onDone()
                 }
                 Unit
@@ -615,6 +678,10 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
         }
     }
     if (removing) AccountDeleteSheet(repo, a, onDone = { removing = false; onDone() }, onDismiss = { removing = false })
+    if (dayPicker) app.trackit.ui.component.PickerDialog(
+        "On which day", app.trackit.core.recurring.DayRule.choices, { app.trackit.core.recurring.DayRule.label(it) },
+        { d -> salaryDay = d; dayPicker = false }, { dayPicker = false },
+    )
 }
 
 // ---------------- asset types (screen 16) ----------------

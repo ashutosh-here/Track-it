@@ -169,6 +169,8 @@ fun Repo.postDueGoalsNow(): Int {
         val done = db.goals().stepsOf(g.id).mapNotNull { it.due }.toHashSet()
         for (due in Recurrence.dueDates(s, s.start, today)) {
             if (due.toString() in done) continue
+            // R11-9b: an instalment inside a skip window posts nothing; the next one after the window posts as usual.
+            if (skippedGoal(g.id, due)) continue
             val now = db.goals().stepsOf(g.id).sumOf { it.amountPaise }
             // A goal that has reached its target stops taking more.
             val want = Money(minOf(g.repeatPaise!!, (g.targetPaise - now).coerceAtLeast(0)))

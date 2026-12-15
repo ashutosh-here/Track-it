@@ -66,6 +66,9 @@ import app.trackit.data.setReachDays
 import app.trackit.data.emergencyPlan
 import app.trackit.data.setPurposes
 import app.trackit.data.wealthItems
+import app.trackit.data.holdingTypeNames
+import app.trackit.data.ledger
+import app.trackit.data.firstDayMillis
 import app.trackit.ui.component.Bar
 import app.trackit.ui.component.Bar3
 import app.trackit.ui.component.Caption
@@ -177,19 +180,21 @@ class WealthDetailVm(val repo: Repo) : ViewModel() {
         repo.observeAccounts(), repo.observeHoldings(), repo.observeHoldingValues(), repo.observeSnapshots(), repo.observeHide(),
     ) { _, _, values, snaps, h -> Triple(values, snaps, h) }.mapLatest { (values, snaps, h) ->
         val items = repo.wealthItems()
+        TypeColourMap.set(items.map { it.type } + repo.holdingTypeNames())
         val total = Money(items.sumOf { it.value.paise })
         val types = items.groupBy { it.type }.map { (t, l) ->
             val a = l.sumOf { it.value.paise }
             TypeShare(t, Money(a), if (total.paise > 0) Math.round(a * 100.0 / total.paise).toInt() else 0, l.sortedByDescending { it.value.paise })
         }.sortedByDescending { it.amount.paise }
         val reach = Liquidity.groups(items.map { Liquidity.Item(it.name, it.value, it.days) })
-        val settings = repo.observeSettingsOnce()
-        val firstDay = settings[Settings.FIRST_DAY]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val opened = WealthMath.withOpenings(snaps, maxOf(firstDay ?: repo.clock.today(), repo.clock.today()), WealthScreenMath.points(values))
-        // R7-16: net worth at each month end for the last 12 months, and today.
+        // R7-16 / R11-10: net worth at each month end for the last 12 months, read from the same ledger as the total,
+        // so a holding entered today is today's starting value and the last bar does not jump.
         val today = repo.clock.today()
-        val byMonth = opened.filter { !it.first.isAfter(today) }.groupBy { YearMonth.from(it.first) }.toSortedMap()
-            .map { (_, l) -> l.maxBy { it.first } }.filter { YearMonth.from(it.first) != YearMonth.from(today) }.takeLast(11)
+        val ledger = repo.ledger()
+        val first = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.clock.dateTime(repo.firstDayMillis()).toLocalDate() }
+        val byMonth = (11 downTo 1).map { YearMonth.from(today).minusMonths(it.toLong()).atEndOfMonth() }
+            .filter { !it.isBefore(first) }
+            .map { d -> d to Money(ledger.netWorth(repo.clock.millis(d.plusDays(1).atStartOfDay()) - 1)) }
         WealthDetailState(today, total, types, reach, items, byMonth + (today to total), h)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -199,11 +204,14 @@ class WealthDetailVm(val repo: Repo) : ViewModel() {
 @Composable
 fun WealthDetailRoute(vm: WealthDetailVm, go: (String) -> Unit, back: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
-    s?.let { WealthDetailScreen(it, go, back, vm::setDays) }
+    // R11-2: a bank or cash row opens that account's own sheet, not the net worth screen.
+    var bank by remember { mutableStateOf<Long?>(null) }
+    s?.let { WealthDetailScreen(it, go, back, vm::setDays, onBank = { id -> bank = id }) }
+    bank?.let { id -> BankSheet(vm.repo, id, go, onDone = { bank = null }) }
 }
 
 @Composable
-fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> Unit, setDays: (Long, Int?) -> Unit) {
+fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> Unit, setDays: (Long, Int?) -> Unit, onBank: (Long) -> Unit = {}) {
     val hidden = s.hide.hideWealth
     fun m(x: Money) = moneyText(x, hidden)
     var type by remember { mutableStateOf<String?>(null) }
@@ -243,9 +251,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
                 }
             }
         }
-        RowsCard(Modifier.testTag("wd_sources")) {
-            Row3("Where your net worth comes from", "Each account and holding, with what it adds", lead = { Tile("bank", Ink.wealth) }, onClick = { go(Routes.NET_WORTH) }) { Chev() }
-        }
+        // R11-1: the "Where your net worth comes from" link is gone; the list below already shows every source.
         // Bars by type.
         Caption("By type")
         RowsCard(Modifier.testTag("wd_bars")) {
@@ -260,7 +266,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
             RowsCard(Modifier.testTag("wd_picked_type")) {
                 Column(Modifier.padding(vertical = 8.dp)) {
                     PickedLine(t.type, m(t.amount), "${t.share}% of all your wealth", onClear = { type = null })
-                    RowsOf(t.items) { x -> ItemRow(x, hidden, go) }
+                    RowsOf(t.items) { x -> ItemRow(x, hidden, go, onBank) }
                 }
             }
         }
@@ -302,9 +308,9 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
                     if (group == g.group) Column(Modifier.padding(start = 24.dp).testTag("wd_reach_${g.group.name}")) {
                         for (it in s.items.filter { x -> Liquidity.groupOf(x.days) == g.group }) {
                             Hairline()
-                            Row3(it.name, if (it.holding && it.days != it.usualDays) it.type + " · you set " + Liquidity.label(it.days, it.penalty).lowercase() else it.type, onClick = if (it.holding) ({ editDays = it }) else null) {
+                            Row3(it.name, if (it.holding && it.days != it.usualDays) it.type + " · you set " + Liquidity.label(it.days, it.penalty).lowercase() else it.type, onClick = if (it.holding) ({ editDays = it }) else ({ onBank(it.id) })) {
                                 Text(m(it.value), style = T.amountS, color = Ink.text, maxLines = 1)
-                                if (it.holding) { Spacer(Modifier.width(4.dp)); Chev() }
+                                Spacer(Modifier.width(4.dp)); Chev()
                             }
                         }
                     }
@@ -321,7 +327,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
                     Text(m(t.amount), style = T.amount, color = Ink.text, maxLines = 1)
                 }
                 Column(Modifier.padding(start = 48.dp)) {
-                    for (x in t.items) { Hairline(); ItemRow(x, hidden, go) }
+                    for (x in t.items) { Hairline(); ItemRow(x, hidden, go, onBank) }
                 }
             }
         }
@@ -336,10 +342,12 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
 }
 
 @Composable
-private fun ItemRow(x: WealthItem, hidden: Boolean, go: (String) -> Unit) {
-    Row3(x.name, Liquidity.label(x.days, x.penalty), onClick = { if (x.holding) go(Routes.assetEdit(x.id)) else go(Routes.NET_WORTH) }) {
-        Text(moneyText(x.value, hidden), style = T.amountS, color = Ink.text, maxLines = 1)
-        Spacer(Modifier.width(4.dp)); Chev()
+private fun ItemRow(x: WealthItem, hidden: Boolean, go: (String) -> Unit, onBank: (Long) -> Unit) {
+    Box(Modifier.testTag("wd_item_${x.name}")) {
+        Row3(x.name, Liquidity.label(x.days, x.penalty), onClick = { if (x.holding) go(Routes.assetEdit(x.id)) else onBank(x.id) }) {
+            Text(moneyText(x.value, hidden), style = T.amountS, color = Ink.text, maxLines = 1)
+            Spacer(Modifier.width(4.dp)); Chev()
+        }
     }
 }
 

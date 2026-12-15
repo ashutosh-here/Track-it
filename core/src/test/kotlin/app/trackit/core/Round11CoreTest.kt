@@ -3,6 +3,7 @@ package app.trackit.core
 import app.trackit.core.ledger.AnchorKind
 import app.trackit.core.ledger.Ledger
 import app.trackit.core.ledger.LedgerBuild
+import app.trackit.core.ledger.LedgerChart
 import app.trackit.core.ledger.LedgerBuild.Acct
 import app.trackit.core.ledger.LedgerBuild.Holding
 import app.trackit.core.ledger.LedgerBuild.Msg
@@ -412,6 +413,24 @@ class Round11CoreTest {
         assertEquals(r(5_000), s.putIn)
     }
 
+    @Test fun `R11-10 the chart ends at the total and its figures come from the same ledger`() {
+        val a = bank.copy(balancePaise = r(40_000), balanceAt = t0, hand = true)
+        val today = LocalDate.of(2026, 12, 15)
+        val nowMs = t0 + 400 * day
+        val h = Holding(1, "Fund", listOf(Point(t0, r(1_00_000)), Point(t0 + 100 * day, r(1_06_000), r(5_000)), Point(nowMs - hour, r(3_00_000))))
+        val sip = Txn(1, TxnType.TRANSFER, r(5_000), t0 + 100 * day, 1, null, "SIP")
+        val l = Ledger(LedgerBuild.books(listOf(a), listOf(sip), emptyList(), listOf(h), null))
+        val from = today.minusDays(400)
+        val cuts = LedgerChart.days(from, today).map { d -> d to t0 + java.time.temporal.ChronoUnit.DAYS.between(from, d) * day }
+        val line = LedgerChart.line(l, from, t0, cuts, today, nowMs)
+        assertEquals(l.netWorth(nowMs), line.worth.last().second.paise)
+        assertEquals(r(5_000), line.putIn.paise)
+        assertEquals(r(1_000) + r(1_94_000), line.market.paise)
+        assertEquals(line.grew.paise, l.netWorth(nowMs) - l.netWorth(t0))
+        assertTrue(line.grew != line.putIn, "Grew and Put in are different figures")
+        assertEquals(line.worth.first().second.paise - 0, line.base.first().second.paise)
+    }
+
     @Test fun `R11-10 a holding entered today does not make the chart jump`() {
         val a = bank.copy(balancePaise = r(40_000), balanceAt = t0, hand = true)
         val today = t0 + 60 * day
@@ -448,6 +467,21 @@ class Round11CoreTest {
         assertEquals(0L, l.value("a:4", t0 + 6 * day))
         assertEquals(r(47_000), l.value("a:1", t0 + 6 * day))
         assertEquals(0L, l.lines(t0 + 4 * day, t0 + 6 * day).sumOf { it.paise })
+    }
+
+    @Test fun `R11-12a card spends before the settled point are taken as paid and still reconcile`() {
+        val a = bank.copy(balancePaise = r(50_000), balanceAt = t0, hand = true)
+        val c = card.copy(settledBefore = t0 + 10 * day)
+        val txns = listOf(
+            Txn(1, TxnType.EXPENSE, r(9_000), t0 + day, 4, null, "Old card shop"),
+            Txn(2, TxnType.EXPENSE, r(1_200), t0 + 12 * day, 4, null, "New card shop"),
+        )
+        val l = Ledger(LedgerBuild.books(listOf(a, c), txns, emptyList(), emptyList(), null))
+        assertEquals(-r(1_200), l.value("a:4", t0 + 13 * day))
+        val sums = LedgerSums.of(l, t0 - day, t0 + 13 * day)
+        assertEquals(sums.end - sums.start, sums.lines)
+        assertEquals(0L, l.value("a:4", t0 + 5 * day))
+        assertTrue(l.lines(t0 - day, t0 + 13 * day).none { it.label == "Old card shop" })
     }
 
     // ---------- R11-5, R11-13, R11-14, R11-15, R11-9 ----------

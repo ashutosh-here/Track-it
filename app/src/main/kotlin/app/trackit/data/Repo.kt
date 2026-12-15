@@ -136,6 +136,9 @@ object Settings {
     const val GOAL_REMINDED = "goal_reminded"
     /** Restore notes: what an older backup lacked, one item per line (R7-9). */
     const val RESTORE_NEEDS = "restore_needs"
+    /** R11-6: the bank the salary comes into, and the repeating income item that is the salary. */
+    const val SALARY_ACCOUNT = "salary_account"
+    const val SALARY_ITEM = "salary_item"
 }
 
 class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
@@ -504,8 +507,11 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
             val r = rw.rule
             if (r.paused || !r.autoPost) continue
             val done = db.txns().postedDues(r.id).toHashSet() + db.wealth().postingDues(r.id)
+            // R11-9b: dates inside a skip window post nothing; the dates after it post as usual.
+            val skips = skipsNow(app.trackit.core.recurring.SkipWindows.keyFor(r.id))
             for (due in Recurrence.dueDates(scheduleOf(r), LocalDate.parse(r.startDate), today)) {
                 if (due.toString() in done) continue
+                if (app.trackit.core.recurring.SkipWindows.skipped(skips, due)) continue
                 if (postOne(rw, due)) posted++
             }
         }
@@ -583,6 +589,7 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
                     val sched = scheduleOf(r)
                     Recurrence.dueDates(sched, maxOf(LocalDate.parse(r.startDate), from), today)
                         .filter { it.toString() !in done && "${r.id}:$it" !in skipped }
+                        .filter { d -> !app.trackit.core.recurring.SkipWindows.skipped(app.trackit.core.recurring.SkipWindows.parse(s[app.trackit.core.recurring.SkipWindows.keyFor(r.id)]), d) }
                         .map { due -> DueItem(r.id, r.name, r.kind, due, Recurrence.amountOn(Money(r.amountPaise), sched.start, riseOf(r), due)) }
                 }.sortedBy { it.due }
             }

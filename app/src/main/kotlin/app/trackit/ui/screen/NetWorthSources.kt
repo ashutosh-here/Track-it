@@ -172,6 +172,8 @@ private fun NwRow(l: NwLine, hidden: Boolean, onSet: (NetWorthPart) -> Unit, onG
 fun holdingIcon(type: String): String = type.lowercase().let { t ->
     when {
         t == "stocks" || "share" in t || "equit" in t || "etf" in t -> "chart"
+        // R11-14: a bank account has a bank, never the rising line mutual funds use.
+        "bank" in t -> "bank"
         "mutual" in t || "sip" in t -> "trend"
         "sovereign gold" in t -> "gold"
         "government bond" in t -> "doc"
@@ -195,16 +197,21 @@ fun holdingIcon(type: String): String = type.lowercase().let { t ->
     }
 }
 
-fun holdingColor(type: String): androidx.compose.ui.graphics.Color = when (holdingIcon(type)) {
-    "gold" -> androidx.compose.ui.graphics.Color(0xFFE9C46A)
-    "chart", "bank" -> androidx.compose.ui.graphics.Color(0xFF7FA7F5)
-    "doc", "lock", "cash", "home" -> androidx.compose.ui.graphics.Color(0xFFE3A869)
-    "brief", "clock" -> androidx.compose.ui.graphics.Color(0xFFB79CF2)
-    "shield", "repeat" -> androidx.compose.ui.graphics.Color(0xFF6FD3B8)
-    "msg", "spark" -> androidx.compose.ui.graphics.Color(0xFFF08A6C)
-    "gift", "heart" -> androidx.compose.ui.graphics.Color(0xFFF29CC0)
-    "wallet", "people" -> androidx.compose.ui.graphics.Color(0xFFA8D672)
-    else -> Ink.wealth
+/**
+ * R11-5: the colour of each wealth type, one no other type has. The screens set the full list of types here before
+ * they draw, so the pie, its legend, the bars and the list always agree.
+ */
+object TypeColourMap {
+    @Volatile var map: Map<String, Int> = emptyMap()
+        private set
+
+    fun set(types: Collection<String>) { map = app.trackit.core.wealth.TypeColours.assign(types + listOf("Bank account", "Cash")) }
+}
+
+fun holdingColor(type: String): androidx.compose.ui.graphics.Color {
+    val pal = app.trackit.core.wealth.TypeColours.palette
+    val i = TypeColourMap.map[type] ?: app.trackit.core.wealth.TypeColours.assign(TypeColourMap.map.keys + type)[type] ?: 0
+    return androidx.compose.ui.graphics.Color(pal[i % pal.size])
 }
 
 @Composable

@@ -46,6 +46,7 @@ import app.trackit.data.HoldingEntity
 import app.trackit.data.RecurringEntity
 import app.trackit.data.RecurringKind
 import app.trackit.data.Repo
+import app.trackit.data.skips
 import app.trackit.data.TagEntity
 import app.trackit.ui.component.BottomActions
 import app.trackit.ui.component.CapsLabel
@@ -133,15 +134,18 @@ object RecurringText {
 
     fun rise(r: RecurringEntity): String? = Repo.riseOf(r)?.let { "rises ${Money(it.percentBp.toLong()).toBigDecimal().stripTrailingZeros().toPlainString()}% in ${it.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}" }
 
-    fun row(r: RecurringEntity, accounts: List<AccountEntity>, today: LocalDate): RecurringRow {
+    fun row(r: RecurringEntity, accounts: List<AccountEntity>, today: LocalDate, skips: List<app.trackit.core.recurring.SkipWindow> = emptyList()): RecurringRow {
         val s = Repo.scheduleOf(r)
-        val next = Recurrence.nextDue(s, today.minusDays(1))
+        // R11-9c: the next date skips any dates he paused.
+        val next = if (skips.isEmpty()) Recurrence.nextDue(s, today.minusDays(1))
+            else app.trackit.core.recurring.SkipWindows.without(skips, Recurrence.dueDates(s, today, today.plusYears(5))).firstOrNull()
         val amount = Recurrence.amountOn(Money(r.amountPaise), s.start, Repo.riseOf(r), next ?: today)
         val acc = accounts.firstOrNull { it.id == r.accountId }?.let(Lookups::accountName)
         val parts = buildList {
             add(if (r.unit == "MONTH" && r.everyMonths == 1 && r.timeMinutes == null) app.trackit.core.recurring.DayRule.phrase(r.dayOfMonth).removePrefix("the ") else schedule(r).replaceFirstChar { it.lowercase() })
             acc?.let(::add)
             rise(r)?.let(::add)
+            skips.firstOrNull { today in it }?.let { w -> add("skipping until " + w.end.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))) }
             if (r.paused) add("paused") else if (next == null) add("ended")
         }
         val soon = next?.let { ChronoUnit.DAYS.between(today, it).toInt() }?.takeIf { !r.paused && it in 0..7 }
@@ -165,7 +169,7 @@ class RecurringVm(private val repo: Repo) : ViewModel() {
             return t
         }
         RecurringState(
-            rows = rs.map { RecurringText.row(it, accounts, today) },
+            rows = rs.map { RecurringText.row(it, accounts, today, repo.skips(app.trackit.core.recurring.SkipWindows.keyFor(it.id))) },
             bills = total(RecurringKind.BILL), subs = total(RecurringKind.SUBSCRIPTION),
             invest = total(RecurringKind.INVESTMENT), income = total(RecurringKind.INCOME),
             filter = f, loaded = true,
@@ -323,7 +327,7 @@ data class RecurringEditState(
     }
 }
 
-class RecurringEditVm(private val repo: Repo, private val bus: Bus, id: Long, fromTxn: Long, fromCat: Long = 0) : ViewModel() {
+class RecurringEditVm(val repo: Repo, private val bus: Bus, id: Long, fromTxn: Long, fromCat: Long = 0) : ViewModel() {
     private val form = MutableStateFlow(RecurringForm())
     private val extra = MutableStateFlow<Pair<Boolean, String?>>(false to null)
     private val holdings = MutableStateFlow<List<HoldingEntity>>(emptyList())
@@ -545,6 +549,8 @@ fun RecurringEditScreen(s: RecurringEditState, vm: RecurringEditVm, back: () -> 
                 }
             }
         }
+        // R11-9a: pause this item for a while, from one date to another.
+        if (isEdit) SkipEditor(vm.repo, app.trackit.core.recurring.SkipWindows.keyFor(f.id), s.today, "payments")
         s.error?.let { Text(it, style = T.label, color = Ink.warning) }
         Spacer(Modifier.height(12.dp))
     }

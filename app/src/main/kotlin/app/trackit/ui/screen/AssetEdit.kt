@@ -148,7 +148,7 @@ data class AssetEditState(
     val canSave get() = type != null && form.name.isNotBlank() && (!form.sip || form.sipMoney != null) &&
         (form.investedMoney.paise > 0 || form.worthMoney != null || form.sip) &&
         (form.plan.at != AtMaturity.TO_ACCOUNT || form.plan.toAccountId != null)
-    val usualDays get() = Liquidity.defaultDays(type?.name ?: "")
+    val usualDays get() = Liquidity.defaultDays(type?.name ?: "", form.name)
     val days get() = form.reachDays ?: usualDays
 
     /** WL-8: what a deposit grows to by its maturity date, at its rate, with any monthly instalment. */
@@ -162,7 +162,7 @@ data class AssetEditState(
 }
 
 /** WL-3, WL-4, WL-5, WL-8, R7-1..R7-7, R7-14, R7-17: add or edit something the owner holds. */
-class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId: Long) : ViewModel() {
+class AssetEditVm(val repo: Repo, private val bus: Bus, id: Long, typeId: Long) : ViewModel() {
     private val form = MutableStateFlow(AssetForm(typeId = typeId))
     private val type = MutableStateFlow<AssetTypeEntity?>(null)
     private val done = MutableStateFlow(false)
@@ -328,6 +328,8 @@ fun AssetEditScreen(s: AssetEditState, vm: AssetEditVm, back: () -> Unit) {
                 else "Each payment comes out of the bank and off what's left of your income. Its bank SMS is matched to it, so it's counted once, as investing.",
                 style = T.small, color = Ink.textMuted, modifier = Modifier.testTag("asset_paid_note"),
             )
+            // R11-9a: an existing SIP, RD or EPF instalment can be paused for a while.
+            f.originalSip?.let { r -> SkipEditor(vm.repo, app.trackit.core.recurring.SkipWindows.keyFor(r.id), s.today, "instalments") }
         }
         CapsLabel("Invested so far")
         InkField(f.invested, { a -> vm.update { it.copy(invested = IndianGrouping.clean(a)) } }, "Amount in ₹", Modifier.testTag("asset_invested"), keyboard = money)
