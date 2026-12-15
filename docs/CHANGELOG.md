@@ -32,7 +32,6 @@ start here, then read the round's section in each doc.
   screens in `design/v2/` (`README.md` maps each screen to its R2 ids).
 - **Open items:** the one-time Google setup for Drive backup (`docs/DRIVE_SETUP.md`) and a private
   release key (both need the owner). Held at the owner's request: a restore check sent to his email.
-  Noted for a later round: the day picker lists last day and first/last working day after the 31st; they could sit at the top.
 
 ## How the repo is kept in sync
 
@@ -45,6 +44,45 @@ Each round does all of these before it is called done:
    `design/v3/screens`, then `design/v4` to `design/v7`, and `design/v10` as built), with PNGs
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 11 (2026-12-15)
+
+From the owner's 15 Dec asks after testing 0.1.94 with his wealth entered: 9 of his asks, 5 problems spotted in his
+screens, and the day picker's special days moved to the top. He asked for proper testing of the ledger and transaction
+maths, so every item and nested part was written into the test plan and the CI gate first (37 ids in
+`docs/round11-ids.txt`), then built.
+
+| Id | What changed |
+|---|---|
+| R11-1 | "Where your net worth comes from" removed from the wealth detail |
+| R11-2a, 2b | A bank row in the wealth detail opens that account's edit sheet; Cash opens the cash sheet; holdings still open the holding |
+| R11-3a to 3e | One balance everywhere: the edit sheet and the list read the same ledger figure; a typed balance is kept as typed with later money on top; money already inside a bank message's balance is not added again; re-sent and older-day messages never set a balance |
+| R11-4a to 4d | Goal: Remind me checkbox with its day, and a separate "Alert me when I reach this goal" checkbox; both editable later |
+| R11-5a, 5b | Every wealth type has its own colour (24 fixed, then generated), including types he adds |
+| R11-6a to 6c | One bank is the salary account; salary is amount, day and bank; the salary message on a last-working-day salary links to it |
+| R11-7a, 7b | Spends with no account come out of the salary account; an overspend month lowers it and net worth by exactly the spend |
+| R11-8a to 8d | Ledger at the bottom of the Wealth tab: each plus and minus with reason and account, adding up exactly to the change in net worth; a randomised check reconciles every account to the paisa; tapping a line opens what is behind it |
+| R11-9a to 9d | Skip windows (start and end on a calendar) for every repeating item and goal; skipped instalments post nothing and resume after |
+| R11-10 | Entering holdings today no longer makes the chart jump, also after restoring a 0.1.94 backup |
+| R11-11a to 11c | Put in = money actually paid in; Market = value updates; Grew = change in net worth = ledger total; a holding's entered value counts as neither |
+| R11-12a, 12b | Unpaid card spends count as owed; paying the bill from a bank leaves net worth the same |
+| R11-13 | Liquid and ultra short funds: next working day |
+| R11-14 | Bank accounts have a bank icon |
+| R11-15 | First day, last day, first working day and last working day at the top of every day picker |
+| R11-16 | A 0.1.94 (and 0.1.93) backup restores with everything kept |
+
+**Cause of the bank balance gap (R11-3):** the list took the last balance from a bank message and added every
+transaction dated after it. Money already inside that balance was counted again when the other side of a move came
+later, when a salary was posted after it, or when an older or re-sent alert replaced the balance. The edit sheet showed
+only the stored balance, so the two disagreed. Each side now counts from its own message's time, re-sent and
+older-day alerts never set a balance, and the sheet and the list read the same ledger figure.
+
+**Card dues (R11-12):** with no due typed by hand, card spends from before the start of last month are taken as already
+paid, so an old card history does not show as a large debt.
+
+**Phone runs:** the first run found 12 failing checks (holdings with values typed for older days, colours for 22+
+types, an older-day bank message, test timing); the second found the bank sheet opened half way, leaving Save off
+screen once the salary fields showed. The sheet now opens fully and scrolls.
 
 ## Round 10 (2026-12-15)
 

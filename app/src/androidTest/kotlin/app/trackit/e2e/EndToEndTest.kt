@@ -644,8 +644,10 @@ class EndToEndTest {
         check("search says how many it found", waitText(" results", substring = true, ms = 3_000) || waitText("1 result", substring = true, ms = 1_000))
         shot("search-typed")
         rule.onAllNodes(hasSetTextAction())[0].performTextClearance()
+        settle(800)
         rule.onAllNodes(hasSetTextAction())[0].performTextInput("1250")
-        check("search finds the vet visit by amount", waitText("Vet clinic", ms = 5_000))
+        // On a slow emulator the search can take a moment after the text changes, so allow longer than for the payee.
+        check("search finds the vet visit by amount", waitText("Vet clinic", ms = 12_000))
         show(Routes.drill("cat", cat("Pets"), Period.ThisMonth))
         check("drill-down by category lists its spends", waitText("Vet clinic", ms = 5_000))
         shot("drill-pets")
