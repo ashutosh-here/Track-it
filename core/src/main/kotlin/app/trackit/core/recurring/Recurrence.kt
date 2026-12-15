@@ -24,7 +24,7 @@ data class Schedule(
     val step: Int = 1,
 ) {
     init {
-        require(dayOfMonth in 1..31) { "day of month must be 1 to 31" }
+        require(dayOfMonth in 1..31 || DayRule.isSpecial(dayOfMonth)) { "day of month must be 1 to 31 or a day rule" }
         require(everyMonths >= 1) { "must repeat at least every month" }
         require(step >= 1) { "must repeat at least every 1" }
     }
@@ -41,11 +41,56 @@ data class Schedule(
     }
 }
 
+/**
+ * R10-16: which day of the month a monthly or yearly item falls on. 1 to 31 is that date, and 29 to 31 fall on the
+ * last day of shorter months. The special values below are stored in the same column.
+ */
+object DayRule {
+    const val LAST_DAY = 40
+    const val FIRST_WORKING = 41
+    const val LAST_WORKING = 42
+
+    fun isSpecial(d: Int) = d == LAST_DAY || d == FIRST_WORKING || d == LAST_WORKING
+
+    /** Every choice the day picker offers, in order. */
+    val choices: List<Int> = (1..31).toList() + listOf(LAST_DAY, FIRST_WORKING, LAST_WORKING)
+
+    private fun working(d: LocalDate) = d.dayOfWeek != java.time.DayOfWeek.SATURDAY && d.dayOfWeek != java.time.DayOfWeek.SUNDAY
+
+    /** The date of [day] in [ym]. Working days are Monday to Friday. */
+    fun dateIn(ym: YearMonth, day: Int): LocalDate = when (day) {
+        LAST_DAY -> ym.atEndOfMonth()
+        FIRST_WORKING -> generateSequence(ym.atDay(1)) { it.plusDays(1) }.first(::working)
+        LAST_WORKING -> generateSequence(ym.atEndOfMonth()) { it.minusDays(1) }.first(::working)
+        else -> ym.atDay(minOf(day, ym.lengthOfMonth()))
+    }
+
+    private fun ordinal(n: Int) = n.toString() + when { n % 100 in 11..13 -> "th"; n % 10 == 1 -> "st"; n % 10 == 2 -> "nd"; n % 10 == 3 -> "rd"; else -> "th" }
+
+    /** "5th", "1st (first day)", "31st (last day in shorter months)", "last working day". */
+    fun label(day: Int): String = when (day) {
+        LAST_DAY -> "last day"
+        FIRST_WORKING -> "first working day"
+        LAST_WORKING -> "last working day"
+        1 -> "1st (first day)"
+        in 29..31 -> ordinal(day) + " (or the last day of shorter months)"
+        else -> ordinal(day)
+    }
+
+    /** "the 5th", "the last working day", as it reads in "Every month on …". */
+    fun phrase(day: Int): String = when (day) {
+        LAST_DAY -> "the last day"
+        FIRST_WORKING -> "the first working day"
+        LAST_WORKING -> "the last working day"
+        else -> "the " + ordinal(day)
+    }
+}
+
 /** A yearly rise: [percentBp] basis points (10% = 1000) applied every year in [month]. */
 data class Rise(val percentBp: Int, val month: Month)
 
 object Recurrence {
-    private fun dateIn(ym: YearMonth, day: Int): LocalDate = ym.atDay(minOf(day, ym.lengthOfMonth()))
+    private fun dateIn(ym: YearMonth, day: Int): LocalDate = DayRule.dateIn(ym, day)
 
     /** Every due date in [from]..[to], inclusive, in order. Day 31 falls on the last day of shorter months. */
     fun dueDates(s: Schedule, from: LocalDate, to: LocalDate): List<LocalDate> {

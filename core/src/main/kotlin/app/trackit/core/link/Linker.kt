@@ -71,6 +71,7 @@ fun interface LinkMemory {
 object Linker {
     const val TRANSFER_WINDOW_MS = 30 * 60 * 1000L
     const val CARD_BILL_WINDOW_MS = 3 * 24 * 60 * 60 * 1000L
+    const val LATE_TRANSFER_WINDOW_MS = 3 * 24 * 60 * 60 * 1000L
     private val cardWords = Regex("""(?i)\b(credit ?card|cc ?(bill|payment|pay)?|card ?(bill|payment)|towards (your )?card|bill ?desk.*card|cred\b|cheq\b)""")
 
     fun looksLikeCardBill(text: String?): Boolean = text != null && cardWords.containsMatchIn(text)
@@ -117,7 +118,10 @@ object Linker {
             if (d.amount != c.amount) continue
             if (d.account != null && d.account == c.account) continue
             val gap = abs(d.atMillis - c.atMillis)
-            if (gap > TRANSFER_WINDOW_MS) continue
+            // R10-17: a NEFT credit can come hours or a day after the debit. When the two messages name each other's
+            // account endings, the pair is still joined up to [LATE_TRANSFER_WINDOW_MS] apart. An "own account" word
+            // alone is not enough that late, because it doesn't say which account.
+            if (gap > TRANSFER_WINDOW_MS && !(gap <= LATE_TRANSFER_WINDOW_MS && namesEachOther(d, c))) continue
             cands += Cand(d, c, gap)
         }
         for (k in cands.sortedWith(compareBy({ it.gap }, { it.d.id }, { it.c.id }))) {
@@ -135,7 +139,9 @@ object Linker {
         for (d in debits) {
             if (d.id in used) continue
             val vpaOwn = d.vpa != null && d.vpa.lowercase() in own.vpas
-            val acct = own.accountForLast4(d.otherLast4)?.takeIf { it != d.account && LinkFlag.OWN_TRANSFER in d.flags }
+            // R10-17c: the debit names one of the owner's own account endings as where the money went, so it is a
+            // transfer even when that bank's message never comes.
+            val acct = own.accountForLast4(d.otherLast4)?.takeIf { it != d.account }
             if (vpaOwn || acct != null) {
                 used += d.id
                 out += Link(LinkKind.TRANSFER, d.id, null, Confidence.SURE, toAccount = acct)
@@ -143,6 +149,9 @@ object Linker {
         }
         return out
     }
+
+    private fun namesEachOther(d: LinkTxn, c: LinkTxn): Boolean =
+        (d.otherLast4 != null && d.otherLast4 == c.accountLast4) || (c.otherLast4 != null && c.otherLast4 == d.accountLast4)
 
     private fun sureTransfer(d: LinkTxn, c: LinkTxn, own: OwnHandles): Boolean =
         LinkFlag.OWN_TRANSFER in d.flags || LinkFlag.OWN_TRANSFER in c.flags ||
