@@ -38,6 +38,7 @@ import app.trackit.core.insights.PartSource
 import app.trackit.core.model.Money
 import app.trackit.data.HideState
 import app.trackit.data.Repo
+import app.trackit.data.backfillHistory
 import app.trackit.data.netWorthParts
 import app.trackit.data.observeHide
 import app.trackit.data.recordSnapshot
@@ -77,7 +78,7 @@ class NetWorthVm(val repo: Repo) : ViewModel() {
     ) { _, _, _, h -> h }.mapLatest { h -> NetWorthState(repo.netWorthParts(), repo.clock.today(), h) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun set(id: Long, m: Money?) = viewModelScope.launch { repo.setBalance(id, m); repo.recordSnapshot() }
+    fun set(id: Long, m: Money?) = viewModelScope.launch { repo.setBalance(id, m); repo.recordSnapshot(); runCatching { repo.backfillHistory() } }
 }
 
 @Composable

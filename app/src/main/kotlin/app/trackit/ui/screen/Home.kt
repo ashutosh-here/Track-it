@@ -194,7 +194,7 @@ class HomeVm(val repo: Repo) : ViewModel() {
                 val raw = repo.db.snapshots().all().map { java.time.LocalDate.parse(it.date) to Money(it.paise) }
                 val firstDay = repo.db.settings().get(app.trackit.data.Settings.FIRST_DAY)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
                 val pts = WealthScreenMath.points(repo.db.wealth().values())
-                app.trackit.core.wealth.WealthMath.withOpenings(raw, firstDay, pts)
+                app.trackit.core.wealth.WealthMath.withOpenings(raw, maxOf(firstDay ?: repo.clock.today(), repo.clock.today()), pts)
             }.groupBy { it.first.toString().take(7) }.toSortedMap().values.map { it.maxBy { s -> s.first }.second.paise }.takeLast(12)
             val dated = rules.mapNotNull { it.rule.categoryId }.toSet()
             val fixed = cats.filter { !it.archived && it.kind == app.trackit.core.model.CategoryKind.SPEND && it.budgetMode == app.trackit.core.model.BudgetMode.FIXED && it.id !in dated }

@@ -185,7 +185,7 @@ class WealthDetailVm(val repo: Repo) : ViewModel() {
         val reach = Liquidity.groups(items.map { Liquidity.Item(it.name, it.value, it.days) })
         val settings = repo.observeSettingsOnce()
         val firstDay = settings[Settings.FIRST_DAY]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val opened = WealthMath.withOpenings(snaps, firstDay, WealthScreenMath.points(values))
+        val opened = WealthMath.withOpenings(snaps, maxOf(firstDay ?: repo.clock.today(), repo.clock.today()), WealthScreenMath.points(values))
         // R7-16: net worth at each month end for the last 12 months, and today.
         val today = repo.clock.today()
         val byMonth = opened.filter { !it.first.isAfter(today) }.groupBy { YearMonth.from(it.first) }.toSortedMap()

@@ -92,6 +92,8 @@ import app.trackit.data.AssetTypeEntity
 import app.trackit.data.HoldingEntity
 import app.trackit.data.RecurringKind
 import app.trackit.data.Repo
+import app.trackit.data.backfillHistory
+import app.trackit.data.recordSnapshot
 import app.trackit.data.goals
 import app.trackit.data.observeGoalSteps
 import app.trackit.data.observeGoals
@@ -266,7 +268,8 @@ class WealthVm(val repo: Repo) : ViewModel() {
         val netWorth = Money(parts.sumOf { it.signed.paise })
         // R7-21: saved points count a holding entered later at its opening value, so entering it is not growth.
         val firstDay = settings[Settings.FIRST_DAY]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val opened = app.trackit.core.wealth.WealthMath.withOpenings(snaps, firstDay, WealthScreenMath.points(values))
+        // R10-15: points before today are rebuilt with every holding at its opening value; only today is live.
+        val opened = app.trackit.core.wealth.WealthMath.withOpenings(snaps, maxOf(firstDay ?: today, today), WealthScreenMath.points(values))
         val line = WorthLine.of(opened, netWorth, today, p?.range(today)?.from, growth.worth, growth.putInLine)
         val pct = line.worth.firstOrNull()?.second?.takeIf { it.paise > 0 }?.let { s0 ->
             val x = (netWorth.paise - s0.paise) * 100.0 / s0.paise
@@ -598,7 +601,11 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
                 scope.launch {
                     repo.saveAccount(a.id, if (isCash) a.name else name, a.kind, a.last4, counted, emergency)
                     val typed = app.trackit.core.model.Money.parse(bal ?: "")
-                    if ((bal ?: "") != (now?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "")) repo.setBalance(a.id, typed)
+                    if ((bal ?: "") != (now?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "")) {
+                        repo.setBalance(a.id, typed)
+                        // R10-15: older points take this balance in too, so setting it is not growth.
+                        runCatching { repo.recordSnapshot(); repo.backfillHistory() }
+                    }
                     onDone()
                 }
                 Unit

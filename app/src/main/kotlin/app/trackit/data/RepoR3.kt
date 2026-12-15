@@ -321,17 +321,22 @@ suspend fun Repo.backfillHistory(): Int = r3io {
     }
 
     val first = clock.dateTime(txns.minOf { it.atMillis }).toLocalDate()
-    val cuts = ArrayList<Pair<LocalDate, Long>>()
+    // R10-15: every point before today is rebuilt the same way: each month end, and each day the app saved a point
+    // since it was first opened. A bank balance or a holding entered later then counts from the start in all of
+    // them, so entering it is never growth and the chart has no jump at the end. Today's point is the live total.
+    val dates = sortedSetOf<LocalDate>()
     var m = YearMonth.from(first)
     while (true) {
         val end = m.atEndOfMonth()
-        if (!end.isBefore(firstDay) || !end.isBefore(today)) break
-        cuts += end to clock.millis(end.plusDays(1).atStartOfDay())
+        if (!end.isBefore(today)) break
+        dates += end
         m = m.plusMonths(1)
     }
+    for (s in snaps) LocalDate.parse(s.date).takeIf { it.isBefore(today) && !it.isBefore(first) }?.let { dates += it }
+    val cuts = dates.map { it to clock.millis(it.plusDays(1).atStartOfDay()) }
     val points = WorthHistory.points(cuts, banks, worked, holdings)
     db.withTransaction {
-        db.snapshots().deleteBefore(firstDay.toString())
+        db.snapshots().deleteBefore(today.toString())
         for ((d, v) in points) db.snapshots().put(NetWorthSnapshotEntity(d.toString(), v))
     }
     points.size

@@ -166,7 +166,7 @@ fun Repo.emergencySourcesNow(): List<EmergencySource> {
     val out = ArrayList<EmergencySource>()
     for (a in db.accounts().all()) {
         if (a.archived || a.kind == AccountKind.CREDIT_CARD || a.kind == AccountKind.DEBIT_CARD) continue
-        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else a.balancePaise?.let(::Money)
+        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else bankBalanceNow(a)
         out += EmergencySource(false, a.id, app.trackit.ui.screen.Lookups.accountName(a), if (a.id == cash) "Cash" else if (a.kind == AccountKind.WALLET) "Wallet" else "Bank account", v, a.emergency, a.emergencyPaise?.let(::Money))
     }
     val types = db.wealth().types().associateBy { it.id }
@@ -298,7 +298,7 @@ fun Repo.wealthItemsNow(): List<WealthItem> {
     val cash = cashId()
     for (a in db.accounts().all()) {
         if (a.archived || !a.includeInNetWorth || a.kind == AccountKind.CREDIT_CARD || a.kind == AccountKind.DEBIT_CARD) continue
-        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else a.balancePaise?.let(::Money)
+        val v = if (a.id == cash) (if (a.balanceAt != null) cashBalanceNow() else null) else bankBalanceNow(a)
         if (v == null || v.paise <= 0) continue
         val type = if (a.id == cash) "Cash" else "Bank account"
         out += WealthItem(false, a.id, app.trackit.ui.screen.Lookups.accountName(a), type, v, 0, 0, false)

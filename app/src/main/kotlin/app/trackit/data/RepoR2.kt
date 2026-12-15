@@ -155,6 +155,18 @@ fun Repo.cashBalanceNow(): Money {
 
 suspend fun Repo.cashBalance(): Money = rio { cashBalanceNow() }
 
+/**
+ * R10-17: a bank account's balance now: its last known balance (from a bank SMS or set by hand) plus what moved in or
+ * out of it after that. A transfer from one of the owner's banks to another lowers one and raises the other even
+ * when only one of the two messages carries a balance.
+ */
+fun Repo.bankBalanceNow(a: AccountEntity): Money? {
+    val b = a.balancePaise ?: return null
+    val after = a.balanceAt ?: return Money(b)
+    val moves = (db.txns().forAccountAfter(a.id, after) + db.txns().toAccountAfter(a.id, after)).distinctBy { it.id }
+    return Money(b + moves.sumOf { cashDelta(it, a.id).paise })
+}
+
 // ---------- net worth (R2-6, R2-7, R2-8) ----------
 
 private val groupOfAsset = mapOf(AssetGroup.MARKET to "Market", AssetGroup.DEPOSITS to "Deposits", AssetGroup.RETIREMENT to "Retirement", AssetGroup.OTHER to "Other")
@@ -175,7 +187,7 @@ fun Repo.netWorthPartsNow(): List<NetWorthPart> {
             } else NetWorthPart(a.name, PartKind.CARD_DUE, null, PartSource.NONE, null, "Card dues", a.id, a.bank)
             a.balancePaise == null -> parts += NetWorthPart(a.name, PartKind.ACCOUNT, null, PartSource.NONE, null, group, a.id, a.bank)
             else -> parts += NetWorthPart(
-                a.name, PartKind.ACCOUNT, Money(a.balancePaise), if (a.balanceSource == "HAND") PartSource.HAND else PartSource.SMS,
+                a.name, PartKind.ACCOUNT, bankBalanceNow(a)!!, if (a.balanceSource == "HAND") PartSource.HAND else PartSource.SMS,
                 date(a.balanceAt), group, a.id, a.bank,
             )
         }
