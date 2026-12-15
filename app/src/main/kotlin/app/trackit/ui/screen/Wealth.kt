@@ -517,7 +517,11 @@ internal fun WorthChart(l: WorthLine, modifier: Modifier) {
     val desc = "Net worth went from ${Rupees.format(l.worth.first().second)} to ${Rupees.format(l.worth.last().second)}"
     androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = desc }) {
         val all = (l.worth + l.base).map { it.second.paise.toDouble() }
-        val lo0 = all.min(); val hi0 = all.max()
+        val hi0 = all.max()
+        // A small change must not fill the whole height: a 4% dip drawn from top to bottom reads as a crash.
+        // So the scale always covers at least a quarter of the largest value, kept above zero when all values are.
+        val minSpan = kotlin.math.abs(hi0) * 0.25
+        val lo0 = all.min().let { m -> if (hi0 - m >= minSpan) m else (hi0 - minSpan).let { if (m >= 0 && it < 0) 0.0 else it } }
         val pad = ((hi0 - lo0).takeIf { it > 0 } ?: kotlin.math.abs(hi0).coerceAtLeast(1.0)) * 0.08
         val lo = lo0 - pad; val hi = hi0 + pad
         val d0 = l.worth.first().first.toEpochDay().toDouble()

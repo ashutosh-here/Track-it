@@ -89,6 +89,8 @@ that measures it.
 
 - Phone checks: the amount search check now searches the vet visit's current amount. It was edited from ₹1,250 to ₹1,300 earlier in the same run, so searching 1250 correctly finds nothing; the old check only passed while the payee results were still on screen. The app's search was right.
 
+- Net worth chart: the scale always covers at least a quarter of the largest value, so a small dip (such as a 4% fall after an overspent month) no longer looks like a drop to the bottom. Seen on the phone screenshots, not in the numbers.
+
 ## Round 10 (2026-12-15)
 
 From the owner's 15 Dec asks after entering his wealth in 0.1.93. He approved 18 items and asked for every item and
