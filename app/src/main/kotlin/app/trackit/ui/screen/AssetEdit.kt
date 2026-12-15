@@ -198,7 +198,7 @@ class AssetEditVm(private val repo: Repo, private val bus: Bus, id: Long, typeId
                     it.copy(
                         sip = t?.group == AssetGroup.MARKET && t.name.contains("fund", ignoreCase = true),
                         reachable = t?.group == AssetGroup.DEPOSITS,
-                        sipDay = repo.today().dayOfMonth.coerceAtMost(28),
+                        sipDay = repo.today().dayOfMonth,
                         paidFrom = PaidFrom.defaultFor(t?.name ?: ""),
                         plan = TenurePlan(repo.today(), null, null),
                     )
@@ -312,7 +312,7 @@ fun AssetEditScreen(s: AssetEditState, vm: AssetEditVm, back: () -> Unit) {
                 Column {
                     FieldRow(TrackitIcons.Clock, "How often", f.oftenLabel, { picker = "often" })
                     Divider()
-                    if (f.unit == "MONTH" || f.unit == "YEAR") FieldRow(TrackitIcons.Calendar, "On day", ordinal(f.sipDay), { picker = "day" })
+                    if (f.unit == "MONTH" || f.unit == "YEAR") FieldRow(TrackitIcons.Calendar, "On day", app.trackit.core.recurring.DayRule.label(f.sipDay).substringBefore(" ("), { picker = "day" })
                     else FieldRow(TrackitIcons.Calendar, "Starts", "Tomorrow, then every ${if (f.step > 1) "${f.step} " else ""}${if (f.unit == "WEEK") "week" else "day"}${if (f.step > 1) "s" else ""}", null)
                     Divider()
                     FieldRow(
@@ -404,7 +404,7 @@ fun AssetEditScreen(s: AssetEditState, vm: AssetEditVm, back: () -> Unit) {
         ) { DatePicker(st, colors = DatePickerDefaults.colors(containerColor = Ink.surfaceRaised, selectedDayContainerColor = Ink.wealth, selectedDayContentColor = Ink.onWealth)) }
     }
     when (picker) {
-        "day" -> PickerDialog("On which day", (1..28).toList(), { ordinal(it) }, { d -> vm.update { it.copy(sipDay = d) }; picker = "" }, { picker = "" })
+        "day" -> PickerDialog("On which day", app.trackit.core.recurring.DayRule.choices, { app.trackit.core.recurring.DayRule.label(it) }, { d -> vm.update { it.copy(sipDay = d) }; picker = "" }, { picker = "" })
         "often" -> PickerDialog("How often", Often.entries.toList(), { it.label }, { o -> vm.update { it.copy(often = o) }; picker = if (o == Often.CUSTOM) "custom" else "" }, { picker = "" })
         "custom" -> PickerDialog(
             "Repeat every", listOf(2 to "WEEK", 3 to "WEEK", 2 to "MONTH", 4 to "MONTH", 9 to "MONTH", 2 to "YEAR", 3 to "YEAR", 5 to "YEAR"),

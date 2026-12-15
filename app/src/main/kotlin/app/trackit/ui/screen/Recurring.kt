@@ -116,7 +116,8 @@ object RecurringText {
 
     /** "Every month on the 5th, 10:00 AM", "Every 2 weeks on Monday", "Every day" (R3-13). */
     fun describe(unit: String, step: Int, everyMonths: Int, dayOfMonth: Int, start: LocalDate, timeMinutes: Int?): String {
-        val day = ordinal(dayOfMonth)
+        // R10-16: "the 30th", "the last working day".
+        val day = app.trackit.core.recurring.DayRule.phrase(dayOfMonth).removePrefix("the ")
         val base = when (unit) {
             "DAY" -> if (step == 1) "Every day" else "Every $step days"
             "WEEK" -> (if (step == 1) "Every week" else "Every $step weeks") + " on " + start.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
@@ -138,7 +139,7 @@ object RecurringText {
         val amount = Recurrence.amountOn(Money(r.amountPaise), s.start, Repo.riseOf(r), next ?: today)
         val acc = accounts.firstOrNull { it.id == r.accountId }?.let(Lookups::accountName)
         val parts = buildList {
-            add(if (r.unit == "MONTH" && r.everyMonths == 1 && r.timeMinutes == null) ordinal(r.dayOfMonth) else schedule(r).replaceFirstChar { it.lowercase() })
+            add(if (r.unit == "MONTH" && r.everyMonths == 1 && r.timeMinutes == null) app.trackit.core.recurring.DayRule.phrase(r.dayOfMonth).removePrefix("the ") else schedule(r).replaceFirstChar { it.lowercase() })
             acc?.let(::add)
             rise(r)?.let(::add)
             if (r.paused) add("paused") else if (next == null) add("ended")
@@ -555,7 +556,7 @@ fun RecurringEditScreen(s: RecurringEditState, vm: RecurringEditVm, back: () -> 
             { picker = ""; go(Routes.newItem(if (f.kind == RecurringKind.INCOME) "income" else "category")) }, { picker = "" })
         "holding" -> PickerDialog("Adds to", listOf<HoldingEntity?>(null) + s.holdings, { it?.name ?: "No holding" }, { h -> vm.update { it.copy(holdingId = h?.id) }; picker = "" }, { picker = "" })
         "every" -> RepeatSheet(f.spec, { r -> vm.update { it.withSpec(r) } }) { picker = "" }
-        "day" -> PickerDialog("On which day", (1..31).toList(), { if (it >= 29) "${ordinal(it)} (or the last day)" else ordinal(it) }, { d -> vm.update { it.copy(day = d) }; picker = "" }, { picker = "" })
+        "day" -> PickerDialog("On which day", app.trackit.core.recurring.DayRule.choices, { app.trackit.core.recurring.DayRule.label(it) }, { d -> vm.update { it.copy(day = d) }; picker = "" }, { picker = "" })
         "riseMonth" -> PickerDialog("Rises in", Month.entries.toList(), { it.getDisplayName(TextStyle.FULL, Locale.ENGLISH) }, { m -> vm.update { it.copy(riseMonth = m.value) }; picker = "" }, { picker = "" })
         "ends" -> PickerDialog("Ends", listOf(0, -1, 3, 6, 12, 24, 36, 60), {
             when (it) { 0 -> "Never"; -1 -> "On a date"; 1 -> "After 1 payment"; else -> "After $it payments" }

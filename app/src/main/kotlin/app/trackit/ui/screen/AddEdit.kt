@@ -253,6 +253,15 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
     fun setAccount(id: Long?) = form.update { it.copy(accountId = id) }
     fun setToAccount(id: Long?) = form.update { it.copy(toAccountId = id) }
     fun setCounts(b: Boolean) = form.update { it.copy(countsInCap = b) }
+
+    /** R10-18: the bank messages this entry was made from (both sides of a transfer when there are two). */
+    suspend fun messages(): List<app.trackit.data.SmsRecordEntity> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val id = form.value.id
+        if (id == 0L) emptyList() else {
+            val t = repo.db.txns().get(id)
+            (listOfNotNull(t?.smsId?.let { repo.db.sms().get(it) }) + repo.db.sms().forTxn(id)).distinctBy { it.id }.sortedBy { it.receivedAt }
+        }
+    }
     fun setRepeat(b: Boolean) = form.update { it.copy(repeat = b) }
     fun pickCategory(id: Long) = form.update { it.copy(categoryId = if (it.categoryId == id) null else id, userPicked = true, auto = false) }
     fun chooseCategory(id: Long) = form.update { it.copy(categoryId = id, userPicked = true, auto = false) }
@@ -458,8 +467,18 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
                 ToggleRow3("Count in my budget", "Turn off for one-off costs", f.countsInCap, vm::setCounts)
             }
         }
-        if (f.source != TxnSource.MANUAL) Text(
-            when (f.source) { TxnSource.SMS -> "From a bank SMS"; TxnSource.IMPORT -> "Imported from Axio"; TxnSource.RECURRING -> "Posted automatically"; else -> "" },
+        if (f.source == TxnSource.SMS) {
+            // R10-18: the words of the bank message this came from, with its sender and time.
+            var msgs by remember { mutableStateOf<List<app.trackit.data.SmsRecordEntity>?>(null) }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            Text(
+                "From a bank SMS · see the message", style = T.labelM, color = Ink.wealth,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { scope.launch { msgs = vm.messages() } }
+                    .padding(vertical = 10.dp).testTag("txn_sms_link"),
+            )
+            msgs?.let { list -> SmsWordsDialog(list) { msgs = null } }
+        } else if (f.source != TxnSource.MANUAL) Text(
+            when (f.source) { TxnSource.IMPORT -> "Imported from Axio"; TxnSource.RECURRING -> "Posted automatically"; else -> "" },
             style = T.small, color = Ink.textMuted,
         )
         s.error?.let { Text(it, style = T.label, color = Ink.warning) }
@@ -734,3 +753,30 @@ object InvestHint {
     private val words = Regex("(?i)\\b(trad(e|ing)|demat|zerodha|kite|groww|upstox|angel ?one|dhan|stocks?|shares|mutual ?funds?|sip|invest(ment|ing)?|broker(age)?|ppf|nps|smallcase|coin)\\b")
     fun looksLikeInvesting(payee: String, category: String): Boolean = words.containsMatchIn(payee) || words.containsMatchIn(category)
 }
+
+
+/** R10-18: the full words of the bank message(s) an entry was made from. */
+@Composable
+fun SmsWordsDialog(list: List<app.trackit.data.SmsRecordEntity>, onDismiss: () -> Unit) {
+    val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH)
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp).testTag("sms_words"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(if (list.size > 1) "The bank messages" else "The bank message", style = T.titleS, color = Ink.text)
+            if (list.isEmpty()) Text(OLDER_SMS, style = T.body, color = Ink.textSecondary, modifier = Modifier.testTag("sms_words_missing"))
+            for (m in list) {
+                val at = java.time.Instant.ofEpochMilli(m.receivedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+                Text(m.sender + " · " + at.format(fmt), style = T.label, color = Ink.textSecondary, modifier = Modifier.testTag("sms_words_from"))
+                if (m.body.isBlank()) Text(OLDER_SMS, style = T.body, color = Ink.textSecondary, modifier = Modifier.testTag("sms_words_missing"))
+                else androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(m.body, style = T.body, color = Ink.text, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Ink.surface).padding(12.dp).testTag("sms_words_body"))
+                }
+            }
+            PrimaryButton("Close", onDismiss, Modifier.fillMaxWidth().testTag("sms_words_close"))
+        }
+    }
+}
+
+const val OLDER_SMS = "Message text not saved (added by an older version)."
