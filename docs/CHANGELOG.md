@@ -87,6 +87,8 @@ run, savings and fixed deposit were still two oranges, and recurring deposit and
 codes, but not distinct to the eye. The palette and the assignment were redone on how colours look, with a core test
 that measures it.
 
+- Phone checks: the amount search check now searches the vet visit's current amount. It was edited from ₹1,250 to ₹1,300 earlier in the same run, so searching 1250 correctly finds nothing; the old check only passed while the payee results were still on screen. The app's search was right.
+
 ## Round 10 (2026-12-15)
 
 From the owner's 15 Dec asks after entering his wealth in 0.1.93. He approved 18 items and asked for every item and

@@ -648,7 +648,11 @@ class EndToEndTest {
         shot("search-typed")
         rule.onAllNodes(hasSetTextAction())[0].performTextClearance()
         settle(800)
-        rule.onAllNodes(hasSetTextAction())[0].performTextInput("1250")
+        // The vet visit was edited from ₹1,250 to ₹1,300 in a06, so search for the amount it has now.
+        // (An earlier version searched 1250 and only passed while the old payee results were still on screen.)
+        val vetRupees = (runBlocking { c.db.txns().get(ids["vet"] ?: 0) }?.amountPaise ?: 1_300_00L) / 100
+        val amountQuery = vetRupees.toString()
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput(amountQuery)
         // On a slow emulator the search can take a moment after the text changes, so allow longer than for the payee.
         // The results are a list, newest first: scroll it to the vet visit, since other matches can sit above it.
         var byAmount = waitText("Vet clinic", ms = 6_000)
@@ -656,10 +660,10 @@ class EndToEndTest {
             runCatching { rule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("Vet clinic")) }
             byAmount = waitText("Vet clinic", ms = 4_000)
         }
-        val dbHits = runBlocking { c.repo.search("1250") }.take(8).map { "${it.payee}/${it.amountPaise}/${it.atMillis}" }
+        val dbHits = runBlocking { c.repo.search(amountQuery) }.take(8).map { "${it.payee}/${it.amountPaise}/${it.atMillis}" }
         val onScreen = rule.onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
             .mapNotNull { n -> n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }?.joinToString { it.text } }.take(25)
-        check("search finds the vet visit by amount", byAmount, "query=1250 db=$dbHits screen=$onScreen")
+        check("search finds the vet visit by amount", byAmount && dbHits.any { it.startsWith("Vet clinic/") }, "query=$amountQuery db=$dbHits screen=$onScreen")
         show(Routes.drill("cat", cat("Pets"), Period.ThisMonth))
         check("drill-down by category lists its spends", waitText("Vet clinic", ms = 5_000))
         shot("drill-pets")
