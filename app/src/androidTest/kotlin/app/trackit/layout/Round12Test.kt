@@ -137,6 +137,15 @@ class Round12Test {
     ).joinToString("\n")
 
     private fun live(paise: Long) = io { c.db.sms().all() }.filter { it.amountPaise == paise && it.status != SmsStatus.IGNORED }
+    /** The phone's own messages app stores a message a few seconds after it arrives; wait for it before a catch-up reads the inbox. */
+    private fun inInbox(ref: String, ms: Long = 60_000): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (app.trackit.sms.SmsAccess.readInbox(tapp, System.currentTimeMillis() - 24 * 3_600_000L).any { it.body.contains(ref) }) return true
+            Thread.sleep(500)
+        }
+        return false
+    }
     private fun waitLive(paise: Long, ms: Long = 45_000): SmsRecordEntity? {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { live(paise).firstOrNull()?.let { return it }; Thread.sleep(400) }
@@ -212,6 +221,7 @@ class Round12Test {
         Thread.sleep(8_000)
         val missed82 = live(82_00).isEmpty() && logLines().firstOrNull()?.outcome == SmsInbox.Outcome.READING_OFF
         item("R12-3c", "A message that arrives while reading is off is logged as such, and adds nothing", missed82, "log=${logLines()} recs=${live(82_00)}")
+        val in82 = inInbox("790542180003")
         reading(true)
         // A newer message already read: the old check only looked back 2 days from it.
         val later = System.currentTimeMillis() + 5 * 24 * 3_600_000L
@@ -219,7 +229,7 @@ class Round12Test {
         SmsCatchUpWorker.runNow(tapp, quiet = false)
         val r82 = waitLive(82_00)
         item("R12-2b", "The regular check still finds it when a newer message was already read (looks back 3 days)",
-            r82 != null && r82.last4 == "4417" && r82.instrument == "CREDIT_CARD", "rec=$r82")
+            r82 != null && r82.last4 == "4417" && r82.instrument == "CREDIT_CARD", "rec=$r82 inInbox=$in82")
         io { c.db.sms().deleteRecord(fake) }
 
         // ===== R12-3a/b/d: the health check in Bank SMS =====
@@ -255,13 +265,14 @@ class Round12Test {
         reading(false)
         Modem.send("VM-HDFCBK-S", his("83.00", "5153@ptybl", "790542180004", today), System.currentTimeMillis(), 34)
         Thread.sleep(8_000)
+        val in83 = inInbox("790542180004")
         reading(true)
         scrollTo("sms_check_now")
         val tapped = tap("sms_check_now")
         val r83 = waitLive(83_00)
         val scanned = io { c.sms.lastScanned() } ?: 0L
         item("R12-3d", "Check recent messages now finds a message the app missed and records when it last looked",
-            tapped && r83 != null && System.currentTimeMillis() - scanned < 5 * 60_000L, "tapped=$tapped rec=$r83 scanned=$scanned")
+            tapped && r83 != null && System.currentTimeMillis() - scanned < 5 * 60_000L, "tapped=$tapped rec=$r83 scanned=$scanned inInbox=$in83")
         settle(4_500)
         scrollTo("sms_health_last")
         item("R12-3d", "It shows when messages were last checked", waitHas("Messages last checked"), seen(), picture = true)
@@ -279,13 +290,14 @@ class Round12Test {
         Modem.send("VM-HDFCBK-S", his("81.00", "5151@ptybl", "790542180002", today), System.currentTimeMillis(), 32)
         Thread.sleep(8_000)
         val notYet = live(81_00).isEmpty()
+        val in81 = inInbox("790542180002")
         reading(true)
         io { c.db.settings().put(app.trackit.data.SettingEntity(Settings.SMS_LAST_SCAN, "0")) }
         nm.cancelAll()
         sh("am start -W -n $pkg/app.trackit.MainActivity")
         val r81 = waitLive(81_00)
         item("R12-2a", "A message the app did not read when it arrived is found when the app is opened",
-            notYet && r81 != null && r81.last4 == "4417" && r81.payee?.contains("5151@ptybl", true) == true, "notYet=$notYet rec=$r81")
+            notYet && r81 != null && r81.last4 == "4417" && r81.payee?.contains("5151@ptybl", true) == true, "notYet=$notYet rec=$r81 inInbox=$in81")
         item("R12-2a", "It shows a notification", notified(nm, "81"),
             nm.activeNotifications.joinToString { "${it.notification.extras.getCharSequence("android.title")}" })
         sh("input keyevent KEYCODE_BACK")

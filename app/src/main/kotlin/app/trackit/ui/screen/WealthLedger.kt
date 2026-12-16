@@ -79,10 +79,11 @@ fun LedgerSection(v: LedgerView, hidden: Boolean, periodText: String, open: (Lin
             SumRow("Changes below", signed(v.sums.lines), "ledger_changes")
             SumRow("Net worth now", m(v.sums.end), "ledger_end", strong = true)
             // By reason, largest first, so the cause is clear without reading every line.
-            val byWhy = v.lines.groupBy { it.why }.mapValues { (_, l) -> l.sumOf { it.paise } }.filterValues { it != 0L }
+            // Money taken out of a holding is its own reason, not a negative "Put in" (R13-4j).
+            val byWhy = v.lines.groupBy { whyLabel(it.why, it.paise) }.mapValues { (_, l) -> l.sumOf { it.paise } }.filterValues { it != 0L }
                 .entries.sortedByDescending { kotlin.math.abs(it.value) }
             if (byWhy.isNotEmpty()) Text(
-                byWhy.joinToString(" · ") { "${whyLabel(it.key)} ${signed(it.value)}" },
+                byWhy.joinToString(" · ") { "${it.key} ${signed(it.value)}" },
                 style = T.small, color = Ink.textSecondary, modifier = Modifier.testTag("ledger_reasons"),
             )
         }

@@ -391,6 +391,8 @@ fun Repo.overPlacesNow(): List<OverPlace> {
     val book = placeBookNow()
     val names = db.goals().all().associate { it.id to it.name }
     return book.raw.keys.mapNotNull { k ->
+        // A bank with no balance set can't be judged short; it is asked for its balance instead.
+        if (book.raw[k]?.value == null) return@mapNotNull null
         val sp = book.split(k)
         if (sp.over.paise <= 0) null else OverPlace(book.place(k)!!, sp, sp.goals.keys.associateWith { names[it] ?: "Goal" }, book.raw[k]?.cap)
     }

@@ -510,11 +510,13 @@ class Round13Test {
         val fundOut = l.book(LedgerBuild.holdingKey(liquid))?.entries.orEmpty().any { it.atMillis >= todayMs && it.paise == -70_000_00L }
         val ppfOut = l.book(LedgerBuild.holdingKey(ppf))?.entries.orEmpty().any { it.atMillis >= todayMs && it.paise == -25_000_00L }
         val bankIn = l.book(LedgerBuild.accountKey(ids.salary))?.entries.orEmpty().filter { it.atMillis >= todayMs }.map { it.paise }
-        show(Routes.WEALTH); val takenOut = waitHas("Taken out", 8_000)
+        show(Routes.WEALTH); waitTag("ledger_reasons", 8_000)
+        val reasons = textOf("ledger_reasons").orEmpty()
+        val takenOut = reasons.contains("Taken out") || waitHas("Taken out", 4_000)
         shot("r13-4j-ledger")
         item("R13-4j", "The wealth ledger shows each step: ${rs(70_000_00)} and ${rs(25_000_00)} taken out, the same coming into the salary account, then the spends",
             fundOut && ppfOut && bankIn.contains(70_000_00L) && bankIn.contains(25_000_00L) && bankIn.contains(-75_000_00L) && takenOut,
-            "fund=$fundOut ppf=$ppfOut bank=$bankIn shown=$takenOut", picture = false)
+            "fund=$fundOut ppf=$ppfOut bank=$bankIn shown=$takenOut reasons=$reasons", picture = false)
         io { c.repo.unlinkSpend(ctrl) }
         show(Routes.goal(gid)); waitTag("goal_used_line", 8_000)
         val under = textOf("goal_used_line").orEmpty()
@@ -672,7 +674,9 @@ class Round13Test {
                     val s = book.split(k)
                     val v = book.raw[k]?.value ?: Money.ZERO
                     if (s.emergency.paise + s.goalTotal.paise + s.free.paise != v.paise) out += "$k parts≠value $s"
-                    if (s.free.isNegative != (k in overKeys)) out += "$k over flag ${s.free} ${k in overKeys}"
+                    val known = book.raw[k]?.value != null
+                    if (known && s.free.isNegative != (k in overKeys)) out += "$k over flag ${s.free} ${k in overKeys}"
+                    if (!known && k in overKeys) out += "$k has no value but is listed as short"
                     val counted = em[k]?.takeIf { it.on }?.counted?.paise ?: 0L
                     if (counted > (v.paise - s.goalTotal.paise).coerceAtLeast(0)) out += "$k emergency $counted counted twice with goals ${s.goalTotal}"
                 }
