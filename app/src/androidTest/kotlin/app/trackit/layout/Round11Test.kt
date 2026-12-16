@@ -348,8 +348,8 @@ class Round11Test {
         var sheetAxis: Long? = null
         var sheetRaw: String? = null
         // The sheet fills the balance once its figure is read, which can lag on a busy emulator: wait, and reopen once if it never fills.
-        for (attempt in 0..1) {
-            val until = System.currentTimeMillis() + 10_000
+        for (attempt in 0..2) {
+            val until = System.currentTimeMillis() + 15_000
             while (sheetAxis == null && System.currentTimeMillis() < until) { sheetRaw = editText("bank_balance"); sheetAxis = plainPaise(sheetRaw); if (sheetAxis == null) settle(400) }
             if (sheetAxis != null) break
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle(900)

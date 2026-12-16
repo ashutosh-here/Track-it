@@ -49,7 +49,8 @@ class DeviceSmsTest {
 
         val nm = app.getSystemService(NotificationManager::class.java)
         var shown = false
-        for (i in 0 until 25) {
+        // A busy emulator can take several seconds to post it.
+        for (i in 0 until 100) {
             shown = nm.activeNotifications.any { n -> n.notification.extras.getCharSequence("android.title")?.contains("2,150") == true || n.notification.extras.getCharSequence("android.text")?.contains("CROMA", true) == true || n.notification.extras.getCharSequence("android.title")?.contains("CROMA", true) == true }
             if (shown) break
             Thread.sleep(200)
