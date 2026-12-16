@@ -111,7 +111,8 @@ class Round12Test {
     private fun has(s: String) = texts().any { s in it }
     private fun waitHas(s: String, ms: Long = 8_000): Boolean {
         val end = System.currentTimeMillis() + ms
-        while (System.currentTimeMillis() < end) { if (has(s)) return true; Thread.sleep(250) }
+        // The section looks again every few seconds; waiting for idle lets the test clock run its timer.
+        while (System.currentTimeMillis() < end) { runCatching { rule.waitForIdle() }; if (has(s)) return true; Thread.sleep(250) }
         return has(s)
     }
     private fun count(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
@@ -237,8 +238,9 @@ class Round12Test {
             optimised && waitHas("Optimised") && has("may stop Track-it") && count("sms_health_settings") > 0, "optimised=$optimised ${seen()}", picture = true)
         sh("dumpsys deviceidle whitelist +$pkg")
         val freed = pm.isIgnoringBatteryOptimizations(pkg)
+        settle(5_000)
         item("R12-3b", "Once set to unrestricted, it says so and the warning goes",
-            freed && waitHas("Unrestricted") && !has("may stop Track-it"), "freed=$freed ${seen()}")
+            freed && waitHas("Unrestricted", 15_000) && !has("may stop Track-it"), "freed=$freed ${seen()}", picture = true)
         scrollTo("sms_log_line")
         item("R12-3c", "Last bank messages lists HDFC with time and outcome",
             waitTag("sms_log_line") && has("HDFC") && (has("added") || has("reading bank SMS is off")), seen(), picture = true)
