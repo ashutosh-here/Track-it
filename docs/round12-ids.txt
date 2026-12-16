@@ -1,0 +1,11 @@
+R12-1a	His HDFC card UPI alert, word for word with its line breaks (sample card digits), is a ₹80 spend on the HDFC credit card to the UPI handle, dated the day it names
+R12-1b	The same alert with Windows line breaks or on one line, and the ₹45 one of the same shape, read the same way
+R12-1c	Sent through the phone's modem with its line breaks, it is caught as it arrives, lands on the HDFC card and shows a notification
+R12-2a	A bank message the app did not read when it arrived is found when the app is opened, with a notification
+R12-2b	The regular check looks back at least 3 days, even after newer messages were read
+R12-2c	The regular check runs every hour, not every 6 hours
+R12-2d	A message found again by a later check adds nothing
+R12-3a	Bank SMS shows whether SMS access, banks, battery and notifications allow messages to be caught
+R12-3b	When the battery setting can stop reading, Bank SMS says so and offers the phone's settings for Track-it
+R12-3c	Bank SMS lists the last bank messages with bank, time and what became of each, and never keeps their words
+R12-3d	"Check recent messages now" looks through the last 7 days and shows when messages were last checked

@@ -74,6 +74,15 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         container.lock.onStart(System.currentTimeMillis())
+        // R12-2: each time the app opens, read the last few days of bank messages again (at most every 15 minutes).
+        val app = applicationContext
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val sms = app.container.sms
+                if (sms.enabledBanks() != null && app.trackit.sms.SmsAccess.granted(app) &&
+                    System.currentTimeMillis() - (sms.lastScanned() ?: 0L) > 15 * 60 * 1000L) app.trackit.sms.SmsCatchUpWorker.onOpen(app)
+            }
+        }
     }
 
     override fun onStop() {

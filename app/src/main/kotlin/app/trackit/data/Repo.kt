@@ -79,6 +79,9 @@ object Settings {
     const val SMS_SCAN_FROM = "sms_scan_from"
     /** R9-6: the reader version that last looked again at recently skipped messages. */
     const val SMS_REREAD = "sms_reread_version"
+    /** R12-3: the last bank messages as they arrived: time, bank and what became of each. Never the words. */
+    const val SMS_LOG = "sms_read_log"
+    const val SMS_LAST_SCAN = "sms_last_scan"
     const val EMERGENCY_MONTHS = "emergency_months"
     const val ESSENTIAL_MONTHLY = "essential_monthly"
     const val RECURRING_SKIPPED = "recurring_skipped"

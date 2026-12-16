@@ -79,6 +79,10 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
     suspend fun scanFrom(): Long = io { db.settings().get(Settings.SMS_SCAN_FROM)?.toLongOrNull() ?: 0L }
     suspend fun lastReceived(): Long = io { db.sms().lastReceived() ?: 0L }
 
+    /** R12-3: when the inbox was last looked through, for the health check in Bank SMS. */
+    suspend fun markScanned(at: Long) = io { db.settings().put(SettingEntity(Settings.SMS_LAST_SCAN, at.toString())) }
+    suspend fun lastScanned(): Long? = io { db.settings().get(Settings.SMS_LAST_SCAN)?.toLongOrNull() }
+
     /** R9-6: true once after an update whose reader reads more wordings than the one before. */
     suspend fun needsReread(): Boolean = io { (db.settings().get(Settings.SMS_REREAD)?.toIntOrNull() ?: 0) < READER_VERSION }
     suspend fun markReread() = io { db.settings().put(app.trackit.data.SettingEntity(Settings.SMS_REREAD, READER_VERSION.toString())) }
@@ -107,21 +111,55 @@ class SmsInbox(private val db: TrackitDb, val repo: Repo) {
     /** Which sender the user would have to enable for this SMS: a bank's short name, or the header for unknown senders. */
     fun senderKey(sender: String): String = BankDirectory.bankFor(sender)?.short ?: BankDirectory.header(sender)
 
+    /** What became of one message as it arrived (R12-3). The words are never kept here. */
+    enum class Outcome(val text: String) {
+        READING_OFF("reading bank SMS is off"),
+        NOT_CHOSEN("this bank is not picked in Bank SMS"),
+        NO_TRANSACTION("no transaction in it"),
+        ALREADY_SEEN("already read"),
+        ADDED("added"),
+        FAILED("could not be read, tried again later"),
+    }
+    data class Read(val id: Long?, val outcome: Outcome)
+
     /** Feeds one message through the pipeline. Returns the record id if it became a transaction or a review item. */
-    suspend fun ingest(sender: String, body: String, receivedMillis: Long, enabled: Set<String>? = null): Long? {
-        val on = enabled ?: enabledBanks() ?: return null
-        if (senderKey(sender) !in on) return null
+    suspend fun ingest(sender: String, body: String, receivedMillis: Long, enabled: Set<String>? = null): Long? =
+        ingestWithReason(sender, body, receivedMillis, enabled).id
+
+    /** As [ingest], and says what became of the message (R12-3). */
+    suspend fun ingestWithReason(sender: String, body: String, receivedMillis: Long, enabled: Set<String>? = null): Read {
+        val on = enabled ?: enabledBanks() ?: return Read(null, Outcome.READING_OFF)
+        if (senderKey(sender) !in on) return Read(null, Outcome.NOT_CHOSEN)
         val hash = SmsReader.hash(sender, body, receivedMillis)
         val received = clock.dateTime(receivedMillis)
         val parsed = when (val r = SmsReader.read(sender, body, received.toLocalDate())) {
             is SmsResult.Ignored -> {
                 // Remember only that it was seen, not what it said.
                 io { db.sms().insert(SmsRecordEntity(sender = BankDirectory.header(sender), body = "", bodyHash = hash, receivedAt = receivedMillis, status = SmsStatus.IGNORED, bank = null, type = null, amountPaise = null, last4 = null, instrument = null, payee = null, ref = null, balancePaise = null)) }
-                return null
+                return Read(null, Outcome.NO_TRANSACTION)
             }
             is SmsResult.Parsed -> r.sms
         }
-        return tx { place(sender, body, hash, receivedMillis, parsed) }
+        val id = tx { place(sender, body, hash, receivedMillis, parsed) }
+        return Read(id, if (id != null) Outcome.ADDED else Outcome.ALREADY_SEEN)
+    }
+
+    /** One line of the reading log (R12-3): when, which bank, what became of it. */
+    data class LogLine(val atMillis: Long, val bank: String, val outcome: Outcome)
+
+    /** Adds to the reading log, newest first, keeping the last 20. Only bank senders are logged, never the words. */
+    suspend fun log(sender: String, atMillis: Long, outcome: Outcome) = io {
+        val bank = BankDirectory.bankFor(sender)?.short ?: return@io
+        val old = db.settings().get(Settings.SMS_LOG).orEmpty().lines().filter { it.isNotBlank() }
+        val line = "$atMillis|$bank|${outcome.name}"
+        db.settings().put(SettingEntity(Settings.SMS_LOG, (listOf(line) + old).take(20).joinToString("\n")))
+    }
+
+    suspend fun readLog(): List<LogLine> = io {
+        db.settings().get(Settings.SMS_LOG).orEmpty().lines().mapNotNull { l ->
+            val p = l.split('|')
+            if (p.size != 3) null else LogLine(p[0].toLongOrNull() ?: return@mapNotNull null, p[1], runCatching { Outcome.valueOf(p[2]) }.getOrNull() ?: return@mapNotNull null)
+        }
     }
 
     private fun kindOf(p: ParsedSms): AccountKind = when (p.instrument) {

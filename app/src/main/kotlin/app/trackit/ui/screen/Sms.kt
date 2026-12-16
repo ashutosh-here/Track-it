@@ -217,6 +217,8 @@ fun SendersRoute(vm: SendersVm, onboarding: Boolean, back: () -> Unit, next: () 
             }
             if (!onboarding) ToggleRow("Confirm known payees by themselves", "Skips review when the category is already learned", s.autoConfirm, vm::setAuto)
         }
+        // R12-3: whether the phone lets the app read messages as they arrive, and what the last few became.
+        if (!onboarding) SmsHealthSection()
         Spacer(Modifier.height(12.dp))
     }
     if (all) {
