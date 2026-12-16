@@ -238,7 +238,11 @@ class Round12Test {
             optimised && waitHas("Optimised") && has("may stop Track-it") && count("sms_health_settings") > 0, "optimised=$optimised ${seen()}", picture = true)
         sh("dumpsys deviceidle whitelist +$pkg")
         val freed = pm.isIgnoringBatteryOptimizations(pkg)
-        settle(5_000)
+        // The section looks again every 4 seconds; the test clock only moves when told to.
+        rule.mainClock.advanceTimeBy(5_000)
+        settle(1_500)
+        rule.mainClock.advanceTimeBy(5_000)
+        settle(1_500)
         item("R12-3b", "Once set to unrestricted, it says so and the warning goes",
             freed && waitHas("Unrestricted", 15_000) && !has("may stop Track-it"), "freed=$freed ${seen()}", picture = true)
         scrollTo("sms_log_line")

@@ -93,6 +93,13 @@ fun SmsHealthSection(modifier: Modifier = Modifier) {
     var tick by remember { mutableIntStateOf(0) }
     var h by remember { mutableStateOf<SmsHealth?>(null) }
     var checking by remember { mutableStateOf(false) }
+    // Coming back from the phone's settings: look again at once.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++ }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
     LaunchedEffect(tick) {
         h = SmsHealth.read(ctx)
         // Coming back from the phone's settings changes these, so look again now and then.
