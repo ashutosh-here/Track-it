@@ -733,3 +733,17 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
   looks most different from all used so far. Past 24 types, `TypeColours.colour` spreads more around the wheel.
 - **Day picker (R11-15):** `DayRule.choices` lists first day, last day, first working day, last working day, then 2nd to 31st.
 - **Database:** still version 6; round 11 settings travel in backups as settings rows.
+
+## 22. Round 12 build notes (R12-*)
+
+- `SmsInbox.ingestWithReason` returns what became of a message (reading off, bank not picked, no transaction, already
+  read, added, failed). `ingest` wraps it, so every older caller is unchanged.
+- The live reader (`SmsReceiver`) records each bank message's outcome in a log of the last 20 (`sms_read_log`:
+  time|bank|outcome, never the words). An exception no longer loses the message: it is logged and a catch-up runs.
+- `SmsCatchUpWorker`: hourly (unique work `sms-catch-up`, policy UPDATE so the old 6-hour work is replaced), window
+  `max(scan start, min(newest read − 2 days, now − 3 days))`, or the last 7 days for "Check recent messages now" and after
+  a reader update. `MainActivity.onStart` starts one on every open, at most every 15 minutes (`sms_last_scan`).
+- Bank SMS shows `SmsHealthSection`: four checks with a dot (sage when fine, warning colour when not), the first
+  problem in words with "Open Track-it's phone settings", when messages were last checked, the check-now button, and
+  the last six log lines. It refreshes every few seconds, so it updates on return from the phone's settings.
+

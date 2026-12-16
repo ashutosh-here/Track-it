@@ -6,16 +6,18 @@ start here, then read the round's section in each doc.
 
 ## Current state (updated 2026-12-16)
 
-- **Round:** 11, built and tested on 2026-12-15/16 (every id passes; table under round 11 below).
+- **Round:** 12, built and tested on 2026-12-16 (every id passes; table under round 12 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.106, the round 11 build (CI run 49676516966). Round 10 was 0.1.94, round 9 0.1.93, round 8 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
-- **Final results (run 49676516966):** round 11 gate passed, 37 of 37 ids with 39 phone checks and none failing;
-  round 7 (34 ids, 60 checks), round 8 (5 ids, 12 checks), round 9 (6 ids, 17 checks) and round 10 (37 ids, 48 checks)
-  gates still pass; every earlier round's emulator tests, the fresh-install restore (0.1.93 and 0.1.94 backups) and the
-  layout check at 411/360 dp × font 1.0/1.3 pass; core tests pass, including the ledger reconciliation property test;
-  installs on Android 16 (4 KB and 16 KB pages), over the previous build, pass. Database stays at version 6.
+  is 0.1.110, the round 12 build (CI run 49818793696). Round 11 was 0.1.106, round 10 0.1.94, round 9 0.1.93, round 8 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
+- **Final results (run 49818793696):** round 12 gate passed, 11 of 11 ids with 20 phone checks and none failing;
+  round 7 (34 ids, 60 checks), round 8 (5 ids, 12 checks), round 9 (6 ids, 17 checks), round 10 (37 ids, 48 checks) and
+  round 11 (37 ids, 39 checks) gates still pass; every earlier round's emulator tests, the fresh-install restore and the
+  layout check pass; core tests pass; installs on Android 16 (4 KB and 16 KB pages), over the previous build, pass.
+  Database stays at version 6.
 - **Branch:** `main` only. No other branches or pull requests.
+- **What to read for round 12:** this changelog section, REQUIREMENTS §24 (R12-*), DESIGN §22, TESTING §17,
+  `docs/round12-ids.txt`, `tools/r7_gate.py --round 12`, screens in `design/v12/png`.
 - **What to read for round 11:** REQUIREMENTS §23 (R11-*), DESIGN (ledger and colours), TESTING §16, `docs/round11-ids.txt`,
   `tools/r7_gate.py --round 11`, screens as built in `design/v11/png`.
 - **What to read for round 9:** REQUIREMENTS §21 (R9-*), DESIGN §19, TESTING §14, `docs/round9-ids.txt`.
@@ -44,6 +46,47 @@ Each round does all of these before it is called done:
    `design/v3/screens`, then `design/v4` to `design/v7`, and `design/v10` as built), with PNGs
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
+
+## Round 12 (2026-12-16)
+
+**Why:** the owner's HDFC credit card UPI alert of 16 Dec (₹80, "Txn Rs.80.00 / On HDFC Bank Card … / At *…@ptybl /
+by UPI …", one part per line) was not caught and showed no notification. The ₹45 alert of 15 Dec has the same shape.
+
+**Cause found:** not the reader. The reader reads this exact wording, with its line breaks, Windows line breaks or on one
+line, and the `-S` sender (core test `Round12SmsTest`, and the same check on the phone). So the message most likely never
+reached the app as it arrived: the phone did not let it run (battery set to optimised, SMS access off or held back as a
+restricted setting for an app installed from a file, HDFC not picked), and the inbox catch-up only ran every 6 hours and
+only looked back 2 days from the newest message already read. A failure inside the live reader was also silent.
+
+**What changed:**
+- R12-2: the inbox is checked again every time the app is opened (at most every 15 minutes) and every hour (was 6 hours),
+  looking back at least 3 days. Anything new found gets its notification. A failure in the live reader is recorded and
+  starts a check straight away.
+- R12-3: Bank SMS (settings) now shows whether SMS access, banks, battery and notifications allow messages to be caught,
+  with a button to Track-it's phone settings when something blocks it; the last bank messages with bank, time and what
+  became of each (the words are never kept); and "Check recent messages now", which looks through the last 7 days.
+- The database stays at version 6; two new settings keys (`sms_read_log`, `sms_last_scan`).
+
+**Result:** 0.1.110, CI run 49818793696, 11 of 11 ids with 20 phone checks; two earlier runs failed only on the
+battery row not refreshing in the test (fixed: it now also looks again when you come back to the app).
+
+**Tests:** `docs/round12-ids.txt` (11 ids), `core/…/Round12SmsTest.kt`, `app/src/androidTest/…/layout/Round12Test.kt`
+(sends his alert with its line breaks through the emulator's modem, and messages the app misses on purpose), and
+`tools/r7_gate.py --round 12` in CI.
+
+| id | checked |
+|---|---|
+| R12-1a | His HDFC card UPI alert, word for word with its line breaks (sample card digits), is a ₹80 spend on the HDFC credit card to the UPI handle, dated the day it names |
+| R12-1b | The same alert with Windows line breaks or on one line, and the ₹45 one of the same shape, read the same way |
+| R12-1c | Sent through the phone's modem with its line breaks, it is caught as it arrives, lands on the HDFC card and shows a notification |
+| R12-2a | A bank message the app did not read when it arrived is found when the app is opened, with a notification |
+| R12-2b | The regular check looks back at least 3 days, even after newer messages were read |
+| R12-2c | The regular check runs every hour, not every 6 hours |
+| R12-2d | A message found again by a later check adds nothing |
+| R12-3a | Bank SMS shows whether SMS access, banks, battery and notifications allow messages to be caught |
+| R12-3b | When the battery setting can stop reading, Bank SMS says so and offers the phone's settings for Track-it |
+| R12-3c | Bank SMS lists the last bank messages with bank, time and what became of each, and never keeps their words |
+| R12-3d | "Check recent messages now" looks through the last 7 days and shows when messages were last checked |
 
 ## Round 11 (2026-12-15)
 

@@ -485,3 +485,23 @@ without a PASS line.
 | R11-14 | Bank accounts use a bank icon in the wealth detail. |
 | R11-15 | First day, last day, first working day and last working day are at the top of every day picker. |
 | R11-16 | A 0.1.94 backup restores into this build with everything kept. |
+
+## 24. Round 12: a bank message is never lost because the app was not reading (owner's 16 Dec report)
+
+The owner's HDFC card UPI alert (₹80, 16 Dec, one part per line) was not caught. The reader reads it; the app most
+likely never got the message as it arrived. Every id below has a phone check in `Round12Test` and the CI gate.
+
+| id | requirement |
+|---|---|
+| R12-1a | His HDFC card UPI alert, word for word with its line breaks (sample card digits), is a ₹80 spend on the HDFC credit card to the UPI handle, dated the day it names |
+| R12-1b | The same alert with Windows line breaks or on one line, and the ₹45 one of the same shape, read the same way |
+| R12-1c | Sent through the phone's modem with its line breaks, it is caught as it arrives, lands on the HDFC card and shows a notification |
+| R12-2a | A bank message the app did not read when it arrived is found when the app is opened, with a notification |
+| R12-2b | The regular check looks back at least 3 days, even after newer messages were read |
+| R12-2c | The regular check runs every hour, not every 6 hours |
+| R12-2d | A message found again by a later check adds nothing |
+| R12-3a | Bank SMS shows whether SMS access, banks, battery and notifications allow messages to be caught |
+| R12-3b | When the battery setting can stop reading, Bank SMS says so and offers the phone's settings for Track-it |
+| R12-3c | Bank SMS lists the last bank messages with bank, time and what became of each, and never keeps their words |
+| R12-3d | "Check recent messages now" looks through the last 7 days and shows when messages were last checked |
+

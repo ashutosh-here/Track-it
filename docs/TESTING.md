@@ -375,3 +375,16 @@ Every earlier round's gate (7 to 10), the fresh-install restore, install over 0.
 pages) and the layout check at 411/360 dp × font 1.0/1.3 run again.
 
 **Results (CI run 49676516966, 0.1.106):** round 11 gate 37/37 ids, 39 phone checks, none failing; rounds 7 to 10 gates, restores of 0.1.93 and 0.1.94 backups, installs over the previous build on Android 16 (4 KB and 16 KB) and the layout check all pass. Fixes found on the way: the amount search check searched an amount the visit no longer had (test fixed, app was right); the balance sheet check now waits for its figure; the install check counts only Track-it crashes, not the emulator keyboard's.
+
+## 17. Round 12: the owner's alert as it arrives, and messages missed on purpose (R12-*)
+
+- Core: `Round12SmsTest` reads his alert word for word with line breaks (sample card digits, handle and reference), with
+  Windows line breaks and on one line, and the ₹45 alert of the same shape.
+- Phone: `Round12Test` sends the alert through the emulator's modem (the real Android path, with line breaks) and checks
+  the record, the HDFC card account and the notification. It then sends messages while reading is off, so the live reader
+  misses them, and checks that each is found: by the hourly check even when a newer message was already read, by
+  "Check recent messages now", and by opening the app (MainActivity), with a notification; and that a second check adds
+  nothing. It checks the health section in Bank SMS, with the battery optimised and then unrestricted, and that the
+  reading log keeps no words.
+- Gate: `tools/r7_gate.py --round 12 --ids docs/round12-ids.txt --need device`; every earlier round's gate still runs.
+
