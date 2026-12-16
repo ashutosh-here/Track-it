@@ -272,6 +272,16 @@ class Round13Test {
         if (nodes.fetchSemanticsNodes().isEmpty()) return false
         nodes[0].performClick(); settle(700); true
     }.getOrDefault(false)
+    private fun backdate(holding: Long, days: Long) {
+        val day = LocalDate.now().minusDays(days)
+        val at = c.clock.millis(day.atTime(9, 0))
+        io {
+            val w = c.db.openHelper.writableDatabase
+            w.execSQL("UPDATE holding_value SET date = ? WHERE holdingId = ?", arrayOf<Any>(day.toString(), holding))
+            w.execSQL("UPDATE holding SET createdAt = ? WHERE id = ?", arrayOf<Any>(at, holding))
+        }
+        c.db.invalidationTracker.refreshVersionsAsync()
+    }
     private fun goal(name: String) = io { c.repo.goals() }.firstOrNull { it.goal.name == name }
     private fun goalById(id: Long) = io { c.repo.goals() }.firstOrNull { it.id == id }
     private fun partAt(id: Long, holding: Boolean, place: Long): Long =
@@ -308,6 +318,8 @@ class Round13Test {
         val ppfType = types.first { it.name == "PPF" }
         val liquid = io { c.repo.saveHolding(HoldingEntity(assetTypeId = mf.id, name = "Sample liquid fund", investedPaise = 1_50_000_00), Money(1_50_000_00)) }
         val ppf = io { c.repo.saveHolding(HoldingEntity(assetTypeId = ppfType.id, name = "Sample PPF", investedPaise = 2_00_000_00), Money(2_00_000_00)) }
+        // Entered 40 days ago, as his real holdings were, so later changes are ledger steps and not the entered value.
+        backdate(liquid, 40); backdate(ppf, 40)
         io { c.repo.setSalary(ids.salary, null, null) }
         val capOk = io { c.repo.setEmergency(true, liquid, true, Money(50_000_00)) }
         val emBefore = io { c.repo.emergencySources() }.filter { it.on }.associate { placeKey(it.holding, it.id) to it.counted.paise }
@@ -470,8 +482,13 @@ class Round13Test {
         tap(tag = "goal_use_txn_$big"); tap(tag = "goal_use_txn_$ctrl")
         tap(tag = "goal_use_bank"); tapSub("Salary account")
         shot("r13-4a-use-dialog")
-        item("R13-4a", "Used lists spends from the last 30 days with ${rs(75_000_00)} first, the closest to ${rs(1_50_000_00)}, and two can be ticked",
-            cands.firstOrNull()?.id == big && cands.any { it.id == ctrl } && listed, "first=${cands.firstOrNull()?.payee} n=${cands.size} listed=$listed", picture = false)
+        // The sample data also has a ₹1,23,456 spend today, which is closer to the target than ₹75,000.
+        val gap = { t: app.trackit.data.TxnEntity -> kotlin.math.abs(t.amountPaise - 1_50_000_00L) }
+        val inOrder = cands.zipWithNext().all { (x, y) -> gap(x) <= gap(y) }
+        val monthAgo = System.currentTimeMillis() - 31L * 86_400_000L
+        item("R13-4a", "Used lists spends from the last 30 days, closest to ${rs(1_50_000_00)} first, and the ${rs(75_000_00)} and ${rs(30_000_00)} spends can both be ticked",
+            inOrder && cands.all { it.atMillis >= monthAgo } && cands.indexOfFirst { it.id == big } in 0 until cands.indexOfFirst { it.id == ctrl } && listed,
+            "order=${cands.take(5).map { it.amountPaise / 100 }} n=${cands.size} listed=$listed", picture = false)
         tap(tag = "goal_use_save")
         var used = goalById(gid)
         val endU = System.currentTimeMillis() + 8_000
@@ -502,14 +519,14 @@ class Round13Test {
         show(Routes.goal(gid)); waitTag("goal_used_line", 8_000)
         val under = textOf("goal_used_line").orEmpty()
         item("R13-4h", "Spending ${rs(75_000_00)} of ${rs(1_05_000_00)}: the ${rs(30_000_00)} left over is free again, and the stand counts in the plan again",
-            under.contains("${rs(30_000_00)} left over is free again") && txn(ctrl)?.planPaise == 30_000_00L && io { c.repo.overPlaces() }.isEmpty(), "line=$under")
+            under.replace(".00", "").contains("₹30,000 left over is free again") && txn(ctrl)?.planPaise == 30_000_00L && io { c.repo.overPlaces() }.isEmpty(), "line=$under")
         val extra = spend(40_000_00, ids.salary, today.atTime(12, 0), "Sample console games")
         io { c.repo.linkSpend(extra, gid) }
         show(Routes.goal(gid)); waitTag("goal_used_line", 8_000)
         val overLine = textOf("goal_used_line").orEmpty()
         val normal = listOf(big, extra).sumOf { txn(it)?.planPaise ?: 0L }
         item("R13-4i", "Spending ${rs(1_15_000_00)} against ${rs(1_05_000_00)}: the other ${rs(10_000_00)} counts as normal spending",
-            normal == 10_000_00L && overLine.contains("${rs(10_000_00)} counts as normal spending"), "normal=$normal line=$overLine")
+            normal == 10_000_00L && overLine.replace(".00", "").contains("₹10,000 counts as normal spending"), "normal=$normal line=$overLine")
 
         // ===================== Used, waiting for the spend (R13-4d) =====================
         val gift = io { c.repo.saveGoalFull(GoalEntity(name = "Sample gift", targetPaise = 8_000_00), emptyList(), Money(2_000_00), emptyList()) }.id
@@ -590,7 +607,7 @@ class Round13Test {
             stored == 900 && netWorth() == nwE0 && valueOf(liquid) == fundE0 && proj.contains("in 5 years") && proj.contains("only your estimate"), "note=$proj stored=$stored")
 
         // ===================== Random use: the parts always add up (R13-1d) =====================
-        property(ids.sbi, liquid, ppf, types)
+        property(ids.sbi, ids.salary, liquid, ppf, types)
 
         // ===================== Backups and the update (R13-8a, 8b), last because they replace everything =====================
         restore(ids.sbi, liquid)
@@ -598,7 +615,7 @@ class Round13Test {
     }
 
     /** 40 random value changes, set-asides, emergency changes, skips, lowers and one Used, checked after each. */
-    private fun property(sbi: Long, liquid: Long, ppf: Long, types: List<app.trackit.data.AssetTypeEntity>) {
+    private fun property(sbi: Long, salary: Long, liquid: Long, ppf: Long, types: List<app.trackit.data.AssetTypeEntity>) {
         val mf = types.first { it.name == "Mutual fund or SIP" }
         val fund = io { c.repo.saveHolding(HoldingEntity(assetTypeId = mf.id, name = "Sample mixed fund", investedPaise = 2_00_000_00), Money(2_00_000_00)) }
         val start = LocalDate.now().minusMonths(4).withDayOfMonth(1)
@@ -637,7 +654,12 @@ class Round13Test {
                 4 -> { val d = LocalDate.now().minusMonths(rnd.nextLong(0, 4)).withDayOfMonth(1); goalById(ga)?.lines?.firstOrNull()?.let { ln -> io { c.repo.addSkip(lineSkipKey(ln.id), d, d.plusDays(2)) } }
                     io { c.repo.postDueGoals() }; what = "skip+post $d" }
                 5 -> { io { c.repo.postDueGoals() }; what = "post" }
-                9 -> { io { c.repo.markGoalUsed(gb, sbi, emptyList()) }; what = "camera used" }
+                9 -> {
+                    // SBI has no balance set, so it is not offered; the money goes to the salary account.
+                    val refused = io { c.repo.markGoalUsed(gb, sbi, emptyList()) }
+                    if (refused == null) bad += "#$i Used into SBI, which has no balance, was not refused"
+                    io { c.repo.markGoalUsed(gb, salary, emptyList()) }; what = "camera used"
+                }
                 else -> { io { c.repo.lowerGoalAt(goalId, h, id, Money(rnd.nextLong(1_000_00L, 30_000_00L))) }; what = "lower $goalId ${placeKey(h, id)}" }
             }
             ops++

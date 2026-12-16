@@ -603,16 +603,17 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
     var salaryDay by remember(id) { mutableStateOf(app.trackit.core.recurring.DayRule.LAST_WORKING) }
     var dayPicker by remember(id) { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(id) {
-        sms = repo.lastSmsBalance(id)
-        // R11-3a: the balance shown here is the one the list shows: the ledger's figure now.
-        now = withContext(Dispatchers.IO) { if (isCash) (if (a.balanceAt != null) repo.cashBalanceNow() else null) else repo.bankBalanceNow(a) }
-        bal = now?.let { it.toBigDecimal().stripTrailingZeros().toPlainString() } ?: ""
+        // The salary fields first: they are quick to read, while the balance needs the whole ledger.
         salaryWas = repo.salaryAccount() == id
         salaryOn = salaryWas
         repo.salaryItem()?.let { r ->
             salaryAmt = Money(r.amountPaise).toBigDecimal().stripTrailingZeros().toPlainString()
             salaryDay = r.dayOfMonth
         }
+        sms = repo.lastSmsBalance(id)
+        // R11-3a: the balance shown here is the one the list shows: the ledger's figure now.
+        now = withContext(Dispatchers.IO) { if (isCash) (if (a.balanceAt != null) repo.cashBalanceNow() else null) else repo.bankBalanceNow(a) }
+        bal = now?.let { it.toBigDecimal().stripTrailingZeros().toPlainString() } ?: ""
     }
     // Opens fully and scrolls, so Save stays reachable when the salary fields make the sheet tall (R11-6a).
     androidx.compose.material3.ModalBottomSheet(

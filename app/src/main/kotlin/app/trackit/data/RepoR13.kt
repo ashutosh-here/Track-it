@@ -432,9 +432,9 @@ suspend fun Repo.spendsForGoal(goalId: Long): List<TxnEntity> = r13io {
 
 /** The bank a used goal's money goes to when nobody picked one: the spend's own bank, else the salary account, else the first bank. */
 private fun Repo.defaultBank(txn: TxnEntity?): Long? {
-    val accts = db.accounts().all().filter { !it.archived }
-    fun bank(id: Long?) = accts.firstOrNull { it.id == id && (it.kind == AccountKind.BANK || it.kind == AccountKind.WALLET) }?.id
-    return bank(txn?.accountId) ?: bank(salaryAccountNow()) ?: accts.firstOrNull { it.kind == AccountKind.BANK }?.id
+    val banks = goalBanksNow()
+    fun bank(id: Long?) = banks.firstOrNull { it.id == id }?.id
+    return bank(txn?.accountId) ?: bank(salaryAccountNow()) ?: banks.firstOrNull()?.id
 }
 
 /** Holdings a goal would redeem when used, with the amounts. */
@@ -457,16 +457,21 @@ private fun Repo.markUsedNow(goalId: Long, bankId: Long?, txnIds: List<Long>): S
         val redeem = v.parts.filter { it.place.holding && it.part.paise > 0 }
         if (redeem.isNotEmpty()) {
             val bank = bankId ?: defaultBank(txnIds.firstOrNull()?.let { db.txns().get(it) }) ?: return "Pick the bank the money goes into"
+            // A bank with no balance set is not in net worth, so money moved into it would look lost.
+            if (goalBanksNow().none { it.id == bank }) return "Set this bank's balance first, so the money moved into it is counted"
             val now = clock.nowMillis()
             val today = clock.today().toString()
             for (p in redeem) {
                 val h = db.wealth().holding(p.place.id) ?: continue
                 val last = db.wealth().valuesFor(h.id).maxByOrNull { it.date }
                 val sameDay = last?.date == today
-                val value = (last?.valuePaise ?: 0L) - p.part.paise
-                db.wealth().putValue(HoldingValueEntity(h.id, today, value, (if (sameDay) last!!.addedPaise else 0L) - p.part.paise))
+                // Never more than the holding holds, even when its value fell below what was set aside (R13-1f).
+                val take = minOf(p.part.paise, maxOf(0L, last?.valuePaise ?: 0L))
+                if (take <= 0L) continue
+                val value = (last?.valuePaise ?: 0L) - take
+                db.wealth().putValue(HoldingValueEntity(h.id, today, value, (if (sameDay) last!!.addedPaise else 0L) - take))
                 db.txns().insert(TxnEntity(
-                    type = TxnType.TRANSFER, amountPaise = p.part.paise, atMillis = now, payee = "From ${h.name} for ${g.name}",
+                    type = TxnType.TRANSFER, amountPaise = take, atMillis = now, payee = "From ${h.name} for ${g.name}",
                     accountId = null, toAccountId = bank, note = "Taken out for the goal ${g.name}", countsInCap = false,
                     source = TxnSource.RECURRING, createdAt = now, updatedAt = now,
                 ))
@@ -561,9 +566,11 @@ suspend fun Repo.goalEditData(goalId: Long): GoalEditData = r13io {
 }
 
 /** Bank accounts and wallets a used goal's money can go into. */
-suspend fun Repo.goalBanks(): List<AccountEntity> = r13io {
-    db.accounts().all().filter { !it.archived && (it.kind == AccountKind.BANK || it.kind == AccountKind.WALLET) }
-}
+suspend fun Repo.goalBanks(): List<AccountEntity> = r13io { goalBanksNow() }
+
+/** Banks a used goal's money can go into: only ones whose balance is known and counted, so net worth stays the same. */
+fun Repo.goalBanksNow(): List<AccountEntity> =
+    db.accounts().all().filter { !it.archived && (it.kind == AccountKind.BANK || it.kind == AccountKind.WALLET) && it.balancePaise != null && it.includeInNetWorth }
 
 suspend fun Repo.txnsByIds(ids: List<Long>): List<TxnEntity> = r13io { ids.mapNotNull { db.txns().get(it) } }
 

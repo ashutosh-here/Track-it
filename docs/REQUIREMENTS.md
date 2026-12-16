@@ -505,3 +505,47 @@ likely never got the message as it arrived. Every id below has a phone check in 
 | R12-3c | Bank SMS lists the last bank messages with bank, time and what became of each, and never keeps their words |
 | R12-3d | "Check recent messages now" looks through the last 7 days and shows when messages were last checked |
 
+
+## 25. Round 13: goals across several holdings, Used goals, one-decimal shares (owner's 16 Dec asks)
+
+The owner wants one goal to take money from several places in his own proportions (for example ₹1,00,000 of a
+₹1,50,000 liquid fund, with the other ₹50,000 his emergency money), several set-aside lines per goal from different
+sources, and a way to mark a goal as used that takes the money out once, through the spend that paid for it. Every id
+below has a phone check in `Round13Test` and the CI gate.
+
+| id | requirement |
+|---|---|
+| R13-1a | A goal can take money from several holdings and accounts at once |
+| R13-1b | A goal's part in a holding can be a rupee amount |
+| R13-1c | A goal's part can be a % of a holding, and it follows the holding's value |
+| R13-1d | Every holding and account splits into emergency + goal parts + free, and the parts always add up to its value |
+| R13-1e | Saving a part that would take a holding past its value is blocked, with what is still free |
+| R13-1f | When a holding's value falls below what is set aside, the app warns and asks which part to reduce; nothing is cut by itself |
+| R13-1g | One holding holds emergency money and two goals together (₹1,50,000 liquid fund: ₹50,000 emergency, ₹1,00,000 for a goal) |
+| R13-2a | Emergency money uses the same split: "all of it" means what no goal has set aside, so no rupee counts twice |
+| R13-2b | Emergency numbers stay the same after the update when no goal shares a place with emergency money |
+| R13-2c | An emergency amount plus goals can never be more than the holding's value |
+| R13-3a | A goal can have several set-aside lines |
+| R13-3b | Each line has its own amount, day (the same day picker) and source: salary, a bank or a holding |
+| R13-3c | Each line has its own skip dates |
+| R13-3d | Setting aside moves no money and leaves net worth the same; each instalment grows that source's part |
+| R13-3e | A goal's old single repeating amount becomes one line after the update, and what it set aside still counts |
+| R13-4a | Used opens spends from the last 30 days, closest to the goal amount first, and several can be picked |
+| R13-4b | Every spend has "Counts toward a goal" |
+| R13-4c | A new spend within about 20% of an open goal's amount sends "Is this for <goal>?" with Yes and No; nothing links by itself |
+| R13-4d | A goal marked Used with no spend yet shows "Used, waiting for the spend" |
+| R13-4e | Bank and cash parts: nothing is taken off at Used; the linked spend is the one deduction |
+| R13-4f | Holding parts: Used moves that part into the bank picked (holding down, bank up, net worth the same) |
+| R13-4g | Spends linked to a goal do not count against the monthly plan or overspending |
+| R13-4h | Spending less than was set aside: the rest is free again |
+| R13-4i | Spending more than was set aside: the difference counts as normal spending |
+| R13-4j | The wealth ledger shows each step of using a goal |
+| R13-4k | Using a goal lowers net worth by exactly the linked spends, once, even with the bank SMS |
+| R13-5a | Shares show one decimal everywhere (55.2%) |
+| R13-5b | A share above zero that would round to 0 shows "<0.1%" |
+| R13-6a | Every asset type has an optional "Expected return % a year", marked as his estimate |
+| R13-6b | The expected return only changes projections, never the value or net worth |
+| R13-6c | The interest rate field stays where it already was: PPF, FD, RD, post office and P2P |
+| R13-7 | The Add asset screen shows Term and "Take out in" once, for EPF, VPF and every other type |
+| R13-8a | A backup from 0.1.110 (or 0.1.106) restores, with its goals moved to the new split |
+| R13-8b | Updating over 0.1.110 keeps every goal, emergency number and net worth as they were |

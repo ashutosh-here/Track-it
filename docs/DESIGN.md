@@ -747,3 +747,31 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
   problem in words with "Open Track-it's phone settings", when messages were last checked, the check-now button, and
   the last six log lines. It refreshes every few seconds, so it updates on return from the phone's settings.
 
+
+## 23. Round 13 build notes (R13-*)
+
+- One split per place (`core/wealth/Parts.kt`): every bank account, the cash wallet and every holding splits into
+  emergency + goal parts + free. A goal's part in a place is a % of its value (`goal_source.percentBp`, follows the
+  value) plus the rupee steps set aside there (`goal_step.holding/sourceId`). Emergency "all of it" is the value minus
+  the goal parts; a fixed emergency amount is kept as typed. Free can go below zero only when the value falls; the app
+  then lists the place on Wealth and Goals ("More set aside than it holds") and the owner picks which part to lower.
+  Saving never makes free negative (`Repo.saveGoalFull` checks room per place and says how much is free).
+- Set-aside lines (`goal_line`): amount, schedule and day rule, source (salary, which sets aside in the salary account,
+  a bank or a holding) and skip dates (`skip.gl.<id>`). Each due instalment is one REPEAT step with its line id, so a
+  re-run never posts twice. Marker only: no transaction, no change in net worth.
+- Used (`Repo.markGoalUsed`): bank and cash parts take nothing off; holding parts become a value point of −part on the
+  holding and a transfer of the same amount into the bank picked (net worth the same). The goal keeps what it had set
+  aside (`usedSavedPaise`) and its parts drop to zero. Linked spends (`goal_spend`) get `goalCoverPaise`, shared out
+  from what was set aside in order; `planPaise = amount − cover` is what counts against the monthly plan. Unlinking a
+  spend or linking another recomputes the covers, so spending less frees the rest and spending more counts the
+  difference as normal spending.
+- Nudge: `Notifier.transactions` asks "Is this for <goal>?" with Yes and No when a new spend is within 20% of an open
+  goal's amount (or of what is left to save). Yes links it through `NotificationActionReceiver`; No only dismisses.
+- Shares: `core/format/Share.kt` formats one decimal and "<0.1%" for a share above zero that rounds to 0, used on Home,
+  Wealth, the wealth detail, Spends, breakdowns and the PDF statement.
+- Expected return: `holding.expectBp`, optional on every type, shown with a 5-year projection labelled as the owner's
+  estimate; it never changes a value or net worth. The interest rate field stays on the types that had it.
+- Database version 7 (`MIGRATION_6_7`): new tables `goal_source`, `goal_line`, `goal_spend`; new columns
+  `goal.usedAt/usedSavedPaise`, `goal_step.holding/sourceId/lineId`, `txn.goalCoverPaise`, `holding.expectBp`. The data
+  step gives each goal its old place as a source, its old repeating amount as one line, and its steps their place and
+  line. A backup from schema 1 to 6 goes through the same step on restore.

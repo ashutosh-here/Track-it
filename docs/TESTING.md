@@ -388,3 +388,18 @@ pages) and the layout check at 411/360 dp × font 1.0/1.3 run again.
   reading log keeps no words.
 - Gate: `tools/r7_gate.py --round 12 --ids docs/round12-ids.txt --need device`; every earlier round's gate still runs.
 
+
+## 18. Round 13: the split always adds up (R13-*)
+
+- Core: `Round13CoreTest` (19 tests): the split for % and rupee parts, room per place, a value fall, emergency with and
+  without a fixed amount, Used with bank and holding parts, less and more spent than set aside, one-decimal shares and
+  "<0.1%", and the expected-return projection.
+- App unit: `MigrationTest.sixToSevenMovesGoalsAndKeepsNumbers` moves round 12 goals to sources, lines and placed steps.
+- Phone: `Round13Test` builds a goal across a liquid fund, a PPF share and the salary account through the screen; checks
+  the split, the block on saving too much, the warning when the fund's value falls, several lines with their own source
+  and skip dates, Used through the screen with two spends and a holding moved into the bank, the plan, the ledger,
+  linking and unlinking, a goal waiting for its spend, the nudge from an SMS with Yes from the notification, and the SMS
+  coming again. A property check runs 40 random value changes, set-asides, emergency changes, skips, lowers and a Used,
+  and after each one checks that every place's parts add up to its value, nothing counts twice and net worth moves only
+  with values. Then a round 12 shaped backup is restored and compared goal by goal.
+- Gate: `tools/r7_gate.py --round 13 --ids docs/round13-ids.txt --need device`; every earlier round's gate still runs.

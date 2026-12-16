@@ -652,8 +652,10 @@ class Round10Test {
         // A backup from 0.1.93: schema 5, no goal tables.
         val old = JSONObject(json)
         old.put("schema", 5)
-        old.getJSONObject("tables").apply { remove("goal"); remove("goal_step") }
-        val oldCounts = before.filterKeys { it != "goal" && it != "goal_step" }
+        // 0.1.93 had none of the goal tables, including the ones added in round 13.
+        val goalTables = setOf("goal", "goal_step", "goal_source", "goal_line", "goal_spend")
+        old.getJSONObject("tables").apply { goalTables.forEach { remove(it) } }
+        val oldCounts = before.filterKeys { it !in goalTables }
         val oldZip = BackupZip.make(old.toString().toByteArray(Charsets.UTF_8), Manifest(BackupZip.APP, "0.1.93", 5, "2026-12-15T10:00", oldCounts), pin)
         io { c.db.clearAllTables() }
         val err2 = runCatching { io { bm.restore(oldZip, pin) } }.exceptionOrNull()
