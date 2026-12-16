@@ -6,16 +6,16 @@ start here, then read the round's section in each doc.
 
 ## Current state (updated 2026-12-16)
 
-- **Round:** 12, built and tested on 2026-12-16 (every id passes; table under round 12 below).
+- **Round:** 13, built and tested on 2026-12-16 (every id passes; see round 13 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.110, the round 12 build (CI run 49818793696). Round 11 was 0.1.106, round 10 0.1.94, round 9 0.1.93, round 8 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
-- **Final results (run 49818793696):** round 12 gate passed, 11 of 11 ids with 20 phone checks and none failing;
-  round 7 (34 ids, 60 checks), round 8 (5 ids, 12 checks), round 9 (6 ids, 17 checks), round 10 (37 ids, 48 checks) and
-  round 11 (37 ids, 39 checks) gates still pass; every earlier round's emulator tests, the fresh-install restore and the
-  layout check pass; core tests pass; installs on Android 16 (4 KB and 16 KB pages), over the previous build, pass.
-  Database stays at version 6.
+  is 0.1.114, the round 13 build (CI run 49902862028). Round 12 was 0.1.110, round 11 0.1.106, round 10 0.1.94, round 9 0.1.93, round 8 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
+- **Final results (run 49902862028):** round 13 gate passed, 34 of 34 ids with 35 phone checks and 19 core tests;
+  rounds 7 to 12 gates still pass; all 52 emulator tests, the fresh-install restore and the layout check pass; core
+  tests pass; installs on Android 16 (4 KB and 16 KB pages), over the previous build, pass. Database version 7.
 - **Branch:** `main` only. No other branches or pull requests.
+- **What to read for round 13:** this changelog section, REQUIREMENTS §25 (R13-*), DESIGN §23, TESTING §18,
+  `docs/round13-ids.txt`, `tools/r7_gate.py --round 13`, screens in `design/v13/png`.
 - **What to read for round 12:** this changelog section, REQUIREMENTS §24 (R12-*), DESIGN §22, TESTING §17,
   `docs/round12-ids.txt`, `tools/r7_gate.py --round 12`, screens in `design/v12/png`.
 - **What to read for round 11:** REQUIREMENTS §23 (R11-*), DESIGN (ledger and colours), TESTING §16, `docs/round11-ids.txt`,
@@ -66,15 +66,26 @@ expected return on every type, and the Add asset screen showed Term and "Take ou
   marks a spend later with "Counts toward a goal", or answers "Is this for <goal>?" on a spend close to a goal's amount.
   Nothing links by itself. Holding parts move into the bank he picks; the spend is the one deduction. Linked spends stay
   out of the monthly plan up to what was set aside; spending less frees the rest, spending more counts as normal.
+  Money is moved only into a bank whose balance is set (otherwise it would vanish from net worth), and never more than a
+  holding holds. The ledger summary shows money taken out of a holding as "Taken out", not as a negative "Put in".
+  A bank with no balance set is never listed as short of what goals set aside there.
 - R13-5: shares have one decimal everywhere, and "<0.1%" for a share above zero that rounds to 0.
 - R13-6: an optional expected return on every type, shown as a 5-year estimate that never changes a value or net
   worth. Bonds never had an interest rate field; the expected return covers them.
 - R13-7: the code shows Term and "Take out in" once on every type (checked on the phone for all of them); his EPF
   screenshot was two screenshots joined, so the repeat was in the picture, not on the screen.
+- Test fixes found while running the full suite: the round 12 check waits for the phone's messages app to store a
+  message before looking for it, slow checks on a busy emulator wait longer, and the bank sheet reads its salary fields
+  and its balance separately so neither waits on the other.
 - Database version 7 (new tables `goal_source`, `goal_line`, `goal_spend`); the update and older backups move goals
   without changing their numbers.
 
-**Result:** RESULT_PLACEHOLDER
+**Result:** 0.1.114, CI run 49902862028, all green. Round 13 gate passed: 34 of 34 ids with 35 phone checks
+and 19 core tests, none failing. Rounds 7 (34 ids, 60 checks), 8 (5, 12), 9 (6, 17), 10 (37, 48), 11 (37, 39) and 12 (11, 20)
+still pass; all 52 emulator tests on Android 14, the fresh-install restore and the layout check pass; installs on
+Android 16 (4 KB and 16 KB pages), over the previous build, pass. Database version 7. It took four full runs: the
+first three found a net worth drop when Used moved money into a bank with no balance set, a goal in such a bank listed
+as short, the ledger label check, and three checks that were slow on a busy emulator; all fixed above.
 
 **Tests:** `docs/round13-ids.txt` (34 ids), `core/…/round13/Round13CoreTest.kt` (19 tests),
 `MigrationTest.sixToSevenMovesGoalsAndKeepsNumbers`, `app/src/androidTest/…/layout/Round13Test.kt`, and
