@@ -50,6 +50,7 @@ import app.trackit.core.plan.SpendItem
 import app.trackit.data.HideState
 import app.trackit.data.RecurringKind
 import app.trackit.data.Repo
+import app.trackit.data.planPaise
 import app.trackit.data.UpcomingRepeat
 import app.trackit.data.growth
 import app.trackit.data.netWorthParts
@@ -121,7 +122,8 @@ data class Slice(val name: String, val color: Color, val paise: Long)
 object MonthMath {
     fun spendItems(txns: List<app.trackit.data.TxnEntity>, clock: app.trackit.data.Clock): List<SpendItem> = txns.map {
         SpendItem(
-            date = clock.dateTime(it.atMillis).toLocalDate(), amount = Money(it.amountPaise),
+            // R13-4g: what a used goal paid for is kept out of the plan.
+            date = clock.dateTime(it.atMillis).toLocalDate(), amount = Money(if (it.type == TxnType.EXPENSE) it.planPaise else it.amountPaise),
             isRefund = it.type == TxnType.REFUND, countsInCap = it.type == TxnType.EXPENSE && it.countsInCap,
             isRecurringBill = it.recurringId != null && it.type == TxnType.EXPENSE,
             categoryId = it.categoryId,
@@ -170,7 +172,7 @@ class HomeVm(val repo: Repo) : ViewModel() {
             // Where this month's spending went: spends that count in the budget, less refunds, by category.
             val byCat = HashMap<Long?, Long>()
             for (t in monthTxns.map { it.txn }) when {
-                t.type == TxnType.EXPENSE && t.countsInCap -> byCat.merge(t.categoryId, t.amountPaise) { a, b -> a + b }
+                t.type == TxnType.EXPENSE && t.countsInCap -> byCat.merge(t.categoryId, t.planPaise) { a, b -> a + b }
                 t.type == TxnType.REFUND -> byCat.merge(t.categoryId, -t.amountPaise) { a, b -> a + b }
             }
             val ranked = byCat.filter { it.value > 0 }.entries.sortedByDescending { it.value }

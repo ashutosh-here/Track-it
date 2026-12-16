@@ -2,6 +2,7 @@ package app.trackit.ui.screen
 
 import app.trackit.core.wealth.WorthLine
 import app.trackit.core.model.AccountKind
+import app.trackit.data.overPlacesNow
 import app.trackit.data.isCard
 import app.trackit.data.cashId
 import app.trackit.data.cashBalance
@@ -179,7 +180,7 @@ data class BankRow(
 )
 
 /** One investment type on Wealth, with its holdings (R3-14, R3-24). */
-data class TypeRow(val type: String, val amount: Money, val share: Int, val count: Int, val holdings: List<HoldingRow>)
+data class TypeRow(val type: String, val amount: Money, val share: Int, val count: Int, val holdings: List<HoldingRow>, val pct: String = "$share%")
 data class HoldingRow(val id: Long, val name: String, val note: String, val amount: Money, val emergency: Boolean)
 
 data class WealthState(
@@ -200,6 +201,8 @@ data class WealthState(
     val goals: List<app.trackit.data.GoalView> = emptyList(),
     /** R11-8: every change in the period, newest first, adding up to Grew. */
     val ledger: app.trackit.data.LedgerView? = null,
+    /** R13-1f: places that hold less than is set aside in them. */
+    val over: List<app.trackit.data.OverPlace> = emptyList(),
 )
 
 /** Wealth (R3-24, R3-25, R3-31): net worth with its history, bank accounts and cash, investments by type, emergency money. */
@@ -278,6 +281,7 @@ class WealthVm(val repo: Repo) : ViewModel() {
             TypeRow(
                 t, amt, if (totalHold.paise > 0) Math.round(amt.paise * 100.0 / totalHold.paise).toInt() else 0, l.size,
                 l.sortedByDescending { it.end.paise }.map { HoldingRow(it.info.id, it.info.name, notes[it.info.id] ?: t, it.end, it.info.reachable) },
+                app.trackit.core.format.Share.text(amt.paise, totalHold.paise),
             )
         }.sortedByDescending { it.amount.paise }
         // R11-3, R11-10, R11-11: the total, the chart and Grew, Put in and Market all come from the one ledger.
@@ -296,7 +300,8 @@ class WealthVm(val repo: Repo) : ViewModel() {
         }
         val budgetBase = settings[Settings.ESSENTIAL_MONTHLY] != null || essential != average
         WealthState(p, today, line.from ?: range.from, view, infos.isNotEmpty(), netWorth, line, banks, typeRows, pct, budgetBase,
-            app.trackit.data.parseRestoreNeeds(settings[Settings.RESTORE_NEEDS]).count { it.kind != "info" }, repo.goals(), ledgerView)
+            app.trackit.data.parseRestoreNeeds(settings[Settings.RESTORE_NEEDS]).count { it.kind != "info" }, repo.goals(), ledgerView,
+            withContext(Dispatchers.IO) { repo.overPlacesNow() })
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun period(p: Period?) { period.value = p }
@@ -422,7 +427,7 @@ fun WealthScreen(
             RowsCard(Modifier.testTag("investment_rows")) {
                 RowsOf(s.types) { t ->
                     Row3(
-                        t.type, (if (t.count > 1) "${t.count} ${plural(t.type, t.count)} · " else "") + "${t.share}%",
+                        t.type, (if (t.count > 1) "${t.count} ${plural(t.type, t.count)} · " else "") + t.pct,
                         lead = { Tile(holdingIcon(t.type), holdingColor(t.type)) },
                         onClick = { if (t.holdings.size == 1) go(Routes.assetEdit(t.holdings[0].id)) else open = if (open == t.type) null else t.type },
                     ) {
@@ -443,7 +448,7 @@ fun WealthScreen(
         }
         // R7-13: the card opens the detail of what counts as emergency money.
         EmergencyCard(s, hidden, onClick = { go(Routes.EMERGENCY) })
-        GoalsSection(s.goals, hidden, go)
+        GoalsSection(s.goals, hidden, go, s.over)
         if (s.restoreNeeds > 0) RowsCard(Modifier.testTag("wealth_restore_needs")) {
             Row3("${s.restoreNeeds} ${if (s.restoreNeeds == 1) "item needs" else "items need"} details", "From your restored backup", onClick = { go(Routes.RESTORE_NEEDS) }) { Chev() }
         }

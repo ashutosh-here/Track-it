@@ -283,8 +283,11 @@ class Repo(val db: TrackitDb, val clock: Clock = Clock()) {
             source = d.source, recurringId = d.recurringId, recurringDue = d.recurringDue, smsId = d.smsId,
             importKey = d.importKey, autoCategorised = d.autoCategorised,
             createdAt = if (d.id == 0L) now else (db.txns().get(d.id)?.createdAt ?: now), updatedAt = now,
+            goalCoverPaise = if (d.id == 0L) null else db.txns().get(d.id)?.goalCoverPaise,
         )
         val id = if (d.id == 0L) db.txns().insert(e) else { db.txns().update(e); d.id }
+        // R13-4: a spend linked to a used goal keeps its link; a changed amount changes what the goal covers.
+        if (d.id != 0L) db.goals().spendOfTxn(id).forEach { recomputeCoversNow(it.goalId) }
         db.txns().setTags(id, d.tagIds)
         if (d.source == TxnSource.MANUAL && d.accountId != null) db.settings().put(SettingEntity(Settings.LAST_ACCOUNT, d.accountId.toString()))
         if (e.categoryId != null && e.categoryId != miscId() && !PayeeKeys.isPlaceholder(d.payee) && (d.type == TxnType.EXPENSE || d.type == TxnType.INCOME || d.type == TxnType.REFUND)) {

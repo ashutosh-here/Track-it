@@ -1,6 +1,7 @@
 package app.trackit.sms
 
 import app.trackit.data.goalAlertOn
+import app.trackit.data.goalToAsk
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -96,6 +97,30 @@ object Notifier {
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(GOAL_BASE + 50_000 + goalId.toInt(), note) }
     }
+
+    /** R13-4c: asks whether a new spend paid for a goal whose target is close to it. Never links by itself. */
+    fun goalAsk(ctx: Context, txnId: Long, goalId: Long, name: String, amount: Money, payee: String) {
+        if (!allowed(ctx)) return
+        fun act(what: String) = PendingIntent.getBroadcast(
+            ctx, (what.hashCode() * 31 + txnId).toInt(),
+            Intent(ctx, NotificationActionReceiver::class.java).setAction(what)
+                .putExtra(NotificationActionReceiver.TXN_ID, txnId).putExtra(NotificationActionReceiver.GOAL_ID, goalId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val note = NotificationCompat.Builder(ctx, GOALS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Is this for $name?")
+            .setContentText("${Rupees.format(amount)} at $payee. Yes keeps it out of your monthly plan and marks the goal as used.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${Rupees.format(amount)} at $payee. Yes keeps it out of your monthly plan and marks the goal as used."))
+            .setContentIntent(open(ctx, Routes.goal(goalId)))
+            .addAction(0, "Yes", act(NotificationActionReceiver.GOAL_YES))
+            .addAction(0, "No", act(NotificationActionReceiver.GOAL_NO))
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(goalAskId(txnId), note) }
+    }
+
+    fun goalAskId(txnId: Long): Int = GOAL_BASE + 200_000 + (txnId % 500_000).toInt()
 
     /** Posts due goal amounts, then tells about goals reached and reminders due. Used by the worker and at start. */
     suspend fun goals(ctx: Context, repo: app.trackit.data.Repo) {
@@ -206,6 +231,11 @@ object Notifier {
                 b.addAction(0, label, if (what == "open") open(ctx, l.route) else action(ctx, what, n.smsId))
             }
             runCatching { nm.notify(TAG, n.smsId.toInt(), b.build()) }
+        }
+        // R13-4c: a new spend close to a goal's target gets its own question.
+        for (n in notes) if (n.kind == NoteKind.SPEND && n.txnId != null) {
+            val g = runCatching { inbox.repo.goalToAsk(n.txnId) }.getOrNull() ?: continue
+            goalAsk(ctx, n.txnId, g.id, g.name, n.amount, n.payee)
         }
         summary(ctx)
     }

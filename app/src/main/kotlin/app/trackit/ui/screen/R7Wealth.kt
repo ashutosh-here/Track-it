@@ -116,7 +116,7 @@ data class DonutSlice(val key: String, val label: String, val value: Money, val 
 @Composable
 fun Donut(slices: List<DonutSlice>, selected: String?, onTap: (DonutSlice) -> Unit, center: String, under: String, modifier: Modifier = Modifier, tag: String = "donut", onClear: (() -> Unit)? = null) {
     val total = slices.sumOf { it.value.paise }.coerceAtLeast(1)
-    val desc = slices.joinToString(", ") { "${it.label} ${Math.round(it.value.paise * 100.0 / total)}%" }
+    val desc = slices.joinToString(", ") { "${it.label} ${app.trackit.core.format.Share.text(it.value.paise, total)}" }
     Box(modifier.size(200.dp).testTag(tag).semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
         Canvas(
             Modifier.size(200.dp).pointerInput(slices) {
@@ -162,7 +162,7 @@ fun Donut(slices: List<DonutSlice>, selected: String?, onTap: (DonutSlice) -> Un
 
 // ---------------- Wealth detail (R7-16, R7-17) ----------------
 
-data class TypeShare(val type: String, val amount: Money, val share: Int, val items: List<WealthItem>)
+data class TypeShare(val type: String, val amount: Money, val share: Int, val items: List<WealthItem>, val pct: String = "$share%")
 
 data class WealthDetailState(
     val today: LocalDate,
@@ -184,7 +184,7 @@ class WealthDetailVm(val repo: Repo) : ViewModel() {
         val total = Money(items.sumOf { it.value.paise })
         val types = items.groupBy { it.type }.map { (t, l) ->
             val a = l.sumOf { it.value.paise }
-            TypeShare(t, Money(a), if (total.paise > 0) Math.round(a * 100.0 / total.paise).toInt() else 0, l.sortedByDescending { it.value.paise })
+            TypeShare(t, Money(a), if (total.paise > 0) Math.round(a * 100.0 / total.paise).toInt() else 0, l.sortedByDescending { it.value.paise }, app.trackit.core.format.Share.text(a, total.paise))
         }.sortedByDescending { it.amount.paise }
         val reach = Liquidity.groups(items.map { Liquidity.Item(it.name, it.value, it.days) })
         // R7-16 / R11-10: net worth at each month end for the last 12 months, read from the same ledger as the total,
@@ -230,7 +230,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
                 val picked = s.types.firstOrNull { it.type == type }
                 Donut(
                     s.types.map { DonutSlice(it.type, it.type, it.amount, holdingColor(it.type)) }, type, { sl -> type = if (type == sl.key) null else sl.key },
-                    center = picked?.let { "${it.share}%" } ?: m(s.total), under = picked?.type ?: "${s.items.size} items",
+                    center = picked?.pct ?: m(s.total), under = picked?.type ?: "${s.items.size} items",
                     tag = "wd_donut", onClear = { type = null },
                 )
                 Text(
@@ -245,7 +245,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
                     ) {
                         Box(Modifier.size(10.dp).clip(CircleShape).background(holdingColor(t.type)))
                         Text(t.type, style = T.body, color = Ink.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${t.share}%", style = T.label, color = Ink.textSecondary, maxLines = 1)
+                        Text(t.pct, style = T.label, color = Ink.textSecondary, maxLines = 1)
                         Text(m(t.amount), style = T.amountS, color = Ink.text, maxLines = 1)
                     }
                 }
@@ -257,7 +257,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
         RowsCard(Modifier.testTag("wd_bars")) {
             Column(Modifier.padding(vertical = 14.dp)) {
                 HBars(
-                    s.types.map { HBar(it.type, it.amount, "${it.share}% · ${it.items.size} ${if (it.items.size == 1) "item" else "items"}", holdingColor(it.type), it.type) },
+                    s.types.map { HBar(it.type, it.amount, "${it.pct} · ${it.items.size} ${if (it.items.size == 1) "item" else "items"}", holdingColor(it.type), it.type) },
                     hidden, onTap = { b -> type = if (type == b.key) null else b.key }, selected = type, tag = "wd_type_bars",
                 )
             }
@@ -265,7 +265,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
         s.types.firstOrNull { it.type == type }?.let { t ->
             RowsCard(Modifier.testTag("wd_picked_type")) {
                 Column(Modifier.padding(vertical = 8.dp)) {
-                    PickedLine(t.type, m(t.amount), "${t.share}% of all your wealth", onClear = { type = null })
+                    PickedLine(t.type, m(t.amount), "${t.pct} of all your wealth", onClear = { type = null })
                     RowsOf(t.items) { x -> ItemRow(x, hidden, go, onBank) }
                 }
             }
@@ -297,7 +297,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
                 app.trackit.ui.component.SplitBar(s.reach.map { it.share / 100.0 to reachColor(it.group) })
                 for (g in s.reach) {
                     Row3(
-                        g.group.label, "${g.share}% · ${g.group.note}",
+                        g.group.label, "${app.trackit.core.format.Share.text(g.amount.paise, s.reach.sumOf { it.amount.paise })} · ${g.group.note}",
                         lead = { Box(Modifier.size(12.dp).clip(CircleShape).background(reachColor(g.group))) },
                         onClick = { group = if (group == g.group) null else g.group },
                     ) {
@@ -323,7 +323,7 @@ fun WealthDetailScreen(s: WealthDetailState, go: (String) -> Unit, back: () -> U
         RowsCard(Modifier.testTag("wd_all")) {
             for ((i, t) in s.types.withIndex()) {
                 if (i > 0) Hairline()
-                Row3(t.type, "${t.share}%", lead = { Tile(holdingIcon(t.type), holdingColor(t.type)) }) {
+                Row3(t.type, t.pct, lead = { Tile(holdingIcon(t.type), holdingColor(t.type)) }) {
                     Text(m(t.amount), style = T.amount, color = Ink.text, maxLines = 1)
                 }
                 Column(Modifier.padding(start = 48.dp)) {
@@ -601,6 +601,7 @@ private fun SourceRow(x: EmergencySource, hidden: Boolean, onToggle: (Boolean) -
         append(x.type)
         if (x.value == null) append(" · no balance yet")
         else if (x.on && x.cap != null && x.cap < x.value) append(" · ${moneyText(x.cap, hidden)} of ${moneyText(x.value, hidden)}")
+        if (x.goalsHere.paise > 0) append(" · ${moneyText(x.goalsHere, hidden)} for goals")
     }
     Row(Modifier.fillMaxWidth().testTag("em_src_${if (x.holding) "h" else "a"}${x.id}"), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
@@ -622,8 +623,17 @@ private fun PartDialog(x: EmergencySource, onSave: (Money?) -> Unit, onDismiss: 
         Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.surfaceRaised).padding(20.dp).testTag("em_part_dialog"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Emergency part of ${x.name}", style = T.titleS, color = Ink.text)
             Text(x.value?.let { "Worth ${Rupees.format(it)} now. Leave empty to count all of it." } ?: "No balance yet. Leave empty to count all of it.", style = T.label, color = Ink.textSecondary)
+            // R13-2: emergency money and goals share one split, so the emergency part can be no more than goals leave free.
+            val free = x.value?.let { Money((it.paise - x.goalsHere.paise).coerceAtLeast(0)) }
+            if (x.goalsHere.paise > 0) Text(
+                "${Rupees.format(x.goalsHere)} of it is set aside for goals, so up to ${free?.let { Rupees.format(it) } ?: "the rest"} can count.",
+                style = T.small, color = Ink.textMuted, modifier = Modifier.testTag("em_part_goals"),
+            )
             InkField(text, { text = IndianGrouping.clean(it) }, "Amount in ₹", Modifier.testTag("em_part_amount"), keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            PrimaryButton("Save", { onSave(Money.parsePositive(text)) }, Modifier.testTag("em_part_save"))
+            val want = Money.parsePositive(text)
+            val tooMuch = want != null && free != null && want > free
+            if (tooMuch) Text("Only ${Rupees.format(free!!)} is free here once goals are counted.", style = T.label, color = Ink.warning, modifier = Modifier.testTag("em_part_error"))
+            PrimaryButton("Save", { onSave(want) }, Modifier.testTag("em_part_save"), enabled = !tooMuch)
         }
     }
 }

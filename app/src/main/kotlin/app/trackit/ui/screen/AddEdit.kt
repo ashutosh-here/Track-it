@@ -4,6 +4,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import app.trackit.ui.component.*
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,6 +59,9 @@ import app.trackit.ui.component.CategoryIcon
 import app.trackit.ui.component.BankBadge
 import app.trackit.ui.component.bankColor
 import app.trackit.data.categoryUsage
+import app.trackit.data.goalOfSpend
+import app.trackit.data.linkSpend
+import app.trackit.data.unlinkSpend
 import app.trackit.data.lastAccount
 import app.trackit.data.incomeAccount
 import app.trackit.data.isBankAccount
@@ -342,6 +346,22 @@ class AddVm(private val repo: Repo, private val bus: Bus, type: String, id: Long
         if (gone != null) bus.say("Transaction deleted") { repo.restoreTxn(gone) }
         done.value = true
     } }
+
+    // R13-4b: a saved spend can count toward a goal. Linking marks the goal Used; unlinking puts the spend back in the plan.
+    private val txnId = id
+    val goalOf = MutableStateFlow<app.trackit.data.GoalEntity?>(null)
+    val goalChoices = MutableStateFlow<List<app.trackit.data.GoalEntity>>(emptyList())
+    init {
+        if (txnId != 0L) viewModelScope.launch {
+            goalOf.value = repo.goalOfSpend(txnId)
+            goalChoices.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.db.goals().all() }
+        }
+    }
+    fun linkGoal(goalId: Long?) { viewModelScope.launch {
+        repo.unlinkSpend(txnId)
+        if (goalId != null) repo.linkSpend(txnId, goalId)?.let { bus.say(it) }
+        goalOf.value = repo.goalOfSpend(txnId)
+    } }
 }
 
 @Composable
@@ -361,6 +381,7 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
     var pickAccount by rememberSaveable { mutableStateOf(0) }
     var addAccount by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var pickGoal by remember { mutableStateOf(false) }
     var pickCategory by remember { mutableStateOf(false) }
     var editNote by remember { mutableStateOf(false) }
     var repeatSheet by remember { mutableStateOf(false) }
@@ -466,6 +487,17 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
                 Hairline()
                 ToggleRow3("Count in my budget", "Turn off for one-off costs", f.countsInCap, vm::setCounts)
             }
+            // R13-4b: counts toward a goal, so what the goal set aside is kept out of the monthly plan.
+            if (f.type == TxnType.EXPENSE && s.isEdit) {
+                val linked by vm.goalOf.collectAsStateWithLifecycle()
+                Hairline()
+                Box(Modifier.testTag("txn_goal")) {
+                    Row3(
+                        "Counts toward a goal", linked?.name ?: "No",
+                        lead = { Tile("gift", Ink.wealth) }, onClick = { pickGoal = true },
+                    ) { Chev() }
+                }
+            }
         }
         if (f.source == TxnSource.SMS) {
             // R10-18: the words of the bank message this came from, with its sender and time.
@@ -505,6 +537,14 @@ fun AddScreen(s: AddState, vm: AddVm, back: () -> Unit, go: (String) -> Unit) {
     if (addAccount) AddAccountDialog(onDismiss = { addAccount = false }) { n, k, l -> vm.addAccount(n, k, l); addAccount = false }
     if (editNote) TextDialog("Note", f.note, "Optional", { vm.setNote(it); editNote = false }) { editNote = false }
     if (repeatSheet) RepeatSheet(f.rep ?: RepeatSpec(start = f.at.toLocalDate(), time = f.at.toLocalTime().withSecond(0).withNano(0)), vm::setRep) { repeatSheet = false }
+    if (pickGoal) {
+        val goals by vm.goalChoices.collectAsStateWithLifecycle()
+        PickerDialog(
+            "Counts toward which goal", listOf<app.trackit.data.GoalEntity?>(null) + goals,
+            { g -> g?.let { it.name + if (it.usedAt == null) " (marks it as used)" else "" } ?: "No goal" },
+            { g -> vm.linkGoal(g?.id); pickGoal = false }, { pickGoal = false },
+        )
+    }
     if (confirmDelete) ConfirmDialog("Delete this transaction?", "You can undo this for a few seconds.", "Delete", { confirmDelete = false; vm.delete() }, { confirmDelete = false }, danger = true)
 }
 

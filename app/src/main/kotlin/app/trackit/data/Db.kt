@@ -12,8 +12,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlanMonthEntity::class, RecurringEntity::class, RecurringTagEntity::class,
         AssetTypeEntity::class, HoldingEntity::class, HoldingValueEntity::class, SettingEntity::class, LinkRuleEntity::class,
         NetWorthSnapshotEntity::class, WealthPostingEntity::class, GoalEntity::class, GoalStepEntity::class,
+        GoalSourceEntity::class, GoalLineEntity::class, GoalSpendEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class TrackitDb : RoomDatabase() {
@@ -32,6 +33,48 @@ abstract class TrackitDb : RoomDatabase() {
     abstract fun goals(): GoalDao
 
     companion object {
+        /**
+         * Round 13 (R13-1, R13-3, R13-4, R13-6): goals take parts of several places, set aside on several lines, and
+         * can be used. Only adds; nothing is dropped. [MIGRATION_6_7_DATA] moves each goal's single place and
+         * repeating amount into the new tables; it also runs after restoring an older backup (R13-8a).
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `txn` ADD COLUMN `goalCoverPaise` INTEGER")
+                db.execSQL("ALTER TABLE `holding` ADD COLUMN `expectBp` INTEGER")
+                db.execSQL("ALTER TABLE `goal` ADD COLUMN `usedAt` INTEGER")
+                db.execSQL("ALTER TABLE `goal` ADD COLUMN `usedSavedPaise` INTEGER")
+                db.execSQL("ALTER TABLE `goal_step` ADD COLUMN `holding` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `goal_step` ADD COLUMN `sourceId` INTEGER")
+                db.execSQL("ALTER TABLE `goal_step` ADD COLUMN `lineId` INTEGER")
+                db.execSQL("DROP INDEX IF EXISTS `index_goal_step_goalId_due`")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_goal_step_goalId_lineId_due` ON `goal_step` (`goalId`, `lineId`, `due`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `goal_source` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `holding` INTEGER NOT NULL, `sourceId` INTEGER NOT NULL, `percentBp` INTEGER, FOREIGN KEY(`goalId`) REFERENCES `goal`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_source_goalId` ON `goal_source` (`goalId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `goal_line` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `amountPaise` INTEGER NOT NULL, `unit` TEXT NOT NULL, `step` INTEGER NOT NULL, `dayOfMonth` INTEGER NOT NULL, `startDate` TEXT, `fromSalary` INTEGER NOT NULL, `holding` INTEGER NOT NULL, `sourceId` INTEGER, FOREIGN KEY(`goalId`) REFERENCES `goal`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_line_goalId` ON `goal_line` (`goalId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `goal_spend` (`goalId` INTEGER NOT NULL, `txnId` INTEGER NOT NULL, PRIMARY KEY(`goalId`, `txnId`), FOREIGN KEY(`goalId`) REFERENCES `goal`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`txnId`) REFERENCES `txn`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_spend_txnId` ON `goal_spend` (`txnId`)")
+                MIGRATION_6_7_DATA.forEach(db::execSQL)
+            }
+        }
+
+        /** Moves round 10 goals into the round 13 tables. Safe to run twice: it only fills what is missing. */
+        val MIGRATION_6_7_DATA = listOf(
+            // The one place a goal sat in becomes its first source.
+            "INSERT INTO `goal_source` (`goalId`, `holding`, `sourceId`, `percentBp`) SELECT g.`id`, g.`holding`, g.`sourceId`, NULL FROM `goal` g " +
+                "WHERE g.`sourceId` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `goal_source` s WHERE s.`goalId` = g.`id`)",
+            // What it set aside sat in that place.
+            "UPDATE `goal_step` SET `holding` = (SELECT g.`holding` FROM `goal` g WHERE g.`id` = `goal_step`.`goalId`), " +
+                "`sourceId` = (SELECT g.`sourceId` FROM `goal` g WHERE g.`id` = `goal_step`.`goalId`) WHERE `sourceId` IS NULL AND `lineId` IS NULL",
+            // Its repeating amount becomes its first set-aside line, from the same place.
+            "INSERT INTO `goal_line` (`goalId`, `amountPaise`, `unit`, `step`, `dayOfMonth`, `startDate`, `fromSalary`, `holding`, `sourceId`) " +
+                "SELECT g.`id`, g.`repeatPaise`, g.`unit`, g.`step`, g.`dayOfMonth`, g.`startDate`, 0, g.`holding`, g.`sourceId` FROM `goal` g " +
+                "WHERE g.`repeatPaise` > 0 AND NOT EXISTS (SELECT 1 FROM `goal_line` l WHERE l.`goalId` = g.`id`)",
+            // Steps that line already posted keep counting, once.
+            "UPDATE `goal_step` SET `lineId` = (SELECT MIN(l.`id`) FROM `goal_line` l WHERE l.`goalId` = `goal_step`.`goalId`) WHERE `kind` = 'REPEAT' AND `lineId` IS NULL",
+        )
+
         /** Round 10 (R10-6..R10-11): goals. Only adds; nothing is dropped. */
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {

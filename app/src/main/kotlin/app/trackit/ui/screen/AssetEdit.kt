@@ -114,6 +114,8 @@ data class AssetForm(
     /** R7-2, R7-3: start, tenure and maturity, kept in step. */
     val plan: TenurePlan = TenurePlan(null, null, null),
     val rate: String = "",
+    /** R13-6: his own estimate of the yearly return, for projections only. */
+    val expect: String = "",
     val reachable: Boolean = false,
     /** Part counted as emergency money; empty means all of it (R7-14). */
     val emergencyAmount: String = "",
@@ -128,6 +130,7 @@ data class AssetForm(
     val worthMoney: Money? get() = Money.parse(worth)
     val sipMoney: Money? get() = Money.parsePositive(sipAmount)
     val rateBp: Int? get() = rate.toBigDecimalOrNull()?.movePointRight(2)?.toInt()?.takeIf { it > 0 }
+    val expectBp: Int? get() = expect.toBigDecimalOrNull()?.movePointRight(2)?.toInt()?.takeIf { it in -9_999..99_999 && it != 0 }
     val maturity: LocalDate? get() = plan.maturity
     val unit: String get() = if (often == Often.CUSTOM) customUnit else often.unit
     val step: Int get() = if (often == Often.CUSTOM) customStep else often.step
@@ -189,6 +192,7 @@ class AssetEditVm(val repo: Repo, private val bus: Bus, id: Long, typeId: Long) 
                     invested = plain(Money(h.investedPaise)), worth = last?.let(::plain) ?: "",
                     units = h.units ?: "", plan = h.plan(),
                     rate = h.rateBp?.let { BigDecimal(it).movePointLeft(2).stripTrailingZeros().toPlainString() } ?: "",
+                    expect = h.expectBp?.let { BigDecimal(it).movePointLeft(2).stripTrailingZeros().toPlainString() } ?: "",
                     reachable = h.reachable, emergencyAmount = h.emergencyPaise?.let { plain(Money(it)) } ?: "", reachDays = h.liquidityDays,
                     notes = h.notes, original = h, originalSip = sip, lastWorth = last,
                 )
@@ -224,7 +228,7 @@ class AssetEditVm(val repo: Repo, private val bus: Bus, id: Long, typeId: Long) 
             val p = f.plan
             val h = (f.original ?: HoldingEntity(assetTypeId = t.id, name = "", investedPaise = 0)).copy(
                 name = f.name.trim(), investedPaise = f.investedMoney.paise,
-                units = f.units.trim().ifBlank { null }, maturityDate = p.maturity?.toString(), rateBp = f.rateBp,
+                units = f.units.trim().ifBlank { null }, maturityDate = p.maturity?.toString(), rateBp = f.rateBp, expectBp = f.expectBp,
                 reachable = f.reachable, notes = f.notes.trim(),
                 startDate = p.start?.toString(), tenureMonths = p.months, atMaturity = if (p.maturity == null) AtMaturity.NONE.name else p.at.name,
                 reinvestMonths = p.reinvestMonths, maturityAccountId = p.toAccountId,
@@ -343,6 +347,16 @@ fun AssetEditScreen(s: AssetEditState, vm: AssetEditVm, back: () -> Unit) {
             CapsLabel("Interest rate")
             InkField(f.rate, { r -> vm.update { it.copy(rate = IndianGrouping.clean(r)) } }, "% a year", keyboard = money)
         }
+        // R13-6: every type can carry his own estimate of the yearly return. It is used only for projections.
+        CapsLabel("Expected return (your estimate)")
+        InkField(f.expect, { r -> vm.update { it.copy(expect = r.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' }) } }, "% a year, optional", Modifier.testTag("asset_expect"), keyboard = money)
+        val base = f.worthMoney ?: f.investedMoney
+        val proj = if (base.paise > 0) WealthMath.project(base, f.expectBp, 5) else null
+        Text(
+            if (proj != null) "If it grows ${f.expect}% a year, about ${Rupees.format(proj)} in 5 years. This is only your estimate; it never changes the value or your net worth."
+            else "Optional. Used only to show where it could be in a few years, never to change its value." + if (s.has("rate")) " The interest rate above is what the deposit pays." else "",
+            style = T.small, color = if (proj != null) Ink.wealth else Ink.textMuted, modifier = Modifier.testTag("asset_expect_note"),
+        )
         // R7-2, R7-3, R7-4: any holding can run for a set term, and the term says what happens at the end.
         CapsLabel("Term")
         InkCard(padding = PaddingValues(0.dp), modifier = Modifier.testTag("asset_term")) {

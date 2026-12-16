@@ -74,6 +74,9 @@ object RestoreFix {
         "asset_type" -> "wealth types"
         "goal" -> "goals"
         "goal_step" -> "goal savings"
+        "goal_source" -> "goal places"
+        "goal_line" -> "goal set-asides"
+        "goal_spend" -> "goal spends"
         else -> table.replace('_', ' ')
     }
 }

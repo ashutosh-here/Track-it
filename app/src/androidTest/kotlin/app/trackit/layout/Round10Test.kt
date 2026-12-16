@@ -462,7 +462,7 @@ class Round10Test {
 
         // R10-13: the pie.
         val desc = descOf("wd_donut")
-        val firstShare = Regex("(\\d+)%").find(desc)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val firstShare = Regex("([\\d.]+)%").find(desc)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
         val ang = Math.toRadians(firstShare * 3.6 / 2)
         val rFrac = 0.40f
         val fx = 0.5f + (rFrac * kotlin.math.sin(ang)).toFloat(); val fy = 0.5f - (rFrac * kotlin.math.cos(ang)).toFloat()
@@ -484,7 +484,7 @@ class Round10Test {
         // R10-14: one base on the list and the detail, and both say so.
         val items = io { c.repo.wealthItems() }
         val base = items.sumOf { it.value.paise }
-        val fdShare = Math.round(items.filter { it.type == "Fixed deposit" }.sumOf { it.value.paise } * 100.0 / base).toInt()
+        val fdShare = app.trackit.core.format.Share.text(items.filter { it.type == "Fixed deposit" }.sumOf { it.value.paise }, base).removeSuffix("%")
         val detail = textOf("wd_type_Fixed deposit").orEmpty()
         val baseSays = (textOf("wd_base") ?: "").contains("all your wealth")
         show(Routes.WEALTH); waitTag("investment_rows", 8_000)

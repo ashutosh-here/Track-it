@@ -149,7 +149,7 @@ private fun Line(l: BreakLine) {
             Dot(l.color, 10.dp)
             Column(Modifier.weight(1f)) {
                 Text(l.name, style = T.bodyM, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${l.count} ${if (l.count == 1) "payment" else "payments"} · ${(l.share * 100).toInt()}%", style = T.label, color = Ink.textMuted)
+                Text("${l.count} ${if (l.count == 1) "payment" else "payments"} · ${app.trackit.core.format.Share.text(l.share * 100)}", style = T.label, color = Ink.textMuted)
             }
             Amount(l.amount, T.amountS)
         }

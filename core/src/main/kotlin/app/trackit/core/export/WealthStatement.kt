@@ -67,8 +67,8 @@ data class WealthText(
                 if (w.owed.paise > 0) add("Card dues" to Rupees.format(w.owed))
                 add("Emergency money" to Rupees.format(w.emergency))
             },
-            types = w.byType.map { WealthShareRow(it.label, "${it.pct}%", Rupees.format(it.amount), if (w.total.paise > 0) it.amount.paise.toDouble() / w.total.paise else 0.0, it.count) },
-            reach = w.byReach.map { WealthShareRow(it.label, "${it.pct}%", Rupees.format(it.amount), if (w.total.paise > 0) it.amount.paise.toDouble() / w.total.paise else 0.0, it.count) },
+            types = w.byType.map { WealthShareRow(it.label, app.trackit.core.format.Share.text(it.amount.paise, w.total.paise), Rupees.format(it.amount), if (w.total.paise > 0) it.amount.paise.toDouble() / w.total.paise else 0.0, it.count) },
+            reach = w.byReach.map { WealthShareRow(it.label, app.trackit.core.format.Share.text(it.amount.paise, w.total.paise), Rupees.format(it.amount), if (w.total.paise > 0) it.amount.paise.toDouble() / w.total.paise else 0.0, it.count) },
             rows = w.lines.map { l ->
                 listOf(
                     l.name, l.type, Liquidity.label(l.days, l.penalty),

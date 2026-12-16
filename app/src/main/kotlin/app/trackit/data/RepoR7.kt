@@ -157,11 +157,30 @@ data class EmergencySource(
     val cap: Money?,
     /** R10-2: how soon it can be used. Bank accounts, the wallet and cash are ready now. */
     val reach: app.trackit.core.wealth.Reach = app.trackit.core.wealth.Reach.READY_NOW,
+    /** R13-2: what goals have set aside here. Emergency money never counts the same rupee. */
+    val goalsHere: Money = Money.ZERO,
 ) {
-    val counted: Money get() = if (!on || value == null) Money.ZERO else cap?.let { if (it < value) it else value } ?: value
+    /**
+     * R13-2a: "all of it" is what goals here have not set aside; a rupee amount is counted up to what is left after the
+     * goals. With no goal here this is the same as before round 13.
+     */
+    val counted: Money get() {
+        if (!on || value == null) return Money.ZERO
+        val room = Money((value.paise - goalsHere.paise.coerceAtLeast(0)).coerceAtLeast(0))
+        return cap?.let { if (it < room) it else room } ?: room
+    }
+    val claims: app.trackit.core.wealth.PlaceClaims get() = app.trackit.core.wealth.PlaceClaims(value ?: Money.ZERO, on, cap)
 }
 
+/** R13-2: every place with emergency settings, and what goals have set aside in each. */
 fun Repo.emergencySourcesNow(ledger: app.trackit.core.ledger.Ledger? = null): List<EmergencySource> {
+    val raw = emergencySourcesRawNow(ledger)
+    val claims = goalClaimsNow(raw.associate { placeKey(it.holding, it.id) to it.value })
+    return raw.map { s -> s.copy(goalsHere = Money(claims[placeKey(s.holding, s.id)].orEmpty().values.sumOf { it.paise })) }
+        .sortedWith(compareByDescending<EmergencySource> { it.on }.thenByDescending { it.counted.paise }.thenByDescending { it.value?.paise ?: -1L })
+}
+
+fun Repo.emergencySourcesRawNow(ledger: app.trackit.core.ledger.Ledger? = null): List<EmergencySource> {
     val cash = cashId()
     val l = ledger ?: ledgerNow()
     val out = ArrayList<EmergencySource>()
@@ -181,15 +200,21 @@ fun Repo.emergencySourcesNow(ledger: app.trackit.core.ledger.Ledger? = null): Li
             app.trackit.core.wealth.Reach.of(h.reachDays(tn), Liquidity.penalty(tn)),
         )
     }
-    return out.sortedWith(compareByDescending<EmergencySource> { it.on }.thenByDescending { it.counted.paise }.thenByDescending { it.value?.paise ?: -1L })
+    return out
 }
 
 suspend fun Repo.emergencySources(): List<EmergencySource> = r7io { emergencySourcesNow() }
 
 /** Switches one account or holding on or off as emergency money, and sets the part counted (null: all of it). */
-suspend fun Repo.setEmergency(holding: Boolean, id: Long, on: Boolean, cap: Money?) = r7io {
+suspend fun Repo.setEmergency(holding: Boolean, id: Long, on: Boolean, cap: Money?): Boolean = r7io {
+    // R13-2c: a rupee amount can be no more than what goals here leave free.
+    if (on && cap != null) {
+        val s = emergencySourcesNow().firstOrNull { it.holding == holding && it.id == id }
+        if (s?.value != null && cap.paise > (s.value.paise - s.goalsHere.paise).coerceAtLeast(0)) return@r7io false
+    }
     if (holding) db.wealth().holding(id)?.let { db.wealth().updateHolding(it.copy(reachable = on, emergencyPaise = cap?.paise)) }
     else db.accounts().get(id)?.let { db.accounts().update(it.copy(emergency = on, emergencyPaise = cap?.paise)) }
+    true
 }
 
 /**

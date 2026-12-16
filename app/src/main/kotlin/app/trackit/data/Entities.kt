@@ -99,6 +99,8 @@ data class TxnEntity(
     val autoCategorised: Boolean = false,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
+    /** R13-4g: how much of this spend a used goal paid for; that much is kept out of the monthly plan. */
+    val goalCoverPaise: Long? = null,
 )
 
 @Entity(
@@ -276,6 +278,8 @@ data class HoldingEntity(
     val emergencyPaise: Long? = null,
     /** The last maturity already handled, yyyy-MM-dd, so it is never done twice (R7-5). */
     val maturedThrough: String? = null,
+    /** R13-6: the owner's own expected return a year, in basis points (1000 = 10%). Only for projections. */
+    val expectBp: Int? = null,
 )
 
 /** One instalment of a repeating investment (R7-6). Instalments cut from salary have no transaction, only this row. */
@@ -341,13 +345,16 @@ data class GoalEntity(
     val reachedTold: Boolean = false,
     val note: String = "",
     val createdAt: Long = 0,
+    /** R13-4: when the goal was marked Used, and what it had set aside then. */
+    val usedAt: Long? = null,
+    val usedSavedPaise: Long? = null,
 )
 
 /** One change to what a goal has set aside: the opening amount, a repeating step on [due], or one by hand. */
 @Entity(
     tableName = "goal_step",
     foreignKeys = [ForeignKey(GoalEntity::class, ["id"], ["goalId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index(value = ["goalId", "due"], unique = true)],
+    indices = [Index(value = ["goalId", "lineId", "due"], unique = true)],
 )
 data class GoalStepEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -357,4 +364,57 @@ data class GoalStepEntity(
     /** START, REPEAT or HAND. */
     val kind: String,
     val due: String? = null,
+    /** R13-1: the place this amount is set aside in: a holding ([holding] true) or an account. Null: not tied to one. */
+    @ColumnInfo(defaultValue = "0") val holding: Boolean = false,
+    val sourceId: Long? = null,
+    /** R13-3: the set-aside line that posted it. */
+    val lineId: Long? = null,
 )
+
+/** R13-1: a place a goal takes money from. [percentBp] makes its part a share of the value; amounts come from steps. */
+@Entity(
+    tableName = "goal_source",
+    foreignKeys = [ForeignKey(GoalEntity::class, ["id"], ["goalId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("goalId")],
+)
+data class GoalSourceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val holding: Boolean,
+    val sourceId: Long,
+    val percentBp: Int? = null,
+)
+
+/**
+ * R13-3: one regular set-aside for a goal: an amount on a schedule, from salary (lands in the salary account) or from a
+ * bank or holding. A marker only: no money moves.
+ */
+@Entity(
+    tableName = "goal_line",
+    foreignKeys = [ForeignKey(GoalEntity::class, ["id"], ["goalId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("goalId")],
+)
+data class GoalLineEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val amountPaise: Long,
+    val unit: String = "MONTH",
+    val step: Int = 1,
+    val dayOfMonth: Int = 1,
+    val startDate: String? = null,
+    val fromSalary: Boolean = false,
+    val holding: Boolean = false,
+    val sourceId: Long? = null,
+)
+
+/** R13-4: a spend that paid for a used goal. */
+@Entity(
+    tableName = "goal_spend",
+    primaryKeys = ["goalId", "txnId"],
+    foreignKeys = [
+        ForeignKey(GoalEntity::class, ["id"], ["goalId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(TxnEntity::class, ["id"], ["txnId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("txnId")],
+)
+data class GoalSpendEntity(val goalId: Long, val txnId: Long)

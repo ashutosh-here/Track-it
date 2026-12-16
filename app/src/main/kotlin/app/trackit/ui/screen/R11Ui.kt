@@ -45,33 +45,33 @@ fun skipText(w: SkipWindow): String = if (w.start == w.end) w.start.format(skipD
  * posts on a due date inside the window, and it carries on after. Each window shows here and can be removed.
  */
 @Composable
-fun SkipEditor(repo: Repo, key: String, today: LocalDate, what: String = "instalments") {
+fun SkipEditor(repo: Repo, key: String, today: LocalDate, what: String = "instalments", tagPrefix: String = "", caption: String = "Skip for a while") {
     val scope = rememberCoroutineScope()
     var list by remember(key) { mutableStateOf<List<SkipWindow>>(emptyList()) }
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(key, tick) { list = repo.skips(key) }
     var start by remember { mutableStateOf<LocalDate?>(null) }
     var pickStart by remember { mutableStateOf(false) }
-    Caption("Skip for a while")
-    RowsCard(Modifier.testTag("skip_card")) {
+    Caption(caption)
+    RowsCard(Modifier.testTag(tagPrefix + "skip_card")) {
         Column {
             if (list.isEmpty()) Text("Nothing skipped. Pick a start and an end date to pause these $what.", style = T.small, color = Ink.textMuted, modifier = Modifier.padding(vertical = 12.dp))
             for ((i, w) in list.withIndex()) {
                 if (i > 0) Hairline()
-                Box(Modifier.testTag("skip_row")) {
+                Box(Modifier.testTag(tagPrefix + "skip_row")) {
                     Row3(skipText(w), if (w.end.isBefore(today)) "Past" else if (today in w) "Skipping now" else "Coming up") {
                         Text(
                             "Remove", style = T.labelM, color = Ink.warning,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) {
                                 scope.launch { repo.removeSkip(key, w); tick++ }
-                            }.padding(8.dp).testTag("skip_remove"),
+                            }.padding(8.dp).testTag(tagPrefix + "skip_remove"),
                         )
                     }
                 }
             }
         }
     }
-    SecondaryButton("Skip a time", { pickStart = true }, Modifier.testTag("skip_add"))
+    SecondaryButton("Skip a time", { pickStart = true }, Modifier.testTag(tagPrefix + "skip_add"))
     if (pickStart) DatePick(today, { d -> start = d; pickStart = false }, { pickStart = false }, "Skip from")
     start?.let { s0 ->
         DatePick(s0.plusMonths(1).minusDays(1), { e ->

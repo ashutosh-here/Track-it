@@ -80,7 +80,7 @@ fun MixLegend(parts: List<Slice>, percent: Boolean, tag: String) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(p.color))
                 Spacer(Modifier.width(5.dp))
-                Text(if (percent) "${p.name} ${(p.paise * 100 / total)}%" else p.name, style = T.small, color = Ink.textSecondary, maxLines = 1)
+                Text(if (percent) "${p.name} ${app.trackit.core.format.Share.text(p.paise, total)}" else p.name, style = T.small, color = Ink.textSecondary, maxLines = 1)
             }
         }
     }

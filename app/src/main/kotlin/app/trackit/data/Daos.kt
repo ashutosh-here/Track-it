@@ -303,4 +303,34 @@ interface GoalDao {
     @Query("SELECT * FROM goal_step WHERE goalId = :goalId ORDER BY date, id") fun stepsOf(goalId: Long): List<GoalStepEntity>
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) fun addStep(s: GoalStepEntity): Long
     @Query("DELETE FROM goal_step WHERE goalId = :goalId") fun deleteSteps(goalId: Long)
+
+    // R13-1, R13-3, R13-4
+    @Query("SELECT * FROM goal_source ORDER BY goalId, id") fun sources(): List<GoalSourceEntity>
+    @Query("SELECT * FROM goal_source ORDER BY goalId, id") fun observeSources(): Flow<List<GoalSourceEntity>>
+    @Query("SELECT * FROM goal_source WHERE goalId = :goalId ORDER BY id") fun sourcesOf(goalId: Long): List<GoalSourceEntity>
+    @Insert fun addSource(s: GoalSourceEntity): Long
+    @Update fun updateSource(s: GoalSourceEntity)
+    @Query("DELETE FROM goal_source WHERE id = :id") fun deleteSource(id: Long)
+    @Query("SELECT * FROM goal_line ORDER BY goalId, id") fun lines(): List<GoalLineEntity>
+    @Query("SELECT * FROM goal_line ORDER BY goalId, id") fun observeLines(): Flow<List<GoalLineEntity>>
+    @Query("SELECT * FROM goal_line WHERE goalId = :goalId ORDER BY id") fun linesOf(goalId: Long): List<GoalLineEntity>
+    @Insert fun addLine(l: GoalLineEntity): Long
+    @Update fun updateLine(l: GoalLineEntity)
+    @Query("DELETE FROM goal_line WHERE id = :id") fun deleteLine(id: Long)
+    @Query("SELECT * FROM goal_spend") fun spends(): List<GoalSpendEntity>
+    @Query("SELECT * FROM goal_spend") fun observeSpends(): Flow<List<GoalSpendEntity>>
+    @Query("SELECT * FROM goal_spend WHERE goalId = :goalId") fun spendsOf(goalId: Long): List<GoalSpendEntity>
+    @Query("SELECT * FROM goal_spend WHERE txnId = :txnId") fun spendOfTxn(txnId: Long): List<GoalSpendEntity>
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) fun link(s: GoalSpendEntity)
+    @Query("DELETE FROM goal_spend WHERE txnId = :txnId") fun unlinkTxn(txnId: Long)
+    @Query("DELETE FROM goal_spend WHERE goalId = :goalId AND txnId = :txnId") fun unlink(goalId: Long, txnId: Long)
+    @Query("DELETE FROM goal_source WHERE goalId = :goalId") fun deleteSourcesOf(goalId: Long)
+    @Query("DELETE FROM goal_line WHERE goalId = :goalId") fun deleteLinesOf(goalId: Long)
+    @Query("DELETE FROM goal_spend WHERE goalId = :goalId") fun deleteSpendsOf(goalId: Long)
+    /** A deleted set-aside line's steps stay, but no longer count as posted for a later line with the same id. */
+    @Query("UPDATE goal_step SET lineId = NULL WHERE lineId = :lineId") fun clearLine(lineId: Long)
+    @Query("UPDATE goal_step SET holding = :nh, sourceId = :ns WHERE goalId = :goalId AND holding = :oh AND sourceId = :os")
+    fun moveSteps(goalId: Long, oh: Boolean, os: Long, nh: Boolean, ns: Long?)
+    @Query("UPDATE goal_step SET holding = :nh, sourceId = :ns WHERE goalId = :goalId AND sourceId IS NULL")
+    fun placeUnplaced(goalId: Long, nh: Boolean, ns: Long)
 }

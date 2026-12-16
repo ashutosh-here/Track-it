@@ -341,7 +341,7 @@ private fun VLine() = androidx.compose.foundation.layout.Box(Modifier.width(1.dp
 /** A category, tag or account in one row: square icon, name and count, amount and share (R3-27). */
 @Composable
 fun BreakRow3(l: SpendLine, hidden: Boolean, total: Money, onClick: () -> Unit) {
-    val pct = if (total.paise > 0) (l.amount.paise * 100 / total.paise) else 0
+    val pct = app.trackit.core.format.Share.text(l.amount.paise, total.paise)
     val sub = buildString {
         append(if (l.count == 1) "1 spend" else "${l.count} spends")
         when {
@@ -353,8 +353,8 @@ fun BreakRow3(l: SpendLine, hidden: Boolean, total: Money, onClick: () -> Unit) 
     val over = l.budget != null && !l.fixed && l.amount.paise > l.budget.paise
     Row3(l.name, sub, lead = { if (l.bank != null) BankBadge(l.bank, l.color, 36.dp) else Tile(l.icon, l.color) }, onClick = onClick, subColor = if (over) Ink.warning else Ink.textMuted) {
         Column(horizontalAlignment = Alignment.End) {
-            Text(if (hidden) "$pct%" else Rupees.format(l.amount), style = T.amountS, color = Ink.text, maxLines = 1)
-            if (!hidden) Text("$pct%", style = T.small, color = Ink.textMuted, maxLines = 1)
+            Text(if (hidden) pct else Rupees.format(l.amount), style = T.amountS, color = Ink.text, maxLines = 1)
+            if (!hidden) Text(pct, style = T.small, color = Ink.textMuted, maxLines = 1)
         }
     }
 }

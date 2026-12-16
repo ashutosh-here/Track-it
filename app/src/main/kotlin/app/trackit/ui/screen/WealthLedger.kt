@@ -35,6 +35,9 @@ import app.trackit.ui.theme.T
 import java.time.LocalDate
 
 /** What each kind of change is called in the ledger (R11-8b). */
+/** R13-4f: money taken out of a holding (for a used goal, say) reads as taken out, not as a negative "Put in". */
+fun whyLabel(w: Why, paise: Long): String = if (w == Why.PUT_IN && paise < 0) "Taken out" else whyLabel(w)
+
 fun whyLabel(w: Why): String = when (w) {
     Why.SALARY -> "Salary"
     Why.INCOME -> "Income"
@@ -91,7 +94,7 @@ fun LedgerSection(v: LedgerView, hidden: Boolean, periodText: String, open: (Lin
             Hairline()
             val date = Fmt.date(java.time.Instant.ofEpochMilli(l.atMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), LocalDate.now())
             Row3(
-                l.label.ifBlank { whyLabel(l.why) }, "${whyLabel(l.why)} · ${l.bookName} · $date",
+                l.label.ifBlank { whyLabel(l.why, l.paise) }, "${whyLabel(l.why, l.paise)} · ${l.bookName} · $date",
                 lead = { Tile(whyIcon(l.why), if (l.paise < 0) Ink.spend else Ink.wealth) },
                 onClick = if (l.txnId != null || l.holdingId != null || l.accountId != null) ({ open(l) }) else null,
             ) {

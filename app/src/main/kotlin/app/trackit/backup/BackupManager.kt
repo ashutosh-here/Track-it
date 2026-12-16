@@ -181,6 +181,8 @@ class BackupManager(private val ctx: Context, private val c: AppContainer) {
         val issues = DbSnapshot.load(sdb, opened.snapshot)
         // R7-7: a backup from before round 7 has no "Paid from"; payroll items start as cut from salary, as on update.
         if (fromSchema in 1..4) runCatching { app.trackit.data.TrackitDb.MIGRATION_4_5_PAYROLL.let(sdb::execSQL) }
+        // R13-8a: a backup from before round 13 has each goal in one place with one repeating amount; move them as on update.
+        if (fromSchema in 1..6) app.trackit.data.TrackitDb.MIGRATION_6_7_DATA.forEach { q -> runCatching { sdb.execSQL(q) } }
         c.db.runInTransaction {
             c.db.settings().all().filter { it.key.startsWith("backup_") }.forEach { c.db.settings().remove(it.key) }
             keep.forEach { c.db.settings().put(it) }

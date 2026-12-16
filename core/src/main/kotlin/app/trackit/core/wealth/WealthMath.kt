@@ -16,6 +16,18 @@ data class GrowthSplit(val start: Money, val end: Money, val putIn: Money, val m
 
 object WealthMath {
     /**
+     * R13-6b: what [value] would be after [years] at the owner's own expected return of [bp] a year (1000 = 10%),
+     * compounded yearly. Only for projections: it never changes a value or net worth.
+     */
+    fun project(value: Money, bp: Int?, years: Int): Money? {
+        if (bp == null || years < 0) return null
+        var v = java.math.BigDecimal(value.paise)
+        val f = java.math.BigDecimal.ONE + java.math.BigDecimal(bp).movePointLeft(4)
+        repeat(years) { v = v.multiply(f) }
+        return Money(v.setScale(0, java.math.RoundingMode.HALF_UP).toLong())
+    }
+
+    /**
      * Money cannot grow before it is put in. When a holding was saved today with what was invested, and
      * older values were then recorded for it (or came from an import), the invested amount belongs at the
      * holding's earliest value, not on the day it was typed in. Without this, Market goes negative by the

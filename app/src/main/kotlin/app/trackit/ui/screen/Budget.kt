@@ -1,6 +1,7 @@
 package app.trackit.ui.screen
 
 import app.trackit.core.model.Money
+import app.trackit.data.planPaise
 import app.trackit.core.model.TxnType
 import app.trackit.data.TxnEntity
 import java.time.LocalDate
@@ -21,7 +22,7 @@ data class BudgetView(val cap: Money?, val spent: Money, val cameIn: Money, val 
             var spent = 0L
             var came = 0L
             for (t in txns) when (t.type) {
-                TxnType.EXPENSE -> if (t.countsInCap) spent += t.amountPaise
+                TxnType.EXPENSE -> if (t.countsInCap) spent += t.planPaise
                 TxnType.REFUND -> spent -= t.amountPaise
                 TxnType.INCOME -> came += t.amountPaise
                 else -> Unit
