@@ -373,3 +373,5 @@ purpose dialog, Goals, one goal and the goal form) and installs on Android 16 (4
 
 Every earlier round's gate (7 to 10), the fresh-install restore, install over 0.1.94 on Android 16 (4 KB and 16 KB
 pages) and the layout check at 411/360 dp × font 1.0/1.3 run again.
+
+**Results (CI run 49676516966, 0.1.106):** round 11 gate 37/37 ids, 39 phone checks, none failing; rounds 7 to 10 gates, restores of 0.1.93 and 0.1.94 backups, installs over the previous build on Android 16 (4 KB and 16 KB) and the layout check all pass. Fixes found on the way: the amount search check searched an amount the visit no longer had (test fixed, app was right); the balance sheet check now waits for its figure; the install check counts only Track-it crashes, not the emulator keyboard's.

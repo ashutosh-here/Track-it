@@ -4,20 +4,20 @@ This file is updated at the end of every round, together with `REQUIREMENTS.md`,
 `TESTING.md` and the screens in `design/`. Anyone (person or agent) picking the work up should
 start here, then read the round's section in each doc.
 
-## Current state (updated 2026-12-15)
+## Current state (updated 2026-12-16)
 
-- **Round:** 10, built and tested on 2026-12-15 (every id passes; table under round 10 below).
+- **Round:** 11, built and tested on 2026-12-15/16 (every id passes; table under round 11 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.94, the round 10 build (CI run 49581789462). Round 9 was 0.1.93, round 8 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
-- **Final results (run 49581789462):** round 10 gate passed, 37 of 37 ids with 48 phone checks and none failing;
-  round 7 (34 ids, 60 checks), round 8 (5 ids, 12 checks) and round 9 (6 ids, 17 checks) gates still pass; every
-  earlier round's emulator tests, the fresh-install restore and the layout check at 411/360 dp × font 1.0/1.3 pass;
-  core tests (218, including 27 round 10 tests) pass; installs on Android 16 (4 KB and 16 KB pages), over the
-  previous build, pass. Database is now version 6 (`app/schemas/.../6.json`).
+  is 0.1.106, the round 11 build (CI run 49676516966). Round 10 was 0.1.94, round 9 0.1.93, round 8 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
+- **Final results (run 49676516966):** round 11 gate passed, 37 of 37 ids with 39 phone checks and none failing;
+  round 7 (34 ids, 60 checks), round 8 (5 ids, 12 checks), round 9 (6 ids, 17 checks) and round 10 (37 ids, 48 checks)
+  gates still pass; every earlier round's emulator tests, the fresh-install restore (0.1.93 and 0.1.94 backups) and the
+  layout check at 411/360 dp × font 1.0/1.3 pass; core tests pass, including the ledger reconciliation property test;
+  installs on Android 16 (4 KB and 16 KB pages), over the previous build, pass. Database stays at version 6.
 - **Branch:** `main` only. No other branches or pull requests.
-- **What to read for round 10:** REQUIREMENTS §22 (R10-*), DESIGN §20, TESTING §15, `docs/round10-ids.txt`,
-  `tools/r7_gate.py --round 10`, screens as built in `design/v10/png`.
+- **What to read for round 11:** REQUIREMENTS §23 (R11-*), DESIGN (ledger and colours), TESTING §16, `docs/round11-ids.txt`,
+  `tools/r7_gate.py --round 11`, screens as built in `design/v11/png`.
 - **What to read for round 9:** REQUIREMENTS §21 (R9-*), DESIGN §19, TESTING §14, `docs/round9-ids.txt`.
 - **What to read for round 8:** REQUIREMENTS §20 (R8-*), DESIGN §18, TESTING §13, `docs/round8-ids.txt`.
 - **What to read for round 7:** REQUIREMENTS §19 (R7-*), DESIGN §17, TESTING §12, `docs/round7-ids.txt`,
