@@ -191,9 +191,10 @@ class Round5Test {
             buildList { while (cur.moveToNext()) add(cur.getString(0)) }
         }
         // This phone's own backup settings (time, folder, status) stay as they were on a restore, so they are not compared.
-        for (t in tables) out["rows.$t"] = db.query(if (t == "setting") "SELECT COUNT(*) FROM `setting` WHERE `key` NOT LIKE 'backup\\_%' ESCAPE '\\'" else "SELECT COUNT(*) FROM `$t`").use { it.moveToFirst(); it.getLong(0).toString() }
+        for (t in tables) out["rows.$t"] = db.query(if (t == "setting") "SELECT COUNT(*) FROM `setting` WHERE `key` NOT LIKE 'backup\\_%' ESCAPE '\\' AND `key` <> 'r14_cards_on'" else "SELECT COUNT(*) FROM `$t`").use { it.moveToFirst(); it.getLong(0).toString() }
         out["sum.txns"] = db.query("SELECT COALESCE(SUM(amountPaise), 0) || '/' || COUNT(DISTINCT payee) FROM txn").use { it.moveToFirst(); it.getString(0) }
-        c.db.settings().all().filter { !it.key.startsWith("backup_") }.forEach { out["set.${it.key}"] = it.value.replace("\n", "\\n").replace("\t", "\\t") }
+        // R14-1g: a restore of a backup without the round 14 mark adds it; the mark is the update's own, not the owner's.
+        c.db.settings().all().filter { !it.key.startsWith("backup_") && it.key != app.trackit.data.Settings.R14_CARDS_ON }.forEach { out["set.${it.key}"] = it.value.replace("\n", "\\n").replace("\t", "\\t") }
         out
     }
 

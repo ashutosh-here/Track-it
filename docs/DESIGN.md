@@ -775,3 +775,24 @@ Additions found while testing round 3 on the virtual phones (13 Dec):
   `goal.usedAt/usedSavedPaise`, `goal_step.holding/sourceId/lineId`, `txn.goalCoverPaise`, `holding.expectBp`. The data
   step gives each goal its old place as a source, its old repeating amount as one line, and its steps their place and
   line. A backup from schema 1 to 6 goes through the same step on restore.
+
+## 24. Round 14 build notes (R14-*)
+
+- **Cards (R14-1):** `LedgerBuild.cardAnchors` gives each card a start (the due typed by hand, else owing nothing at the
+  start of last month, else just before its first entry) and then walks its entries. Whenever bill payments and refunds
+  pass what is owed, it adds a `CARD_PAID` point at zero, which shows in the ledger as "Bill paid was more than the
+  spends recorded". The round 11 rule dropped spends before last month but kept the bills that paid them, so a card
+  could show money owed to the owner. Imports can also leave a bill twice on the card side.
+- **Where history starts (R14-2):** account books (banks, cash, cards) are `flatBefore`: before their first known
+  balance they stay at it, and entries before it are left out of the ledger. Working back from a later balance only
+  works when every outflow was recorded. Investments, SIPs and money sent to people usually aren't, so a year worked
+  back could start far below zero. `Ledger.knownFrom()` is the latest first balance among accounts with activity
+  before it. The period is not cut there, because recorded investment values before it are real history; the Wealth
+  tab says "Bank balances are known from …" under the chart instead. Cutting the period was tried first and dropped:
+  it hid real market moves. Holdings keep the round 11 rule: entered at a value, that value is where they start.
+- **Wealth (R14-1e, 1f):** a "Credit cards · what you owe" section lists each card. Its sheet shows "What you owe on
+  this card now" (`Repo.cardDueNow`, worked out even when the card is not counted), takes a typed due, and has the
+  count switch. It has no emergency or salary switch.
+- **Update and restore (R14-1g, R14-3):** `Repo.round14Once` brings every card that isn't archived into net worth and
+  sets `r14_cards_on`. It runs at app start and after a restore. A backup made before round 14 has no mark, so it runs
+  there too. No schema change: the database stays at version 7.

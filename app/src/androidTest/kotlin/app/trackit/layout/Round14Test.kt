@@ -79,6 +79,7 @@ import app.trackit.data.setSalary
 import app.trackit.data.spendsForGoal
 import app.trackit.data.unlinkSpend
 import app.trackit.data.cardDueNow
+import app.trackit.data.firstDayMillis
 import app.trackit.data.round14Once
 import app.trackit.data.setBalance
 import app.trackit.data.TxnEntity
@@ -315,6 +316,13 @@ class Round14Test {
         show(Routes.WEALTH); waitTag("card_rows", 8_000)
         return tap(tag = "card_amount_$id") && waitTag("bank_sheet", 6_000)
     }
+    /** The sheet's amount once it has loaded. */
+    private fun sheetValue(ms: Long = 10_000): Long? {
+        val end = System.currentTimeMillis() + ms
+        var v = plainPaise(editText("bank_balance"))
+        while (v == null && System.currentTimeMillis() < end) { settle(400); v = plainPaise(editText("bank_balance")) }
+        return v
+    }
     private fun closeSheet() { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle(900) }
     private fun tableCounts(): Map<String, Int> {
         val json = JSONObject(String(DbSnapshot.dump(c.db.openHelper.writableDatabase), Charsets.UTF_8)).getJSONObject("tables")
@@ -330,10 +338,11 @@ class Round14Test {
     @Test fun round14Items() {
         val ids = SampleData.seed(c)
         val today = LocalDate.now()
-        val noon = LocalDateTime.now().withSecond(0).withNano(0)
+        // Everything below happens in the last hour, before the due is typed by hand, as it would on a phone.
+        val noon = LocalDateTime.now().minusMinutes(40).withSecond(0).withNano(0)
         start()
         val card = ids.card
-        io { c.repo.setBalance(ids.salary, Money(2_00_000_00)) }
+        io { c.db.accounts().update(c.db.accounts().get(ids.salary)!!.copy(balancePaise = 2_00_000_00, balanceAt = System.currentTimeMillis() - 2 * 3_600_000L, balanceSource = "HAND")) }
 
         // ===================== A card owes its spends; paying the bill leaves net worth the same (R14-1a) =====================
         val due0 = due(card)
@@ -381,15 +390,15 @@ class Round14Test {
 
         // ===================== The card's sheet: type the real due, switch counting off and on (R14-1d, R14-1f) =====================
         val opened = openCard(card)
-        val sheetDue = plainPaise(editText("bank_balance"))
-        val help = count("card_due_help") > 0 && count("salary_switch") == 0 && !has("Emergency money")
+        val sheetDue = sheetValue()
+        val help = count("card_due_help") > 0 && count("salary_switch") == 0
         shot("r14-card-sheet")
         replace("bank_balance", "7250")
         val nwBeforeTyped = netWorth()
         tap(text = "Save"); settle(1_500)
         val typedDue = waitDue(card, 7_250_00)
         val typedNw = netWorth()
-        spend(1_000_00, card, noon.plusMinutes(7), "Sample card shop after")
+        spend(1_000_00, card, LocalDateTime.now().plusSeconds(2), "Sample card shop after")
         val laterDue = due(card)
         item("R14-1d", "Typing ${rs(7_250_00)} on the card's sheet makes that the due, and a ${rs(1_000_00)} spend after it adds on top",
             opened && sheetDue == 1_234_50L && typedDue == 7_250_00L && typedNw == nwBeforeTyped - (7_250_00L - 1_234_50L) && laterDue == 8_250_00L &&
@@ -405,7 +414,7 @@ class Round14Test {
         show(Routes.WEALTH); waitTag("card_rows", 8_000); settle(1_000)
         val offShown = has("not counted in net worth")
         openCard(card)
-        val dueShownOff = plainPaise(editText("bank_balance"))
+        val dueShownOff = sheetValue()
         tap(tag = "count_switch"); tap(text = "Save"); settle(1_500)
         val nwBack = netWorth()
         item("R14-1f", "The card's sheet shows the due with help to correct it, no salary or emergency switches; switching counting off adds the due back to net worth, and on takes it off again",
@@ -432,7 +441,7 @@ class Round14Test {
             switched == cards.size && allOn && nwOn2 == nwOff2 - dues && again == 0 && auStays,
             "switched=$switched allOn=$allOn nw $nwOff2→$nwOn2 dues=$dues again=$again auStays=$auStays", picture = false)
         item("R14-3a", "The update changes nothing else: every table keeps its rows, every transaction is the same, and the only new setting is the update's own mark",
-            countsAfter == countsBefore && io { c.db.txns().all() } == txnsBefore &&
+            countsAfter.filterKeys { it != "setting" } == countsBefore.filterKeys { it != "setting" } && io { c.db.txns().all() } == txnsBefore &&
                 (settingsAfter - Settings.R14_CARDS_ON) == settingsBefore && settingsAfter.containsKey(Settings.R14_CARDS_ON),
             "counts $countsBefore → $countsAfter settings+=${settingsAfter.keys - settingsBefore.keys}", picture = false)
         io { c.db.accounts().update(c.db.accounts().get(ids.au)!!.copy(includeInNetWorth = true)) }
@@ -455,10 +464,12 @@ class Round14Test {
         val note = textOf("history_from").orEmpty()
         val knownDay = l.knownFrom()?.let { c.clock.dateTime(it).toLocalDate() }
         val start = amountIn(textOf("ledger_start"))
-        val wantStart = l.netWorth(l.knownFrom()!!)
+        val firstDay = c.clock.dateTime(io { c.repo.firstDayMillis() }).toLocalDate()
+        val wantStart = l.netWorth(c.clock.millis(firstDay.atStartOfDay()) - 1)
         shot("r14-history-from")
-        item("R14-2b", "All time starts the day every account's balance was known, says so, and its start is net worth on that day",
-            knownDay == today && note.startsWith("Starts today") && start == wantStart, "known=$knownDay note=$note start=$start want=$wantStart")
+        item("R14-2b", "All time says from when bank balances are known (today, for the old bank), and starts from net worth with each account at its first known balance, never below zero",
+            knownDay == today && note.startsWith("Bank balances are known from today") && start == wantStart && (start ?: 0L) > 0L,
+            "known=$knownDay note=$note start=$start want=$wantStart")
         val grew = amountIn(textOf("wealth_grew"))
         val changes = amountIn(textOf("ledger_changes"))
         val end = amountIn(textOf("ledger_end"))

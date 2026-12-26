@@ -708,7 +708,10 @@ class Round11Test {
         val err94 = runCatching { io { bm.restore(zip94, pin) } }.exceptionOrNull()
         val c94 = counts()
         item("R11-16", "A 0.1.94 backup restores into this build with everything kept",
-            err94 == null && oldCounts.all { (t, n) -> c94[t] == n } && io { c.repo.salaryAccount() } == null, "err=$err94 counts=$c94", picture = false)
+            // R14-1g: restoring a backup without the round 14 mark adds that one setting.
+            err94 == null && oldCounts.all { (t, n) -> (c94[t] ?: -1) - (if (t == "setting" && settingsMap().containsKey(Settings.R14_CARDS_ON) &&
+                (0 until kept.length()).none { kept.getJSONObject(it).optString("key") == Settings.R14_CARDS_ON }) 1 else 0) == n } &&
+                io { c.repo.salaryAccount() } == null, "err=$err94 counts=$c94", picture = false)
 
         // R11-10: after that restore, a big holding entered today does not make the chart jump.
         val today = LocalDate.now()

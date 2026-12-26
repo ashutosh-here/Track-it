@@ -549,3 +549,25 @@ below has a phone check in `Round13Test` and the CI gate.
 | R13-7 | The Add asset screen shows Term and "Take out in" once, for EPF, VPF and every other type |
 | R13-8a | A backup from 0.1.110 (or 0.1.106) restores, with its goals moved to the new split |
 | R13-8b | Updating over 0.1.110 keeps every goal, emergency number and net worth as they were |
+
+## 26. Round 14: card dues in net worth, and where net worth history starts (owner's 26 Dec asks)
+
+The owner asked whether spending past the monthly plan comes out of the salary account (it does: every spend leaves
+the account that paid for it), and approved two fixes found in his screenshots. The update has to correct what is
+already on his phone, with no re-entry, and break nothing else.
+
+| id | requirement |
+|---|---|
+| R14-1a | A card owes its spends since it was last settled; paying the bill leaves net worth the same |
+| R14-1b | A bill counted twice, or one paying for spends the app never saw, never puts a card in credit or raises net worth |
+| R14-1c | Spends taken as paid before last month don't leave a later bill as a credit |
+| R14-1d | A due typed by hand stands, with later spends and bill payments on top |
+| R14-1e | Wealth lists each card with what is owed, the same figure taken off net worth |
+| R14-1f | The card's sheet shows the due, lets the owner type the real one, and switch counting off and on |
+| R14-1g | After the update, switched-off cards are counted, once; the owner's switch stands afterwards |
+| R14-2a | An account's history before its first known balance changes nothing; net worth never starts from a worked-back figure |
+| R14-2b | Wealth says from when every bank balance is known; before it each account shows its first known balance |
+| R14-2c | Grew is today's net worth less the start, and the ledger lines add up to it exactly |
+| R14-2d | A holding entered later still counts from the value it was entered with |
+| R14-3a | Updating changes no transaction, category, tag, account, holding, goal, repeating item or setting except the card switches |
+| R14-3b | A 0.1.114 backup restores with everything, and its cards are brought into net worth as on update |

@@ -206,7 +206,7 @@ data class WealthState(
     val over: List<app.trackit.data.OverPlace> = emptyList(),
     /** R14-1: credit cards and what is owed on each, taken off net worth. */
     val cards: List<BankRow> = emptyList(),
-    /** R14-2: when the period is cut to the first day every balance was known, that day. */
+    /** R14-2: the day every account's balance was known, when that is inside the period. */
     val historyFrom: LocalDate? = null,
 )
 
@@ -309,11 +309,12 @@ class WealthVm(val repo: Repo) : ViewModel() {
         // R14-2: net worth can't be told before every account's balance was known, so the period starts there.
         val knownMs = ledger.knownFrom()?.takeIf { it < nowMs }
         val knownDay = knownMs?.let { clock.dateTime(it).toLocalDate() }
-        val startDay = if (knownDay != null && knownDay.isAfter(asked)) knownDay else asked
-        val historyFrom = if (startDay != asked) startDay else null
+        // R14-2: the period stays as asked, so recorded investment history keeps counting; before an account's first
+        // known balance it stays at that balance, and the app says from when bank balances are known.
+        val startDay = asked
+        val historyFrom = if (knownDay != null && knownDay.isAfter(asked.plusDays(1))) knownDay else null
         val dayEnd = { d: LocalDate -> clock.millis(d.plusDays(1).atStartOfDay()) - 1 }
-        // From the moment the last balance became known, so changes later that day still count.
-        val startMs = if (historyFrom != null) knownMs!! else dayEnd(startDay)
+        val startMs = dayEnd(startDay)
         val line = app.trackit.core.ledger.LedgerChart.line(
             ledger, startDay, startMs, app.trackit.core.ledger.LedgerChart.days(startDay, today).map { it to dayEnd(it) }, today, nowMs,
         )
@@ -424,7 +425,7 @@ fun WealthScreen(
                 } else Text("Your chart starts once 2 months of balances are known.", style = T.label, color = Ink.textMuted)
                 s.historyFrom?.let { d ->
                     Text(
-                        "Starts ${Fmt.date(d, s.today).let { if (d == s.today || d == s.today.minusDays(1)) it.lowercase() else it }}, the first day every account's balance was known. Before it, the app can't tell what you were worth. Older spends are still in Spends.",
+                        "Bank balances are known from ${Fmt.date(d, s.today).let { if (d == s.today || d == s.today.minusDays(1)) it.lowercase() else it }}. Before that, each account shows its first known balance, so older spends and income aren't in Grew. They are still in Spends.",
                         style = T.label, color = Ink.textMuted, modifier = Modifier.testTag("history_from"),
                     )
                 }
@@ -688,7 +689,7 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     FitText(Lookups.accountName(a.copy(name = name.ifBlank { a.name }, origName = if (name != a.name) a.name else a.origName)), T.titleS, Ink.text, tag = "sheet_title")
-                    Text(if (isCash) "Cash in hand" else "Bank account · full name in Settings", style = T.small, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (isCash) "Cash in hand" else if (isCard) "Credit card · full name in Settings" else "Bank account · full name in Settings", style = T.small, color = Ink.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconBtn("x", "Close", onDone)
             }

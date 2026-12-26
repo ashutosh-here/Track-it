@@ -403,3 +403,16 @@ pages) and the layout check at 411/360 dp × font 1.0/1.3 run again.
   and after each one checks that every place's parts add up to its value, nothing counts twice and net worth moves only
   with values. Then a round 12 shaped backup is restored and compared goal by goal.
 - Gate: `tools/r7_gate.py --round 13 --ids docs/round13-ids.txt --need device`; every earlier round's gate still runs.
+
+## 19. Round 14: card dues and the history start (R14-*)
+
+- Core (`round14/Round14CoreTest.kt`, 9 tests): spends and bills, a bill counted twice, spends taken as paid then billed,
+  typed dues, 200 random card histories with copies against a model that never goes into credit, a year of history
+  before a December balance (start equals that balance, Grew only after it), `knownFrom`, 100 random Grew = lines
+  checks, holdings entered later.
+- Round 11 core tests changed where they checked a balance worked back before the first one (R11-3c, R11-3e) and the
+  random check now models the card rule. The round 11 phone check models it too.
+- Phone (`Round14Test`, 13 ids): every id above on the emulator, the card sheet driven on screen, the update step run on
+  a database with all cards switched off (every table and transaction compared), and a schema 7 backup without the
+  round 14 mark restored.
+- Gate: `tools/r7_gate.py --round 14 --ids docs/round14-ids.txt --need device`, with rounds 7 to 13 still gated.

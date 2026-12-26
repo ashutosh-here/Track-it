@@ -8,7 +8,7 @@ R14-1e	Wealth lists each card with what is owed, the same figure taken off net w
 R14-1f	The card's sheet shows the due, lets you type the real one, and switch counting off and on
 R14-1g	After the update, switched-off cards are counted, once; switching one off afterwards stays off
 R14-2a	An account's history before its first known balance changes nothing; net worth never starts from a worked-back figure
-R14-2b	All time starts on the first day every account's balance was known, and says so
+R14-2b	Wealth says from when every bank balance is known; before it each account shows its first known balance
 R14-2c	Grew is today's net worth less the start, and the ledger lines add up to it exactly
 R14-2d	A holding entered later still counts from the value it was entered with
 R14-3a	Updating over 0.1.114 changes no transaction, category, tag, account, holding, goal, repeating item or setting except the card switches
