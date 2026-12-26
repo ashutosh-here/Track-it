@@ -1,0 +1,15 @@
+# Round 14 (26 Dec 2026): what is owed on credit cards comes off net worth, and net worth history starts where every balance was known.
+# Every id needs a passing check on the phone (device gate). Core tests that start with the id count in the build job.
+R14-1a	A card owes its spends since it was last settled; paying the bill leaves net worth the same
+R14-1b	A bill counted twice, or one paying for spends the app never saw, never puts a card in credit or raises net worth
+R14-1c	Spends taken as paid before last month don't leave a later bill as a credit (the round 11 bug)
+R14-1d	A due typed by hand stands, with later spends and bill payments on top
+R14-1e	Wealth lists each card with what is owed, the same figure taken off net worth
+R14-1f	The card's sheet shows the due, lets you type the real one, and switch counting off and on
+R14-1g	After the update, switched-off cards are counted, once; switching one off afterwards stays off
+R14-2a	An account's history before its first known balance changes nothing; net worth never starts from a worked-back figure
+R14-2b	All time starts on the first day every account's balance was known, and says so
+R14-2c	Grew is today's net worth less the start, and the ledger lines add up to it exactly
+R14-2d	A holding entered later still counts from the value it was entered with
+R14-3a	Updating over 0.1.114 changes no transaction, category, tag, account, holding, goal, repeating item or setting except the card switches
+R14-3b	A 0.1.114 backup restores with everything, and its cards are brought into net worth as on update

@@ -22,7 +22,11 @@ enum class Why {
     ASSUMED,
 }
 
-enum class AnchorKind { HAND, BANK, ASSUMED }
+/**
+ * [CARD_PAID] (R14-1): a card's bill payments came to more than the spends recorded on it, so it would show as owing
+ * you money. A card is never in credit here: the extra is taken as paying spends the app never saw.
+ */
+enum class AnchorKind { HAND, BANK, ASSUMED, CARD_PAID }
 
 data class Anchor(val atMillis: Long, val paise: Long, val kind: AnchorKind)
 
@@ -37,6 +41,12 @@ data class Book(
     val accountId: Long? = null,
     val holdingId: Long? = null,
     val owed: Boolean = false,
+    /**
+     * R14-2: the book is known only from its first balance. Before it the value stays at that balance, and entries
+     * before it change nothing: without a balance to start from, working back from a later one guesses, and with
+     * outflows the app never saw (investments, money sent to people) it can go far below zero.
+     */
+    val flatBefore: Boolean = false,
 )
 
 data class Line(
@@ -77,8 +87,15 @@ class Ledger(books: List<Book>) {
             while (lo < hi) { val m = (lo + hi) ushr 1; if (anchors[m].atMillis <= t) { k = m; lo = m + 1 } else hi = m }
             if (k >= 0) return anchors[k].paise + sumIn(anchors[k].atMillis, t)
             val first = anchors[0]
+            if (book.flatBefore) return first.paise
             return first.paise - sumIn(t, first.atMillis)
         }
+
+        /** R14-2: entries at or before this moment are left out of the book's changes. */
+        val ignoredUpTo: Long? = if (book.flatBefore && anchors.isNotEmpty()) anchors[0].atMillis else null
+
+        /** R14-2: true when the book has activity before its first balance, which it cannot account for. */
+        val unexplainedBefore: Boolean = ignoredUpTo != null && entries.any { it.atMillis < ignoredUpTo }
 
         /** How much the known balance at [k] differs from the one before it plus the entries in between. */
         fun correction(k: Int): Long =
@@ -101,7 +118,8 @@ class Ledger(books: List<Book>) {
         val out = ArrayList<Line>()
         for (p in books) {
             val b = p.book
-            for (e in p.entries) if (e.atMillis > fromMillis && e.atMillis <= toMillis && e.paise != 0L) {
+            val skip = p.ignoredUpTo
+            for (e in p.entries) if (e.atMillis > fromMillis && e.atMillis <= toMillis && e.paise != 0L && (skip == null || e.atMillis > skip)) {
                 out += Line(e.atMillis, e.paise, e.why, e.label, b.key, b.name, b.accountId, b.holdingId, e.txnId)
             }
             for (k in 1 until p.anchors.size) {
@@ -109,17 +127,24 @@ class Ledger(books: List<Book>) {
                 if (a.atMillis <= fromMillis || a.atMillis > toMillis) continue
                 val c = p.correction(k)
                 if (c == 0L) continue
-                val why = when (a.kind) { AnchorKind.HAND -> Why.BALANCE_HAND; AnchorKind.BANK -> Why.BALANCE_BANK; AnchorKind.ASSUMED -> Why.ASSUMED }
+                val why = when (a.kind) { AnchorKind.HAND -> Why.BALANCE_HAND; AnchorKind.BANK -> Why.BALANCE_BANK; AnchorKind.ASSUMED, AnchorKind.CARD_PAID -> Why.ASSUMED }
                 val label = when (a.kind) {
                     AnchorKind.HAND -> "Balance you set"
                     AnchorKind.BANK -> "Balance in a bank message"
                     AnchorKind.ASSUMED -> "Older card spends taken as paid"
+                    AnchorKind.CARD_PAID -> "Bill paid was more than the spends recorded"
                 }
                 out += Line(a.atMillis, c, why, label, b.key, b.name, b.accountId, b.holdingId)
             }
         }
         return out.sortedWith(compareBy({ it.atMillis }, { it.book }))
     }
+
+    /**
+     * R14-2: the first moment from which every account's changes are accounted for: the latest first balance among
+     * accounts that had activity before it. Null when no account had any. Before it, net worth can't be told.
+     */
+    fun knownFrom(): Long? = books.filter { it.unexplainedBefore && !it.book.owed }.maxOfOrNull { it.ignoredUpTo!! }
 
     companion object {
         /** Net worth at each moment in [cuts]. */

@@ -191,7 +191,9 @@ class WealthDetailVm(val repo: Repo) : ViewModel() {
         // so a holding entered today is today's starting value and the last bar does not jump.
         val today = repo.clock.today()
         val ledger = repo.ledger()
-        val first = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.clock.dateTime(repo.firstDayMillis()).toLocalDate() }
+        val firstData = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.clock.dateTime(repo.firstDayMillis()).toLocalDate() }
+        // R14-2: no month before every account's balance was known.
+        val first = ledger.knownFrom()?.let { repo.clock.dateTime(it).toLocalDate() }?.takeIf { it.isAfter(firstData) } ?: firstData
         val byMonth = (11 downTo 1).map { YearMonth.from(today).minusMonths(it.toLong()).atEndOfMonth() }
             .filter { !it.isBefore(first) }
             .map { d -> d to Money(ledger.netWorth(repo.clock.millis(d.plusDays(1).atStartOfDay()) - 1)) }

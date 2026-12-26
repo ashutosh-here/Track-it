@@ -2,6 +2,7 @@ package app.trackit.backup
 
 import app.trackit.data.saveRestoreNeeds
 import app.trackit.data.backfillHistory
+import app.trackit.data.round14Once
 import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
@@ -193,6 +194,8 @@ class BackupManager(private val ctx: Context, private val c: AppContainer) {
         runCatching { c.repo.saveRestoreNeeds(issues, fromSchema) }
         // A backup from before round 7 has no opening values on its net worth line (R7-21); a current one is an exact copy.
         if (fromSchema in 1..4) runCatching { c.repo.backfillHistory() }
+        // R14-1: a backup made before round 14 has no mark that its cards were brought into net worth; do it as on update.
+        runCatching { c.repo.round14Once() }
         opened.manifest
     }
 

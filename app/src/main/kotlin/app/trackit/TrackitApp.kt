@@ -89,6 +89,8 @@ class TrackitApp : Application() {
         app.trackit.work.ValueReminderWorker.schedule(this)
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { app.trackit.work.BackupWorker.ensureScheduled(this@TrackitApp) }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { app.trackit.sms.SmsCatchUpWorker.rereadIfNew(this@TrackitApp) } }
+        // R14-1: once, bring credit cards into net worth so what is owed on them comes off.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { with(app.trackit.data.Round14) { container.repo.once() } } }
         app.trackit.sms.Notifier.channels(this)
     }
 }

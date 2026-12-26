@@ -203,6 +203,10 @@ data class WealthState(
     val ledger: app.trackit.data.LedgerView? = null,
     /** R13-1f: places that hold less than is set aside in them. */
     val over: List<app.trackit.data.OverPlace> = emptyList(),
+    /** R14-1: credit cards and what is owed on each, taken off net worth. */
+    val cards: List<BankRow> = emptyList(),
+    /** R14-2: when the period is cut to the first day every balance was known, that day. */
+    val historyFrom: LocalDate? = null,
 )
 
 /** Wealth (R3-24, R3-25, R3-31): net worth with its history, bank accounts and cash, investments by type, emergency money. */
@@ -272,6 +276,18 @@ class WealthVm(val repo: Repo) : ViewModel() {
             }
             BankRow(a.id, Lookups.accountName(a), if (a.id == cashId) "Cash" else a.bank, amount, src + if (!a.includeInNetWorth) " · not counted" else "", a.emergency, a.id == cashId, a.includeInNetWorth)
         }.sortedWith(compareBy<BankRow> { it.cash }.thenByDescending { it.amount?.paise ?: -1L })
+        // R14-1: each card with what is owed on it now: typed by hand, or worked out from its spends, refunds and bills.
+        val dueOf = parts.filter { it.ref != null && it.kind == PartKind.CARD_DUE }.associateBy { it.ref!! }
+        val cards = accounts.filter { !it.archived && it.kind == AccountKind.CREDIT_CARD }.map { a ->
+            val part = dueOf[a.id]
+            val src = when {
+                !a.includeInNetWorth -> "not counted in net worth"
+                part?.source == PartSource.HAND -> "typed by you" + (part.asOf?.let { ", " + Fmt.short(it) } ?: "")
+                part?.amount == null -> "tap to set what you owe"
+                else -> "from your spends and bills"
+            }
+            BankRow(a.id, Lookups.accountName(a), a.bank, part?.amount, src, false, false, a.includeInNetWorth)
+        }.sortedByDescending { it.amount?.paise ?: -1L }
         // R10-14: one base for every share, here and on the detail screen: all wealth (bank, cash and investments).
         val wItems = repo.wealthItems()
         TypeColourMap.set(wItems.map { it.type } + repo.holdingTypeNames())
@@ -288,12 +304,19 @@ class WealthVm(val repo: Repo) : ViewModel() {
         val ledger = repo.ledger()
         val nowMs = repo.ledgerNowMs()
         val netWorth = Money(ledger.netWorth(nowMs))
-        val startDay = (p?.range(today)?.from ?: withContext(Dispatchers.IO) { clock.dateTime(repo.firstDayMillis()).toLocalDate() }).minusDays(1)
+        val asked = (p?.range(today)?.from ?: withContext(Dispatchers.IO) { clock.dateTime(repo.firstDayMillis()).toLocalDate() }).minusDays(1)
+        // R14-2: net worth can't be told before every account's balance was known, so the period starts there.
+        val knownMs = ledger.knownFrom()?.takeIf { it < nowMs }
+        val knownDay = knownMs?.let { clock.dateTime(it).toLocalDate() }
+        val startDay = if (knownDay != null && knownDay.isAfter(asked)) knownDay else asked
+        val historyFrom = if (startDay != asked) startDay else null
         val dayEnd = { d: LocalDate -> clock.millis(d.plusDays(1).atStartOfDay()) - 1 }
+        // From the moment the last balance became known, so changes later that day still count.
+        val startMs = if (historyFrom != null) knownMs!! else dayEnd(startDay)
         val line = app.trackit.core.ledger.LedgerChart.line(
-            ledger, startDay, dayEnd(startDay), app.trackit.core.ledger.LedgerChart.days(startDay, today).map { it to dayEnd(it) }, today, nowMs,
+            ledger, startDay, startMs, app.trackit.core.ledger.LedgerChart.days(startDay, today).map { it to dayEnd(it) }, today, nowMs,
         )
-        val ledgerView = repo.ledgerView(dayEnd(startDay), ledger)
+        val ledgerView = repo.ledgerView(startMs, ledger)
         val pct = line.worth.firstOrNull()?.second?.takeIf { it.paise > 0 }?.let { s0 ->
             val x = (netWorth.paise - s0.paise) * 100.0 / s0.paise
             (if (x < 0) "−" else "+") + String.format(Locale.ENGLISH, "%.1f%%", kotlin.math.abs(x))
@@ -301,7 +324,7 @@ class WealthVm(val repo: Repo) : ViewModel() {
         val budgetBase = settings[Settings.ESSENTIAL_MONTHLY] != null || essential != average
         WealthState(p, today, line.from ?: range.from, view, infos.isNotEmpty(), netWorth, line, banks, typeRows, pct, budgetBase,
             app.trackit.data.parseRestoreNeeds(settings[Settings.RESTORE_NEEDS]).count { it.kind != "info" }, repo.goals(), ledgerView,
-            withContext(Dispatchers.IO) { repo.overPlacesNow() })
+            withContext(Dispatchers.IO) { repo.overPlacesNow() }, cards, historyFrom)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun period(p: Period?) { period.value = p }
@@ -398,6 +421,12 @@ fun WealthScreen(
                         )
                     }
                 } else Text("Your chart starts once 2 months of balances are known.", style = T.label, color = Ink.textMuted)
+                s.historyFrom?.let { d ->
+                    Text(
+                        "Starts ${Fmt.date(d, s.today).let { if (d == s.today || d == s.today.minusDays(1)) it.lowercase() else it }}, the first day every account's balance was known. Before it, the app can't tell what you were worth. Older spends are still in Spends.",
+                        style = T.label, color = Ink.textMuted, modifier = Modifier.testTag("history_from"),
+                    )
+                }
                 Text(
                     "See every type, its share and how quickly you can take it out", style = T.labelM, color = Ink.wealth,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { go(Routes.WEALTH_DETAIL) }
@@ -417,6 +446,25 @@ fun WealthScreen(
                         subRich = subLine(b.sub, b.emergency),
                     ) {
                         Text(b.amount?.let(::m) ?: "—", style = T.amount, color = if (b.counted) Ink.text else Ink.textMuted, maxLines = 1, modifier = Modifier.testTag("bank_amount_${b.id}"))
+                        Spacer(Modifier.width(4.dp)); Chev()
+                    }
+                }
+            }
+        }
+        if (s.cards.isNotEmpty()) {
+            Caption("Credit cards · what you owe", "tap to edit", onLink = { s.cards.firstOrNull()?.let { onBank(it.id) } })
+            RowsCard(Modifier.testTag("card_rows")) {
+                RowsOf(s.cards) { b ->
+                    Row3(
+                        b.name, b.sub,
+                        lead = { BankBadge(b.bank, bankColor(b.bank), 36.dp) },
+                        onClick = { onBank(b.id) },
+                    ) {
+                        Text(
+                            b.amount?.let { if (it.paise > 0) "−" + m(it) else m(it) } ?: "—", style = T.amount,
+                            color = if (!b.counted) Ink.textMuted else if ((b.amount?.paise ?: 0L) > 0) Ink.spend else Ink.text,
+                            maxLines = 1, modifier = Modifier.testTag("card_amount_${b.id}"),
+                        )
                         Spacer(Modifier.width(4.dp)); Chev()
                     }
                 }
@@ -614,7 +662,14 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(id) {
         sms = repo.lastSmsBalance(id)
         // R11-3a: the balance shown here is the one the list shows: the ledger's figure now.
-        now = withContext(Dispatchers.IO) { if (isCash) (if (a.balanceAt != null) repo.cashBalanceNow() else null) else repo.bankBalanceNow(a) }
+        now = withContext(Dispatchers.IO) {
+            when {
+                isCash -> if (a.balanceAt != null) repo.cashBalanceNow() else null
+                // R14-1: a card shows what is owed on it now, the figure taken off net worth.
+                isCard -> repo.cardDueNow(a.id)
+                else -> repo.bankBalanceNow(a)
+            }
+        }
         bal = now?.let { it.toBigDecimal().stripTrailingZeros().toPlainString() } ?: ""
     }
     // Opens fully and scrolls, so Save stays reachable when the salary fields make the sheet tall (R11-6a).
@@ -640,12 +695,16 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
                 Text("Name shown in the app", style = T.label, color = Ink.textSecondary)
                 InkField(name, { name = it }, "Name")
             }
-            Text(if (isCash) "Cash in hand now" else "Balance", style = T.label, color = Ink.textSecondary)
+            Text(if (isCash) "Cash in hand now" else if (isCard) "What you owe on this card now" else "Balance", style = T.label, color = Ink.textSecondary)
             InkField(
                 bal ?: "", { bal = app.trackit.ui.component.IndianGrouping.clean(it) }, "₹ amount", Modifier.testTag("bank_balance"),
                 keyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
             )
-            sms?.let { (m, d) ->
+            if (isCard) Text(
+                "Type it from your card's app or statement to correct it. It stands from now, with later spends and bill payments on top.",
+                style = T.label, color = Ink.textMuted, modifier = Modifier.testTag("card_due_help"),
+            )
+            if (!isCard) sms?.let { (m, d) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Last SMS balance ${Rupees.format(m)} on ${Fmt.short(d)}", style = T.label, color = Ink.textSecondary, modifier = Modifier.weight(1f), maxLines = 2)
                     Text(
@@ -655,9 +714,13 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
                 }
             }
             RowsCard {
-                ToggleRow3("Emergency money", "Counts toward your emergency fund", emergency, { emergency = it }, icon = "shield", tint = Ink.warning)
-                Hairline()
-                ToggleRow3("Count in net worth", null, counted, { counted = it }, icon = "trend", tint = Ink.wealth)
+                if (!isCard) {
+                    ToggleRow3("Emergency money", "Counts toward your emergency fund", emergency, { emergency = it }, icon = "shield", tint = Ink.warning)
+                    Hairline()
+                }
+                Box(Modifier.testTag("count_switch")) {
+                    ToggleRow3("Count in net worth", if (isCard) "What you owe is taken off your net worth" else null, counted, { counted = it }, icon = "trend", tint = Ink.wealth)
+                }
                 if (!isCash && !isCard) {
                     Hairline()
                     Box(Modifier.testTag("salary_switch")) {

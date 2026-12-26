@@ -69,7 +69,9 @@ class Round11CoreTest {
         val txn = Txn(1, TxnType.INCOME, r(48_000), t0 + 9 * hour, accountId = 1, toAccountId = null, label = "Salary", salary = true)
         val l = Ledger(LedgerBuild.books(listOf(bank), listOf(txn), listOf(Msg(1, sms, false, 1, r(98_000))), emptyList(), 1))
         assertEquals(r(98_000), l.value("a:1", t0 + day))
-        assertEquals(r(50_000), l.value("a:1", sms - 1))
+        // R14-2: before its first balance the account stays at it, and the salary inside that balance adds nothing.
+        assertEquals(r(98_000), l.value("a:1", sms - 1))
+        assertEquals(0L, LedgerSums.of(l, t0, t0 + day).grew)
     }
 
     @Test fun `R11-3b a balance typed by hand is what shows from then on, with later money in and out on top`() {
@@ -125,7 +127,8 @@ class Round11CoreTest {
         )
         val l = Ledger(LedgerBuild.books(listOf(bank), txns, msgs, emptyList(), null))
         assertEquals(r(80_000), l.value("a:1", t0 + 7 * day))
-        assertEquals(r(83_000), l.value("a:1", t0))
+        // R14-2: day 0 is before the first balance (day 5), so it shows that balance, not one worked back from it.
+        assertEquals(r(80_000), l.value("a:1", t0))
     }
 
     // ---------- R11-7: salary account ----------
@@ -188,8 +191,11 @@ class Round11CoreTest {
         val changes = ArrayList<Triple<Long, String, Long>>()
         val sets = ArrayList<Triple<Long, String, Long>>()
         val start = HashMap<String, Long>()
+        /** R14-1: moments where the card went into credit and is put back to owing nothing. */
+        val clamps = ArrayList<Triple<Long, String, Long>>()
         fun at(key: String, t: Long): Long {
-            val evs = (changes.filter { it.second == key }.map { Triple(it.first, 0, it.third) } + sets.filter { it.second == key }.map { Triple(it.first, 1, it.third) })
+            val evs = (changes.filter { it.second == key }.map { Triple(it.first, 0, it.third) } + sets.filter { it.second == key }.map { Triple(it.first, 1, it.third) } +
+                clamps.filter { it.second == key }.map { Triple(it.first, 2, it.third) })
                 .filter { it.first <= t }.sortedWith(compareBy({ it.first }, { it.second }))
             var v = start[key] ?: 0L
             for (e in evs) v = if (e.second == 0) v + e.third else e.third
@@ -338,13 +344,25 @@ class Round11CoreTest {
                         txns += Txn(++id, TxnType.TRANSFER, x, t, 1, 3, "ATM")
                     }
                 }
-                14 -> { // card dues typed by hand
-                    val dues = -truth.at(cc, t)
+                14 -> { // card dues typed by hand (never a credit: R14-1)
+                    val dues = maxOf(0L, -truth.at(cc, t))
                     truth.sets += Triple(t, cc, -dues)
                     cardAcct = cardAcct.copy(balancePaise = dues, balanceAt = t, hand = true)
                 }
                 else -> { // a skipped instalment: nothing moves
                 }
+            }
+        }
+        // R14-1: the card never owes you money; whenever payments pass the spends it goes back to owing nothing.
+        run {
+            val ev = (truth.changes.filter { it.second == cc }.map { Triple(it.first, 0, it.third) } + truth.sets.filter { it.second == cc }.map { Triple(it.first, 1, it.third) })
+                .groupBy { it.first }.toSortedMap()
+            var v = truth.start[cc] ?: 0L
+            for ((tm, g) in ev) {
+                val ch = g.filter { it.second == 0 }
+                v += ch.sumOf { it.third }
+                g.lastOrNull { it.second == 1 }?.let { v = it.third }
+                if (ch.isNotEmpty() && v > 0) { truth.clamps += Triple(tm, cc, 0L); v = 0 }
             }
         }
         val books = LedgerBuild.books(listOf(bankA, bankB, cashAcct, cardAcct), txns, msgs, listOf(Holding(1, "Fund", h1pts), Holding(2, "PF", h2pts)), salaryAccount = 1)
@@ -360,7 +378,15 @@ class Round11CoreTest {
                 // truth before the last typed balance is only checked where no typed balance was off.
                 val handOff = truth.sets.any { it.second == k }
                 if (handOff && m < (truth.sets.filter { it.second == k }.maxOf { it.first })) continue
-                assertEquals(truth.at(k, m), ledger.value(k, m), "seed $seed $k at ${m - t0}")
+                // R14-2: an account is known from its first balance; before it, it stays at that balance.
+                val first = when (k) {
+                    a, b -> listOfNotNull(
+                        msgs.filter { it.accountId == keyId(k) && it.balancePaise != null && !it.stale }.minOfOrNull { it.receivedAt },
+                        (if (k == a) bankA else bankB).balanceAt,
+                    ).minOrNull()
+                    else -> null
+                }
+                assertEquals(truth.at(k, if (first != null && m < first) first else m), ledger.value(k, m), "seed $seed $k at ${m - t0}")
             }
         }
         for (i in 0 until 30) {

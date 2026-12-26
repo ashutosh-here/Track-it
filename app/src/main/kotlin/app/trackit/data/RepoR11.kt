@@ -69,7 +69,7 @@ fun Repo.cardsSettledBefore(): Long = clock.monthStart(YearMonth.from(clock.toda
  * Builds the ledger from everything saved. Every balance, net worth, the chart and the list of changes read this one
  * ledger, so they always agree.
  */
-fun Repo.ledgerNow(): Ledger {
+fun Repo.ledgerNow(alsoCount: Long? = null): Ledger {
     val cash = cashId()
     val accounts = db.accounts().all()
     val txns = db.txns().all()
@@ -82,7 +82,7 @@ fun Repo.ledgerNow(): Ledger {
     val accts = accounts.map { a ->
         LedgerBuild.Acct(
             a.id, a.name, a.kind, a.balancePaise, a.balanceAt, hand = a.balanceSource == "HAND",
-            counts = !a.archived && a.includeInNetWorth, cash = a.id == cash,
+            counts = (!a.archived && a.includeInNetWorth) || a.id == alsoCount, cash = a.id == cash,
             settledBefore = if (a.kind == AccountKind.CREDIT_CARD) settled else null,
         )
     }
@@ -125,6 +125,16 @@ fun Repo.ledgerNow(): Ledger {
 }
 
 suspend fun Repo.ledger(): Ledger = r11io { ledgerNow() }
+
+/**
+ * R14-1: what is owed on a card now, the figure taken off net worth. Worked out even when the card is not counted,
+ * so the sheet can show it before it is switched on. Never below zero.
+ */
+suspend fun Repo.cardDueNow(accountId: Long): Money? = r11io {
+    val a = db.accounts().get(accountId) ?: return@r11io null
+    val l = if (a.includeInNetWorth && !a.archived) ledgerNow() else ledgerNow(alsoCount = accountId)
+    ledgerBalance(l, accountId)?.let { Money(maxOf(0L, -it.paise)) }
+}
 
 /** An account's balance now from the ledger, or null when it is not counted (no balance known). */
 fun Repo.ledgerBalance(l: Ledger, accountId: Long): Money? {

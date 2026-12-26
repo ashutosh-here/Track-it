@@ -55,6 +55,32 @@ object LedgerBuild {
 
     private fun bankLike(k: AccountKind) = k == AccountKind.BANK || k == AccountKind.DEBIT_CARD || k == AccountKind.WALLET || k == AccountKind.UPI
 
+    /**
+     * R14-1: a card's known points. It starts from the due typed by hand, or else owes nothing at [settledBefore]
+     * (older spends taken as paid, R11-12a) or before its first entry. From there, whenever bill payments and refunds
+     * come to more than the spends recorded, the card is put back to owing nothing: a card never owes you money here,
+     * so a bill counted twice, or one paying for spends the app never saw, can't make net worth look higher.
+     */
+    fun cardAnchors(given: List<Anchor>, entries: List<Entry>, settledBefore: Long?): List<Anchor> {
+        val out = ArrayList<Anchor>()
+        val start = given.minByOrNull { it.atMillis }
+            ?: Anchor(settledBefore ?: ((entries.minOfOrNull { it.atMillis } ?: 0L) - 1), 0, AnchorKind.ASSUMED)
+        out += start
+        var run = start.paise
+        val after = entries.filter { it.atMillis > start.atMillis }.groupBy { it.atMillis }.toSortedMap()
+        val hands = given.filter { it !== start }.sortedBy { it.atMillis }
+        var h = 0
+        for ((t, group) in after) {
+            // A later due typed by hand stands, with what came after it on top.
+            while (h < hands.size && hands[h].atMillis < t) { out += hands[h]; run = hands[h].paise; h++ }
+            run += group.sumOf { it.paise }
+            if (h < hands.size && hands[h].atMillis == t) { out += hands[h]; run = hands[h].paise; h++ }
+            if (run > 0) { out += Anchor(t, 0, AnchorKind.CARD_PAID); run = 0 }
+        }
+        while (h < hands.size) out += hands[h++]
+        return out
+    }
+
     fun accountKey(id: Long) = "a:$id"
     fun holdingKey(id: Long) = "h:$id"
 
@@ -123,10 +149,10 @@ object LedgerBuild {
 
         val books = ArrayList<Book>()
         for ((id, a) in kinds) {
-            var own = entries[id].orEmpty()
-            // R11-12a: a card with no due typed by hand counts only what happened on it from [settledBefore].
-            if (a.kind == AccountKind.CREDIT_CARD && anchors[id].isNullOrEmpty() && a.settledBefore != null) own = own.filter { it.atMillis >= a.settledBefore }
-            books += Book(accountKey(id), a.name, anchors[id].orEmpty(), own, accountId = id, owed = a.kind == AccountKind.CREDIT_CARD)
+            val own = entries[id].orEmpty()
+            var list = anchors[id].orEmpty()
+            if (a.kind == AccountKind.CREDIT_CARD) list = cardAnchors(list, own, a.settledBefore)
+            books += Book(accountKey(id), a.name, list, own, accountId = id, owed = a.kind == AccountKind.CREDIT_CARD, flatBefore = true)
         }
         for (h in holdings) {
             val pts = h.points.sortedBy { it.atMillis }

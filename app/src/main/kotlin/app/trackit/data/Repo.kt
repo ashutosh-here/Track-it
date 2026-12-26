@@ -130,6 +130,8 @@ object Settings {
     const val R4_FIX = "r4_fix"
     /** The first day the app saved a net worth point itself; history before it is rebuilt (R4-3). */
     const val FIRST_DAY = "first_day"
+    /** R14-1: set once the update has brought credit cards into net worth, so the owner's own switch stands after. */
+    const val R14_CARDS_ON = "r14_cards_on"
     // Round 7.
     /** The emergency target in paise, when the owner set it in rupees rather than in months (R7-22). */
     const val EMERGENCY_TARGET = "emergency_target"

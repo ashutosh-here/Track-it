@@ -625,9 +625,13 @@ class Round11Test {
         val to = io { c.repo.ledgerNowMs() }
         val opening = banks.associateWith { io { c.db.accounts().get(it) }!!.balancePaise!! }
         val want = opening.toMutableMap()
-        var wantCard = 0L
+        // R14-1: the card never owes you money; a bill past what is owed brings it back to owing nothing.
+        val card0 = base.value(LedgerBuild.accountKey(ids.card), to)
+        var cardRun = card0
+        var clamped = 0L
         var wantFund = 0L
         var stamp = LocalDateTime.now().plusSeconds(5)
+        val opsFrom = c.clock.millis(stamp)
         val ops = mutableListOf<String>()
         val salaryAcct = io { c.repo.salaryAccount() }
         for (i in 0 until 40) {
@@ -637,23 +641,28 @@ class Round11Test {
                 0 -> { val b = banks.random(rnd); spend(amt, b, stamp); want[b] = want[b]!! - amt; ops += "spend $b $amt" }
                 1 -> { val b = banks.random(rnd); income(amt, b, stamp); want[b] = want[b]!! + amt; ops += "in $b $amt" }
                 2 -> { val a = banks.random(rnd); val b = (banks - a).random(rnd); move(amt, a, b, stamp); want[a] = want[a]!! - amt; want[b] = want[b]!! + amt; ops += "move $a>$b $amt" }
-                3 -> { spend(amt, ids.card, stamp, "Sample card buy"); wantCard -= amt; ops += "card $amt" }
-                4 -> { val b = banks.random(rnd); move(amt, b, ids.card, stamp, "Sample card bill"); want[b] = want[b]!! - amt; wantCard += amt; ops += "bill $b $amt" }
+                3 -> { spend(amt, ids.card, stamp, "Sample card buy"); cardRun -= amt; ops += "card $amt" }
+                4 -> {
+                    val b = banks.random(rnd); move(amt, b, ids.card, stamp, "Sample card bill"); want[b] = want[b]!! - amt
+                    cardRun += amt; if (cardRun > 0) { clamped += cardRun; cardRun = 0 }
+                    ops += "bill $b $amt"
+                }
                 5 -> { spend(amt, null, stamp, "Sample cash-less"); if (salaryAcct != null) want[salaryAcct] = want[salaryAcct]!! - amt; ops += "noacct $amt" }
                 else -> { val w = 50_000_00L + rnd.nextLong(0, 40_000_00L); val was = io { c.repo.ledger() }.value(LedgerBuild.holdingKey(fund), to); io { c.repo.updateWorth(fund, Money(w)) }; wantFund += w - was; ops += "fund $w" }
             }
         }
         val after8 = io { c.repo.ledger() }
         val bankOk = banks.all { b -> after8.value(LedgerBuild.accountKey(b), to) == want[b] && bal(b) == want[b] }
-        val cardOk = after8.value(LedgerBuild.accountKey(ids.card), to) - base.value(LedgerBuild.accountKey(ids.card), to) == wantCard
-        val nwOk = after8.netWorth(to) - base.netWorth(to) == (want.values.sum() - opening.values.sum()) + wantCard + wantFund
+        val cardOk = after8.value(LedgerBuild.accountKey(ids.card), to) == cardRun
+        val nwOk = after8.netWorth(to) - base.netWorth(to) == (want.values.sum() - opening.values.sum()) + (cardRun - card0) + wantFund
         val fromAll = io { c.repo.firstDayMillis() } - 1
         val lines = after8.lines(fromAll, to)
         val booksOk = after8.keys.all { k -> after8.value(k, to) - after8.value(k, fromAll) == lines.filter { it.book == k }.sumOf { it.paise } }
         val totalOk = after8.netWorth(to) - after8.netWorth(fromAll) == lines.sumOf { it.paise }
         item("R11-8c", "40 random spends, income, moves, card buys, bills and value updates: every balance, the card, net worth and each book's lines agree to the paisa",
-            bankOk && cardOk && nwOk && booksOk && totalOk && lines.none { it.why == Why.ASSUMED && it.paise != 0L && it.atMillis > c.clock.millis(today.atStartOfDay()) },
-            "bank=$bankOk card=$cardOk nw=$nwOk books=$booksOk total=$totalOk want=$want got=${banks.map { bal(it) }} ops=${ops.take(8)}",
+            bankOk && cardOk && nwOk && booksOk && totalOk &&
+                lines.filter { it.why == Why.ASSUMED && it.atMillis > opsFrom }.sumOf { it.paise } == -clamped,
+            "bank=$bankOk card=$cardOk nw=$nwOk books=$booksOk total=$totalOk clamped=$clamped want=$want got=${banks.map { bal(it) }} ops=${ops.take(8)}",
             picture = false)
 
         // ===================== Backups (R11-16, R11-10), last because they replace everything =====================
