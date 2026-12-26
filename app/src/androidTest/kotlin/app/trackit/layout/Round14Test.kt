@@ -343,6 +343,8 @@ class Round14Test {
         start()
         val card = ids.card
         io { c.db.accounts().update(c.db.accounts().get(ids.salary)!!.copy(balancePaise = 2_00_000_00, balanceAt = System.currentTimeMillis() - 2 * 3_600_000L, balanceSource = "HAND")) }
+        // The sample card starts with a due typed when the samples were made; take it off so its dues come from its spends.
+        io { c.db.accounts().update(c.db.accounts().get(card)!!.copy(balancePaise = null, balanceAt = null, balanceSource = null)) }
 
         // ===================== A card owes its spends; paying the bill leaves net worth the same (R14-1a) =====================
         val due0 = due(card)
