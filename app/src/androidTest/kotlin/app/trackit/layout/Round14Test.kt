@@ -338,21 +338,23 @@ class Round14Test {
     @Test fun round14Items() {
         val ids = SampleData.seed(c)
         val today = LocalDate.now()
-        // Everything below happens in the last hour, before the due is typed by hand, as it would on a phone.
-        val noon = LocalDateTime.now().minusMinutes(40).withSecond(0).withNano(0)
         start()
         val card = ids.card
-        io { c.db.accounts().update(c.db.accounts().get(ids.salary)!!.copy(balancePaise = 2_00_000_00, balanceAt = System.currentTimeMillis() - 2 * 3_600_000L, balanceSource = "HAND")) }
+        // The salary account's balance is set now, after the sample bank messages, so what follows counts on top of it.
+        io { c.repo.setBalance(ids.salary, Money(2_00_000_00)) }
+        // Each step a second apart, all before the due is typed by hand later on, as it would happen on a phone.
+        val noon = LocalDateTime.now().plusSeconds(1).withNano(0)
+        fun step(n: Long) = noon.plusSeconds(n)
         // The sample card starts with a due typed when the samples were made; take it off so its dues come from its spends.
         io { c.db.accounts().update(c.db.accounts().get(card)!!.copy(balancePaise = null, balanceAt = null, balanceSource = null)) }
 
         // ===================== A card owes its spends; paying the bill leaves net worth the same (R14-1a) =====================
         val due0 = due(card)
         val nw0 = netWorth()
-        spend(3_000_00, card, noon.plusMinutes(1), "Sample card shop")
+        spend(3_000_00, card, step(0), "Sample card shop")
         val due1 = due(card)
         val nw1 = netWorth()
-        val billId = move(due1, ids.salary, card, noon.plusMinutes(2), "Sample card bill")
+        val billId = move(due1, ids.salary, card, step(1), "Sample card bill")
         val due2 = due(card)
         val nw2 = netWorth()
         item("R14-1a", "A ${rs(3_000_00)} card spend adds ${rs(3_000_00)} to what is owed and takes it off net worth; paying the whole bill from the salary account leaves net worth the same",
@@ -360,7 +362,7 @@ class Round14Test {
 
         // ===================== A bill counted twice never makes the card owe you money (R14-1b) =====================
         val bill = io { c.db.txns().get(billId) }!!
-        io { c.db.txns().insert(bill.copy(id = 0, accountId = null, payee = "Sample card bill again", atMillis = bill.atMillis + 60_000, createdAt = bill.createdAt + 1)) }
+        io { c.db.txns().insert(bill.copy(id = 0, accountId = null, payee = "Sample card bill again", atMillis = bill.atMillis + 500, createdAt = bill.createdAt + 1)) }
         c.db.invalidationTracker.refreshVersionsAsync()
         val due3 = due(card)
         val nw3 = netWorth()
@@ -374,14 +376,14 @@ class Round14Test {
         spend(20_000_00, card, oldDay.atTime(12, 0), "Sample old card shop")
         val dueOld = due(card)
         val nwOld = netWorth()
-        move(20_000_00, ids.salary, card, noon.plusMinutes(4), "Sample bill for older spends")
+        move(20_000_00, ids.salary, card, step(3), "Sample bill for older spends")
         val dueAfter = due(card)
         val nwAfter = netWorth()
         item("R14-1c", "A ${rs(20_000_00)} spend from before last month is taken as paid; its bill paid today leaves the card owing nothing, never a credit, and the ${rs(20_000_00)} leaves net worth with the bank",
             dueOld == 0L && dueAfter == 0L && nwAfter == nwOld - 20_000_00L, "due $dueOld→$dueAfter nw $nwOld→$nwAfter", picture = false)
 
         // ===================== Wealth lists each card with what is owed (R14-1e) =====================
-        spend(1_234_50, card, noon.plusMinutes(5), "Sample card cafe")
+        spend(1_234_50, card, step(4), "Sample card cafe")
         show(Routes.WEALTH); waitTag("card_rows", 8_000)
         settle(1_500)
         val row = cardRowAmount(card)
@@ -391,6 +393,8 @@ class Round14Test {
             "row=$row due=$dueNow part=${partDue(card)} ${seen()}")
 
         // ===================== The card's sheet: type the real due, switch counting off and on (R14-1d, R14-1f) =====================
+        // The due is typed after every step above.
+        while (LocalDateTime.now() <= step(5)) Thread.sleep(200)
         val opened = openCard(card)
         val sheetDue = sheetValue()
         val help = count("card_due_help") > 0 && count("salary_switch") == 0

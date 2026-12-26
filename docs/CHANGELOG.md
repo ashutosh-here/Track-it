@@ -47,6 +47,39 @@ Each round does all of these before it is called done:
    rendered by the `render-designs` workflow.
 5. A dated entry below: what changed, what passed in CI and on the virtual phones, what is open.
 
+## Round 14 (2026-12-26)
+
+**Why:** the owner asked whether spending past his monthly plan comes out of his salary account. It does: every spend
+leaves the account that paid for it. His screenshots showed two real problems, and he approved fixing both, with the
+update correcting what is already on his phone and nothing else broken.
+
+**Causes (traced on his imported history, locally; none of it is in the repo):**
+- Cards: the round 11 rule took card spends before last month as paid but still counted the bill payments that paid
+  them, so a card showed money owed to him. His import also left many bill payments twice on the card side (one row
+  with the bank, one without). So counting a card made him look richer, and it was switched off.
+- All-time Grew: with no balance before December, each bank was worked back over more than a year from its December balance.
+  Investments, SIPs and money sent to people were never recorded as leaving the banks, and much of his spending was on
+  cards, so the banks started far below zero. Grew was measured from that start.
+
+**What changed:**
+- R14-1: a card owes its spends, refunds and bills from the due typed by hand, else from the start of last month. It is
+  never in credit: when bills pass what is owed, the extra is taken as paying spends the app never saw, and the ledger
+  says so ("Bill paid was more than the spends recorded"). Wealth lists each card under "Credit cards · what you owe".
+  Its sheet shows the due, takes the real one from the card's app, and has the count switch. Once, on update or
+  after restoring an older backup, every card that isn't archived is counted in net worth. After that his switch stands.
+- R14-2: banks, cash and cards are known from their first balance. Before it they stay at that balance, and activity
+  before it changes nothing, so no worked-back start below zero. The period is not cut: recorded investment values
+  still count. The Wealth tab says "Bank balances are known from …" when that date is inside the period.
+- Nothing stored changes but the card switches and one setting (`r14_cards_on`). Transactions, categories, tags,
+  accounts, holdings, goals, repeating items and the other settings are untouched. Database stays at version 7.
+- Tried and dropped: cutting the period to the first day every balance was known. It hid real market moves on
+  holdings, and the first full run caught it.
+
+**Result:** RESULT_PLACEHOLDER
+
+**Tests:** `docs/round14-ids.txt` (13 ids), `core/…/round14/Round14CoreTest.kt` (9 tests), round 11 core and phone
+checks updated to the card rule, `app/src/androidTest/…/layout/Round14Test.kt`.
+
 ## Round 13 (2026-12-16)
 
 **Why:** the owner wants one goal to draw on several holdings in his own proportions (a mutual fund can hold two or
