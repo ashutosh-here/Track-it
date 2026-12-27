@@ -4,16 +4,18 @@ This file is updated at the end of every round, together with `REQUIREMENTS.md`,
 `TESTING.md` and the screens in `design/`. Anyone (person or agent) picking the work up should
 start here, then read the round's section in each doc.
 
-## Current state (updated 2026-12-16)
+## Current state (updated 2026-12-27)
 
-- **Round:** 13, built and tested on 2026-12-16 (every id passes; see round 13 below).
+- **Round:** 14, built and tested on 2026-12-27 (every id passes; see round 14 below).
 - **Last published build:** the stable link
   `https://github.com/ashutosh-here/Track-it/releases/download/latest-build/track-it.apk`
-  is 0.1.114, the round 13 build (CI run 49902862028). Round 12 was 0.1.110, round 11 0.1.106, round 10 0.1.94, round 9 0.1.93, round 8 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
-- **Final results (run 49902862028):** round 13 gate passed, 34 of 34 ids with 35 phone checks and 19 core tests;
-  rounds 7 to 12 gates still pass; all 52 emulator tests, the fresh-install restore and the layout check pass; core
+  is 0.1.120, the round 14 build (CI run 52032266904). Round 13 was 0.1.114, round 12 0.1.110, round 11 0.1.106, round 10 0.1.94, round 9 0.1.93, round 8 0.1.92, round 7 0.1.91, round 6 0.1.84, round 5 0.1.82, round 4 0.1.75, round 3 0.1.69, round 2 0.1.51.
+- **Final results (run 52032266904):** round 14 gate passed, 13 of 13 ids with 13 phone checks and 9 core tests;
+  rounds 7 to 13 gates still pass; all 53 emulator tests, the fresh-install restore and the layout check pass; core
   tests pass; installs on Android 16 (4 KB and 16 KB pages), over the previous build, pass. Database version 7.
 - **Branch:** `main` only. No other branches or pull requests.
+- **What to read for round 14:** this changelog section, REQUIREMENTS §26 (R14-*), DESIGN §24, TESTING §19,
+  `docs/round14-ids.txt`, `tools/r7_gate.py --round 14`, screens in `design/v14/png`.
 - **What to read for round 13:** this changelog section, REQUIREMENTS §25 (R13-*), DESIGN §23, TESTING §18,
   `docs/round13-ids.txt`, `tools/r7_gate.py --round 13`, screens in `design/v13/png`.
 - **What to read for round 12:** this changelog section, REQUIREMENTS §24 (R12-*), DESIGN §22, TESTING §17,
@@ -75,7 +77,12 @@ update correcting what is already on his phone and nothing else broken.
 - Tried and dropped: cutting the period to the first day every balance was known. It hid real market moves on
   holdings, and the first full run caught it.
 
-**Result:** RESULT_PLACEHOLDER
+**Result:** 0.1.120, CI run 52032266904, all green. Round 14 gate passed: 13 of 13 ids with 13 phone checks
+and 9 core tests. Rounds 7 (34 ids, 60 checks), 8 (5, 12), 9 (6, 17), 10 (37, 48), 11 (37, 39), 12 (11, 20) and
+13 (34, 35) still pass. All 53 emulator tests on Android 14, the fresh-install restore and the layout check pass.
+Installs on Android 16 (4 KB and 16 KB pages), over the previous build, pass. Database version 7. It took six full
+runs. The runs caught the period cut hiding investment history, restore checks that needed to allow the update's
+one mark, and phone checks that depended on the time of day or a sample typed due. All are fixed above.
 
 **Tests:** `docs/round14-ids.txt` (13 ids), `core/…/round14/Round14CoreTest.kt` (9 tests), round 11 core and phone
 checks updated to the card rule, `app/src/androidTest/…/layout/Round14Test.kt`.
