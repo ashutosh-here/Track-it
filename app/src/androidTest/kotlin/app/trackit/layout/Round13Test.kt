@@ -463,10 +463,12 @@ class Round13Test {
             "lines=${ov?.lines} saved=${ov?.saved}", picture = false)
 
         // ===================== Using a goal (R13-4a, 4b, 4e..4j) =====================
-        val at10 = today.atTime(10, 0)
+        // Earlier today, whatever time the run starts, so none of these is in the future (a run just after midnight).
+        val early = maxOf(today.atStartOfDay().plusMinutes(1), LocalDateTime.now().minusHours(2).withNano(0))
+        val at10 = early.plusMinutes(1)
         val big = spend(75_000_00, ids.salary, at10, "Sample console shop")
-        val ctrl = spend(30_000_00, ids.salary, today.atTime(11, 0), "Sample console stand")
-        spend(500_00, ids.salary, today.atTime(9, 0), "Sample snack")
+        val ctrl = spend(30_000_00, ids.salary, early.plusMinutes(2), "Sample console stand")
+        spend(500_00, ids.salary, early, "Sample snack")
         val cands = io { c.repo.spendsForGoal(gid) }
         show(Routes.edit(big)); val goalPick = waitTag("txn_goal", 8_000)
         item("R13-4b", "A spend's edit screen has \"Counts toward a goal\"", goalPick && has("Counts toward a goal"), seen())
@@ -522,7 +524,7 @@ class Round13Test {
         val under = textOf("goal_used_line").orEmpty()
         item("R13-4h", "Spending ${rs(75_000_00)} of ${rs(1_05_000_00)}: the ${rs(30_000_00)} left over is free again, and the stand counts in the plan again",
             under.replace(".00", "").contains("₹30,000 left over is free again") && txn(ctrl)?.planPaise == 30_000_00L && io { c.repo.overPlaces() }.isEmpty(), "line=$under")
-        val extra = spend(40_000_00, ids.salary, today.atTime(12, 0), "Sample console games")
+        val extra = spend(40_000_00, ids.salary, early.plusMinutes(3), "Sample console games")
         io { c.repo.linkSpend(extra, gid) }
         show(Routes.goal(gid)); waitTag("goal_used_line", 8_000)
         val overLine = textOf("goal_used_line").orEmpty()

@@ -340,6 +340,9 @@ class Round14Test {
         val today = LocalDate.now()
         start()
         val card = ids.card
+        // A sample spend later today would come after the steps below on a run just after midnight; move any to a minute ago.
+        io { c.db.openHelper.writableDatabase.execSQL("UPDATE txn SET atMillis = ? WHERE atMillis > ?", arrayOf<Any>(System.currentTimeMillis() - 60_000, System.currentTimeMillis())) }
+        c.db.invalidationTracker.refreshVersionsAsync()
         // The salary account's balance is set now, after the sample bank messages, so what follows counts on top of it.
         io { c.repo.setBalance(ids.salary, Money(2_00_000_00)) }
         // Each step a second apart, all before the due is typed by hand later on, as it would happen on a phone.
@@ -397,6 +400,7 @@ class Round14Test {
         while (LocalDateTime.now() <= step(5)) Thread.sleep(200)
         val opened = openCard(card)
         val sheetDue = sheetValue()
+        val sheetSeen = textOf("bank_sheet").orEmpty().take(300)
         val help = count("card_due_help") > 0 && count("salary_switch") == 0
         shot("r14-card-sheet")
         replace("bank_balance", "7250")
@@ -409,7 +413,7 @@ class Round14Test {
         item("R14-1d", "Typing ${rs(7_250_00)} on the card's sheet makes that the due, and a ${rs(1_000_00)} spend after it adds on top",
             opened && sheetDue == 1_234_50L && typedDue == 7_250_00L && typedNw == nwBeforeTyped - (7_250_00L - 1_234_50L) && laterDue == 8_250_00L &&
                 io { c.repo.netWorthParts() }.firstOrNull { it.ref == card }?.source?.name == "HAND",
-            "opened=$opened sheet=$sheetDue typed=$typedDue nw $nwBeforeTyped→$typedNw later=$laterDue")
+            "opened=$opened sheet=$sheetDue [$sheetSeen] typed=$typedDue nw $nwBeforeTyped→$typedNw later=$laterDue")
         show(Routes.WEALTH); waitTag("card_rows", 8_000); settle(1_000)
         val rowTyped = cardRowAmount(card)
         val subTyped = has("typed by you")

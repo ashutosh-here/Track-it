@@ -667,8 +667,9 @@ fun BankSheet(repo: Repo, id: Long, go: (String) -> Unit, onDone: () -> Unit) {
         now = withContext(Dispatchers.IO) {
             when {
                 isCash -> if (a.balanceAt != null) repo.cashBalanceNow() else null
-                // R14-1: a card shows what is owed on it now, the figure taken off net worth.
-                isCard -> repo.cardDueNow(a.id)
+                // R14-1: a card shows what is owed on it now, the figure taken off net worth (the same one as its row).
+                isCard -> runCatching { repo.netWorthParts() }.getOrNull()?.firstOrNull { it.kind == PartKind.CARD_DUE && it.ref == a.id }?.amount
+                    ?: runCatching { repo.cardDueNow(a.id) }.getOrNull()
                 else -> repo.bankBalanceNow(a)
             }
         }
